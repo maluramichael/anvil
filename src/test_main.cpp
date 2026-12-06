@@ -9,6 +9,8 @@
 // relativ zum Spielordner), RE_TEST_DATA_DIR (Vorgabe ".local/game").
 #include <windows.h>
 
+#include <crtdbg.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -72,6 +74,20 @@ void write_results(const std::vector<std::pair<std::string, bool>>& cases, const
     std::printf("Ergebnisse: %s\n", path.c_str());
 }
 
+// CRT-Meldungen (assert, Iteratorprüfung, /RTC1, abort, Absturz) nach stderr statt in ein Fenster: ein Dialog hielte
+// den unbeaufsichtigten Lauf an und käme in den Vordergrund (HANDBUCH.md Abschnitt 18; aus re-sacredgold).
+void quiet_crt() {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_error_mode(_OUT_TO_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#ifdef _DEBUG
+    for (const int kind : {_CRT_ERROR, _CRT_ASSERT}) {
+        _CrtSetReportMode(kind, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(kind, _CRTDBG_FILE_STDERR);
+    }
+#endif
+}
+
 void run_case(const Entry& e, const std::string& game) {
     try {
         e.fn(game);
@@ -95,6 +111,7 @@ void progress(const std::string& key, long long done, long long total) {
 }  // namespace re::test
 
 int main(int argc, char** argv) {
+    re::test::quiet_crt();
     re::limit_memory(RE_TEST_NAME "_TEST_MEM_MB");
     SetEnvironmentVariableA(RE_TEST_NAME "_BACKGROUND", "1");  // für Kindprozesse
     _putenv_s(RE_TEST_NAME "_BACKGROUND", "1");                // für getenv im eigenen Prozess

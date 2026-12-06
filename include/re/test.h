@@ -30,6 +30,9 @@ struct Registrar {
 
 void check(bool ok, const std::string& what);
 
+// Von main() zuerst gerufen: keine Fenster der CRT.
+void quiet_crt();
+
 // Fortschrittszahl für tools/progress.py: done von total unter einem festen Schlüssel. Nur aufrufen, wenn der Fall
 // die Zahl selbst nachgewiesen hat.
 void progress(const std::string& key, long long done, long long total);
