@@ -36,9 +36,9 @@ void progress(const std::string& key, long long done, long long total);
 
 }  // namespace re::test
 
-#define RE_TEST_CASE_(name, needs_data)                                            \
-    static void name(const std::string& game_dir);                                 \
-    static const ::re::test::Registrar name##_registrar(#name, &name, needs_data); \
+#define RE_TEST_CASE_(name, needs_data)                                              \
+    static void name(const std::string& game_dir);                                   \
+    static const ::re::test::Registrar name##_registrar(#name, &name, (needs_data)); \
     static void name([[maybe_unused]] const std::string& game_dir)
 
 #define RE_TEST(name) RE_TEST_CASE_(name, false)
