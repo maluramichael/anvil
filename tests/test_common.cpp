@@ -74,6 +74,9 @@ RE_TEST(timeline_audio_follows_logic) {
         for (int i = 0; i < 600; ++i)
             for (int n = t.due(1.0 / hz); n > 0; --n, ++steps) t.step();
         check(steps == 600, std::to_string(hz) + " Hz: 600 Takte ergeben 600 Schritte: " + std::to_string(steps));
+        check(std::fabs(t.until_next() - 1.0 / hz) < 1e-6, "bis zum nächsten Takt eine Taktlänge");
+        check(t.due(0.25 / hz) == 0 && std::fabs(t.until_next() - 0.75 / hz) < 1e-6, "nach einem Viertel drei Viertel");
+        t.jump(t.tick());
         check(t.due(1.0 / hz, 8) == 8, "Zeitraffer 8: acht Schritte je Takt");
         check(t.due(10.0) == 4, "nach einem Hänger höchstens 4 nachholen");
         t.jump(12345);
