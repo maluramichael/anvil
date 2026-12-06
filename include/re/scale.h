@@ -17,8 +17,10 @@ struct Fit {
     float to_virtual_y(float screen_y) const { return (screen_y - y) / scale; }
 };
 
-// max_scale 0: keine Grenze.
-inline Fit fit(int screen_w, int screen_h, int virt_w, int virt_h, bool integer_scale, float max_scale = 0) {
+// max_scale 0: keine Grenze. allow_crop false für Flächen, die bis an den Rand Anzeige oder Knöpfe tragen (feste
+// Menüs): dann wird nie so aufgerundet, dass etwas abgeschnitten wird.
+inline Fit fit(int screen_w, int screen_h, int virt_w, int virt_h, bool integer_scale, float max_scale = 0,
+               bool allow_crop = true) {
     Fit f;
     if (screen_w <= 0 || screen_h <= 0 || virt_w <= 0 || virt_h <= 0) return f;
     const float sx = static_cast<float>(screen_w) / virt_w, sy = static_cast<float>(screen_h) / virt_h;
@@ -26,7 +28,8 @@ inline Fit fit(int screen_w, int screen_h, int virt_w, int virt_h, bool integer_
     if (max_scale > 0 && s > max_scale) s = max_scale;
     if (integer_scale && s >= 1) {
         const float down = std::floor(s), up = std::floor(s + 0.5f);
-        const bool fits = virt_w * up <= screen_w * 1.1f && virt_h * up <= screen_h * 1.1f;
+        const float slack = allow_crop ? 1.1f : 1.0f;
+        const bool fits = virt_w * up <= screen_w * slack && virt_h * up <= screen_h * slack;
         const float whole = up > down && fits ? up : down;
         if (whole >= 0.75f * s) s = whole;
     }

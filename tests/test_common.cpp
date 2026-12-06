@@ -5,6 +5,7 @@
 #include <string>
 
 #include "re/background.h"
+#include "re/input_log.h"
 #include "re/log.h"
 #include "re/scale.h"
 #include "re/test.h"
@@ -79,4 +80,41 @@ RE_TEST(timeline_audio_follows_logic) {
         check(t.tick() == 12345 && std::fabs(audio_start - 12345 / hz) < 1e-9, "Sprung richtet den Ton neu aus");
         check(t.due(0) == 0, "nach dem Sprung ist nichts angesammelt");
     }
+}
+
+// Menü mit Knöpfen am Rand (re-stta): nie so aufrunden, dass etwas abgeschnitten wird.
+RE_TEST(scale_without_crop) {
+    check(re::fit(1600, 900, 640, 480, true).scale == 2, "mit Beschnitt Faktor 2");
+    check(std::fabs(re::fit(1600, 900, 640, 480, true, 0, false).scale - 1.875f) < 0.001f, "ohne Beschnitt 1,875");
+    check(re::fit(1920, 1080, 640, 480, true, 0, false).scale == 2, "abrunden bleibt ganzzahlig");
+}
+
+RE_TEST(input_log_roundtrip) {
+    re::InputLog log;
+    log.header["hz"] = "60";
+    log.header["start"] = "room 12";
+    for (int i = 0; i < 120; ++i) log.push("");
+    for (int i = 0; i < 3; ++i) log.push("up a");
+    re::InputLog back;
+    check(re::InputLog::parse(log.save(), back), "eigene Ausgabe lesbar");
+    check(back.ticks() == 123 && back.runs().size() == 2 && back.header["start"] == "room 12", "Inhalt gleich");
+    check(back.at(0).empty() && back.at(120) == "up a" && back.at(122) == "up a" && back.at(123).empty(), "je Tick");
+    check(back.save() == log.save(), "bytegleich");
+}
+
+RE_TEST(input_log_rejects_garbage) {
+    re::InputLog out;
+    out.push("bleibt");
+    const char* bad[] = {"",
+                         "re-input 2\n--\n",
+                         "re-input 1\nhz=60\n",
+                         "re-input 1\n--\n0 a\n",
+                         "re-input 1\n--\nx\n",
+                         "re-input 1\n--\n-1\n",
+                         "re-input 1\n--\n5a\n",
+                         "re-input 1\n--\n10000001\n",
+                         "re-input 1\n--\n9999999\n2\n",
+                         "re-input 1\nohne\n--\n"};
+    for (const char* text : bad) check(!re::InputLog::parse(text, out), std::string("abgelehnt: ") + text);
+    check(out.ticks() == 1, "bei Fehler unverändert");
 }
