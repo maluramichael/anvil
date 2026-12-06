@@ -8,6 +8,7 @@
 #include "re/log.h"
 #include "re/scale.h"
 #include "re/test.h"
+#include "re/timeline.h"
 
 using re::test::check;
 
@@ -60,4 +61,22 @@ RE_TEST(log_writes_file) {
 
 RE_TEST_DATA(needs_data) {
     check(false, "darf ohne Spieldaten nicht laufen");
+}
+
+// Bild und Ton aus derselben Zeitquelle (Abschnitt 28), bei 50 und 60 Hz, mit Zeitraffer und nach einem Sprung.
+RE_TEST(timeline_audio_follows_logic) {
+    for (const double hz : {50.0, 60.0}) {
+        re::Timeline t(hz);
+        double audio_start = 0;  // ein Tonausgang, der seine Position aus der Zeitquelle ableitet
+        t.on_jump([&](const re::Timeline& now) { audio_start = now.seconds(); });
+        int steps = 0;
+        for (int i = 0; i < 600; ++i)
+            for (int n = t.due(1.0 / hz); n > 0; --n, ++steps) t.step();
+        check(steps == 600, std::to_string(hz) + " Hz: 600 Takte ergeben 600 Schritte: " + std::to_string(steps));
+        check(t.due(1.0 / hz, 8) == 8, "Zeitraffer 8: acht Schritte je Takt");
+        check(t.due(10.0) == 4, "nach einem Hänger höchstens 4 nachholen");
+        t.jump(12345);
+        check(t.tick() == 12345 && std::fabs(audio_start - 12345 / hz) < 1e-9, "Sprung richtet den Ton neu aus");
+        check(t.due(0) == 0, "nach dem Sprung ist nichts angesammelt");
+    }
 }
