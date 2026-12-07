@@ -60,6 +60,10 @@ RE_TEST(log_writes_file) {
     check(std::string(line) == "zahl 42\n", "Zeile im Log");
 }
 
+RE_TEST_NEEDS(needs_missing_path, "gibt/es/nicht") {
+    check(false, "darf ohne den Pfad nicht laufen");
+}
+
 RE_TEST_DATA(needs_data) {
     check(false, "darf ohne Spieldaten nicht laufen");
 }
@@ -82,6 +86,13 @@ RE_TEST(timeline_audio_follows_logic) {
         t.jump(12345);
         check(t.tick() == 12345 && std::fabs(audio_start - 12345 / hz) < 1e-9, "Sprung richtet den Ton neu aus");
         check(t.due(0) == 0, "nach dem Sprung ist nichts angesammelt");
+        int heard = 0;
+        {
+            const re::JumpSubscription film(t, [&](const re::Timeline& now) { heard += now.why() == re::Jump::Load; });
+            t.jump(1, re::Jump::Load);
+        }
+        t.jump(2, re::Jump::Load);
+        check(heard == 1, "abgemeldeter Zuhörer hört nichts mehr");
     }
 }
 
