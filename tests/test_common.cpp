@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "re/background.h"
@@ -131,4 +132,14 @@ RE_TEST(input_log_rejects_garbage) {
                          "re-input 1\nohne\n--\n"};
     for (const char* text : bad) check(!re::InputLog::parse(text, out), std::string("abgelehnt: ") + text);
     check(out.ticks() == 1, "bei Fehler unverändert");
+}
+
+// test_main.cpp legt TMP/TEMP auf <exe-ordner>\test-temp, für Windows-API und CRT.
+RE_TEST(own_temp_dir) {
+    char path[MAX_PATH];
+    const std::string api(path, GetTempPathA(MAX_PATH, path));
+    check(api.size() > 11 && api.substr(api.size() - 11) == "\\test-temp\\", "GetTempPath: " + api);
+    const char* env = std::getenv("TEMP");
+    const std::string crt = env ? env : "";
+    check(crt.size() > 10 && crt.substr(crt.size() - 10) == "\\test-temp", "getenv(TEMP): " + crt);
 }
