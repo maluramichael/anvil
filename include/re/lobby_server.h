@@ -10,8 +10,8 @@
 //              [-burst <n>] [-status <s>] [-quit <s>] [-log-addresses] [-health] [-help]
 // Jede Option auch als Umgebungsvariable <PRÄFIX>_BIND, _PORT, _EXPIRY, _MAX_SESSIONS, _MAX_PER_ADDRESS, _RATE, _BURST,
 // _STATUS, _LOG_ADDRESSES (gesetzt und nicht "0"); die Kommandozeile geht vor. Ungültige Werte beenden mit 2.
-// -health fragt den Server auf dieser Maschine (127.0.0.1, eigener Port) nach der Liste und endet mit 0 bei Antwort
-// binnen 2 s, sonst 1: Gesundheitsprüfung im Image ohne Shell. Protokoll nach stdout; Adressen nur mit
+// -health fragt den Server auf dieser Maschine (Bind-Adresse, bei 0.0.0.0 127.0.0.1) nach der Liste und endet mit 0 bei
+// Antwort binnen 2 s, sonst 1: Gesundheitsprüfung im Image ohne Shell. Protokoll nach stdout; Adressen nur mit
 // -log-addresses vollständig, sonst mit unkenntlich gemachtem letzten Teil. Nichts auf der Platte.
 #pragma once
 #include <chrono>
@@ -88,10 +88,14 @@ inline double clock_seconds() {
 
 template <class P>
 int health_check(const Options& o) {
+    // Ziel: die Bind-Adresse des Servers, bei 0.0.0.0 die eigene Maschine (127.0.0.1). Der eigene Socket hört auf
+    // 127.0.0.1, außer das Ziel ist keine Loopback-Adresse (sonst ginge die Anfrage nicht hinaus).
+    const uint32_t target = o.bind_ip ? o.bind_ip : 0x7f000001u;
+    const bool loopback = (target >> 24) == 127;
     UdpSocket sock;
-    if (!sock.open(0x7f000001u, 0, nullptr)) return 1;
+    if (!sock.open(loopback ? 0x7f000001u : 0, 0, nullptr)) return 1;
     const auto nonce = uint32_t(std::time(nullptr)) ^ 0x52454c42u;
-    sock.send(o.bind_ip ? o.bind_ip : 0x7f000001u, o.port, P::health_request(nonce));
+    sock.send(target, o.port, P::health_request(nonce));
     const double until = detail::clock_seconds() + 2.0;
     uint32_t ip = 0;
     uint16_t port = 0;
