@@ -14,9 +14,10 @@
 // Antwort binnen 2 s, sonst 1: Gesundheitsprüfung im Image ohne Shell. Protokoll nach stdout; Adressen nur mit
 // -log-addresses vollständig, sonst mit unkenntlich gemachtem letzten Teil. Nichts auf der Platte.
 //
-// -http öffnet zusätzlich einen kleinen HTTP-Port (TCP, Standard aus), nur GET, jede Antwort unter 4 kB, kein Keep-Alive,
-// gleiche Schleife (kein Thread, nichts blockiert die UDP-Anfragen: Verbindungen sind nicht blockierend, höchstens 8,
-// jede lebt höchstens 2 s). Gedacht für das Compose-Netz des Servers, nicht zum Veröffentlichen:
+// -http öffnet zusätzlich einen kleinen HTTP-Port (TCP, Standard aus), nur GET, jede Antwort unter 4 kB, kein
+// Keep-Alive, gleiche Schleife (kein Thread, nichts blockiert die UDP-Anfragen: Verbindungen sind nicht blockierend,
+// höchstens 8, jede lebt höchstens 2 s). Gedacht für das Compose-Netz des Servers, nicht zum
+// Veröffentlichen:
 //   GET /health   200 {"status":"ok","program":...,"version":...,"sessions":n,"uptime_seconds":n}
 //   GET /metrics  Prometheus-Text: gm_lobby_sessions, gm_lobby_requests_total, gm_lobby_lists_total,
 //                 gm_lobby_joins_total, gm_lobby_dropped_rate_total, gm_lobby_dropped_malformed_total (die Namen, die
@@ -44,11 +45,11 @@
 namespace re::lobby {
 
 struct ServerSpec {
-    const char* program;     // Name im Protokoll und in -help, z. B. "nfsu-lobby"
-    const char* summary;     // eine Zeile für -help
-    const char* env_prefix;  // z. B. "NFSU_LOBBY"
-    uint16_t default_port;   // z. B. 26191
-    double default_status;   // Sekunden zwischen Statuszeilen, 0 aus
+    const char* program;       // Name im Protokoll und in -help, z. B. "nfsu-lobby"
+    const char* summary;       // eine Zeile für -help
+    const char* env_prefix;    // z. B. "NFSU_LOBBY"
+    uint16_t default_port;     // z. B. 26191
+    double default_status;     // Sekunden zwischen Statuszeilen, 0 aus
     const char* version = "";  // für /health und /metrics, z. B. aus dem Build; leer: "unknown"
 };
 
@@ -162,7 +163,7 @@ template <class P, class = void>
 struct has_describe : std::false_type {};
 template <class P>
 struct has_describe<P, decltype(void(P::describe(std::declval<const typename P::Info&>(),
-                                                  std::declval<std::vector<HostField>*>())))> : std::true_type {};
+                                                 std::declval<std::vector<HostField>*>())))> : std::true_type {};
 }  // namespace detail
 
 // Nicht blockierender HTTP-Server für die Schleife des Servers: pump() nimmt Verbindungen an, liest, antwortet und
@@ -198,18 +199,12 @@ private:
 bool http_exchange(uint32_t ip, uint16_t port, const std::string& request, std::string* response, int timeout_ms);
 
 struct HttpRuntime {
-    double start = 0;       // Sekunden der Uhr beim Start
+    double start = 0;        // Sekunden der Uhr beim Start
     double last_valid = -1;  // Zeit des letzten Datagramms, das weder verworfen noch gedrosselt wurde; -1: noch keines
 };
 
-// Die drei Seiten. Reine Funktion über der Liste: ohne Socket prüfbar.
-
 template <class P>
-std::string hosts_json(const ServerSpec&, const Registry<P>&, double, std::false_type) {
-    return "{}";
-}
-template <class P>
-std::string hosts_json(const ServerSpec& spec, const Registry<P>& reg, double now, std::true_type) {
+std::string hosts_json(const ServerSpec& spec, const Registry<P>& reg, double now) {
     const auto& list = reg.sessions();
     std::string items;
     size_t shown = 0;
@@ -234,6 +229,22 @@ std::string hosts_json(const ServerSpec& spec, const Registry<P>& reg, double no
            ",\"hosts\":[" + items + "]}";
 }
 
+// Ohne describe in P zeigt /hosts nichts: 404 (die Wahl liegt in den Überladungen, nicht in einer Bedingung).
+template <class P>
+HttpResponse hosts_page(const ServerSpec&, const Registry<P>&, double, std::false_type) {
+    HttpResponse r;
+    r.status = 404;
+    r.body = "{\"error\":\"unbekannt\"}";
+    return r;
+}
+template <class P>
+HttpResponse hosts_page(const ServerSpec& spec, const Registry<P>& reg, double now, std::true_type) {
+    HttpResponse res;
+    res.body = hosts_json<P>(spec, reg, now);
+    return res;
+}
+
+// Die drei Seiten. Reine Funktion über der Liste: ohne Socket prüfbar.
 template <class P>
 HttpResponse route(const ServerSpec& spec, const Registry<P>& reg, const HttpRuntime& rt, const HttpRequest& req,
                    double now) {
@@ -250,8 +261,8 @@ HttpResponse route(const ServerSpec& spec, const Registry<P>& reg, const HttpRun
         r.content_type = "text/plain; version=0.0.4; charset=utf-8";
         r.body = render_metrics(spec, reg.stats(), reg.sessions().size(), uptime,
                                 now - (rt.last_valid < 0 ? rt.start : rt.last_valid));
-    } else if (req.path == "/hosts" && detail::has_describe<P>::value) {
-        r.body = hosts_json<P>(spec, reg, now, std::integral_constant<bool, detail::has_describe<P>::value>());
+    } else if (req.path == "/hosts") {
+        r = hosts_page<P>(spec, reg, now, std::integral_constant<bool, detail::has_describe<P>::value>());
     } else {
         r.status = 404;
         r.body = "{\"error\":\"unbekannt\"}";
@@ -353,8 +364,7 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
                 log_line(std::to_string(reg.stats().expired - ex) + " Sitzung(en) abgelaufen, " +
                          std::to_string(reg.sessions().size()) + " in der Liste");
         }
-        if (o.http)
-            http.pump(now, [&](const HttpRequest& req) { return route<P>(spec, reg, rt, req, now); });
+        if (o.http) http.pump(now, [&](const HttpRequest& req) { return route<P>(spec, reg, rt, req, now); });
         if (o.status > 0 && now - last_status >= o.status) {
             last_status = now;
             const Stats& s = reg.stats();

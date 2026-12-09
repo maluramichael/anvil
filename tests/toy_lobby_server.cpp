@@ -4,7 +4,7 @@
 #include "toy_lobby.h"
 
 int main(int argc, char** argv) {
-    static const re::lobby::ServerSpec spec{"toy-lobby", "Spielzeug-Lobby zum Prüfen des Kerns", "TOY_LOBBY", 26999, 300,
-                                            "test"};
+    static const re::lobby::ServerSpec spec{
+        "toy-lobby", "Spielzeug-Lobby zum Prüfen des Kerns", "TOY_LOBBY", 26999, 300, "test"};
     return re::lobby::serve<re::lobby_test::Toy>(spec, argc, argv);
 }

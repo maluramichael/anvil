@@ -329,12 +329,18 @@ constexpr int kSendFlags = 0;
 
 const char* reason(int status) {
     switch (status) {
-        case 200: return "OK";
-        case 400: return "Bad Request";
-        case 404: return "Not Found";
-        case 405: return "Method Not Allowed";
-        case 431: return "Request Header Fields Too Large";
-        default: return "Error";
+        case 200:
+            return "OK";
+        case 400:
+            return "Bad Request";
+        case 404:
+            return "Not Found";
+        case 405:
+            return "Method Not Allowed";
+        case 431:
+            return "Request Header Fields Too Large";
+        default:
+            return "Error";
     }
 }
 
@@ -467,7 +473,8 @@ std::string render_metrics(const ServerSpec& spec, const Stats& s, size_t sessio
     counter("gm_lobby_expired_total", "Abgelaufene Sitzungen.", s.expired);
     counter("gm_lobby_refused_total", "Mit Ablehnung beantwortete Anfragen.", s.refused);
     gauge("gm_lobby_seconds_since_last_packet",
-          "Sekunden seit dem letzten gültigen Paket (vor dem ersten: seit dem Start).", number_text(since_valid_packet));
+          "Sekunden seit dem letzten gültigen Paket (vor dem ersten: seit dem Start).",
+          number_text(since_valid_packet));
     gauge("gm_lobby_uptime_seconds", "Sekunden seit dem Start.", number_text(uptime));
     m += "# HELP gm_lobby_info Programm und Version.\n# TYPE gm_lobby_info gauge\ngm_lobby_info{program=\"" +
          escape_label(spec.program) + "\",version=\"" +

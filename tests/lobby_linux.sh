@@ -6,7 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 common=$(dirname "$here")
 out=$(mktemp -d "$HOME/.re-lobby-check.XXXXXX")  # unter $HOME: Colima und Docker Desktop teilen nur dort
-trap 'docker rm -f re-lobby-check >/dev/null 2>&1 || true; rm -rf "$out"' EXIT
+trap 'docker rm -f re-lobby-check >/dev/null 2>&1 || true; docker image rm re-lobby-check >/dev/null 2>&1 || true; rm -rf "$out"' EXIT
 
 # 1. Bauen und Tests in Alpine (statisch). Mit -static läuft der Test auf musl, wie der Server später.
 docker run --rm -v "$common:/src:ro" -v "$out:/out" alpine:3.21 sh -c '
@@ -32,4 +32,4 @@ for page in health metrics hosts; do
   docker run --rm --network container:re-lobby-check alpine:3.21 wget -qO- "http://127.0.0.1:8080/$page"
 done
 docker logs re-lobby-check 2>&1 | tail -3
-docker image ls re-lobby-check --format 'Image re-lobby-check: {{.Size}}'
+docker image ls re-lobby-check --format "Image re-lobby-check: {{.Size}}"

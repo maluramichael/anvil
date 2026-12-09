@@ -9,8 +9,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
-#include <type_traits>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "re/lobby.h"
@@ -210,21 +210,26 @@ bool has(const std::string& text, const std::string& part) {
 }  // namespace
 
 RE_TEST(lobby_http_json_escaping) {
-    check(lb::json_string("a\"b\\c\nd\te") == "\"a\\\"b\\\\c\\u000ad\\u0009e\"", "Anführungszeichen, \\ und Steuerzeichen");
+    check(lb::json_string("a\"b\\c\nd\te") == "\"a\\\"b\\\\c\\u000ad\\u0009e\"",
+          "Anführungszeichen, \\ und Steuerzeichen");
     check(lb::json_string("Grüße \xe2\x82\xac") == "\"Grüße \xe2\x82\xac\"", "gültiges UTF-8 bleibt");
-    check(lb::json_string("a\xff" "b") == "\"a\\ufffdb\"" && lb::json_string("\xc0\x80") == "\"\\ufffd\\ufffd\"" &&
-              lb::json_string("\xed\xa0\x80") == "\"\\ufffd\\ufffd\\ufffd\"" && lb::json_string("\xe2\x82") == "\"\\ufffd\\ufffd\"",
+    check(lb::json_string("a\xff"
+                          "b") == "\"a\\ufffdb\"" &&
+              lb::json_string("\xc0\x80") == "\"\\ufffd\\ufffd\"" &&
+              lb::json_string("\xed\xa0\x80") == "\"\\ufffd\\ufffd\\ufffd\"" &&
+              lb::json_string("\xe2\x82") == "\"\\ufffd\\ufffd\"",
           "kaputtes UTF-8 (Einzelbyte, überlang, Ersatzzeichen, abgeschnitten) wird U+FFFD");
 }
 
 RE_TEST(lobby_http_request_head) {
     lb::HttpRequest q;
-    check(lb::parse_request_head("GET /hosts?x=1 HTTP/1.1\r\nHost: a\r\n\r\n", &q) == lb::HeadState::Ok && q.method == "GET" &&
-              q.path == "/hosts",
+    check(lb::parse_request_head("GET /hosts?x=1 HTTP/1.1\r\nHost: a\r\n\r\n", &q) == lb::HeadState::Ok &&
+              q.method == "GET" && q.path == "/hosts",
           "Methode und Pfad ohne Query");
     check(lb::parse_request_head("GET /health HTTP/1.0\n\n", &q) == lb::HeadState::Ok && q.path == "/health",
           "auch mit nacktem Zeilenende");
-    check(lb::parse_request_head("GET /health HTTP/1.1\r\nHost", &q) == lb::HeadState::Incomplete, "noch nicht vollständig");
+    check(lb::parse_request_head("GET /health HTTP/1.1\r\nHost", &q) == lb::HeadState::Incomplete,
+          "noch nicht vollständig");
     check(lb::parse_request_head("hallo\r\n\r\n", &q) == lb::HeadState::Bad &&
               lb::parse_request_head("GET health HTTP/1.1\r\n\r\n", &q) == lb::HeadState::Bad &&
               lb::parse_request_head("GET /x FTP/1\r\n\r\n", &q) == lb::HeadState::Bad,
@@ -232,8 +237,8 @@ RE_TEST(lobby_http_request_head) {
     lb::HttpResponse r;
     r.body = "{}";
     const std::string w = lb::http_wire(r);
-    check(w.rfind("HTTP/1.1 200 OK\r\n", 0) == 0 && has(w, "Content-Length: 2\r\n") && has(w, "Connection: close\r\n") &&
-              w.compare(w.size() - 6, 6, "\r\n\r\n{}") == 0,
+    check(w.rfind("HTTP/1.1 200 OK\r\n", 0) == 0 && has(w, "Content-Length: 2\r\n") &&
+              has(w, "Connection: close\r\n") && w.compare(w.size() - 6, 6, "\r\n\r\n{}") == 0,
           "Antwort: Statuszeile, Länge, kein Keep-Alive");
 }
 
@@ -258,7 +263,8 @@ RE_TEST(lobby_http_options) {
 #endif
     char prog[] = "toy-lobby";
     char* argv[] = {prog};
-    check(lb::collect_arguments(kHttpSpec, 1, argv) == std::vector<std::string>{"-http", "8081"}, "Umgebung <PRÄFIX>_HTTP");
+    check(lb::collect_arguments(kHttpSpec, 1, argv) == std::vector<std::string>{"-http", "8081"},
+          "Umgebung <PRÄFIX>_HTTP");
 #ifdef _WIN32
     _putenv_s("TOY_LOBBY_HTTP", "");
 #else
@@ -272,26 +278,30 @@ RE_TEST(lobby_http_pages) {
     send(r, kOther, reg(2, 1, 7, "zwei"), 80);
     send(r, kPlayer, {'X', 'Y'}, 90);
     lb::HttpResponse h = get(r, "/health");
-    check(h.status == 200 && h.body == "{\"status\":\"ok\",\"program\":\"toy-lobby\",\"version\":\"v1.2\",\"sessions\":2,"
-                                      "\"uptime_seconds\":60}",
+    check(h.status == 200 && h.body ==
+                                 "{\"status\":\"ok\",\"program\":\"toy-lobby\",\"version\":\"v1.2\",\"sessions\":2,"
+                                 "\"uptime_seconds\":60}",
           "/health: ok, Programm, Version, Sitzungen, Laufzeit");
     lb::HttpResponse m = get(r, "/metrics");
     check(m.status == 200 && has(m.content_type, "text/plain") && has(m.body, "\ngm_lobby_sessions 2\n") &&
               has(m.body, "\ngm_lobby_requests_total 3\n") && has(m.body, "\ngm_lobby_lists_total 0\n") &&
               has(m.body, "\ngm_lobby_joins_total 0\n") && has(m.body, "\ngm_lobby_dropped_rate_total 0\n") &&
               has(m.body, "\ngm_lobby_dropped_malformed_total 1\n") && has(m.body, "\ngm_lobby_registered_total 2\n") &&
-              has(m.body, "\ngm_lobby_seconds_since_last_packet 10.000\n") && has(m.body, "\ngm_lobby_uptime_seconds 60.000\n") &&
+              has(m.body, "\ngm_lobby_seconds_since_last_packet 10.000\n") &&
+              has(m.body, "\ngm_lobby_uptime_seconds 60.000\n") &&
               has(m.body, "gm_lobby_info{program=\"toy-lobby\",version=\"v1.2\"} 1"),
           "/metrics: die sechs Namen des Servers (wie in der Statuszeile) plus Zeit und Version");
     check(!has(m.body, "game=") && !has(m.body, "10.0.0."), "/metrics: kein Label game, keine Adresse");
     lb::HttpResponse hosts = get(r, "/hosts");
-    check(hosts.status == 200 &&
-              hosts.body == "{\"program\":\"toy-lobby\",\"total\":2,\"shown\":2,\"truncated\":false,\"hosts\":["
-                            "{\"age_seconds\":50,\"name\":\"Spiel \\\"eins\\\"\\u000a\\ufffd\",\"players\":3},"
-                            "{\"age_seconds\":20,\"name\":\"zwei\",\"players\":1}]}",
-          "/hosts: Felder des Protokolls, Alter vom Kern, Name maskiert");
+    check(
+        hosts.status == 200 && hosts.body ==
+                                   "{\"program\":\"toy-lobby\",\"total\":2,\"shown\":2,\"truncated\":false,\"hosts\":["
+                                   "{\"age_seconds\":50,\"name\":\"Spiel \\\"eins\\\"\\u000a\\ufffd\",\"players\":3},"
+                                   "{\"age_seconds\":20,\"name\":\"zwei\",\"players\":1}]}",
+        "/hosts: Felder des Protokolls, Alter vom Kern, Name maskiert");
     check(!has(hosts.body, "10.0.0") && !has(hosts.body, "4000"), "/hosts: nie eine Adresse oder ein Port");
-    check(get(r, "/nix").status == 404 && get(r, "/health", "POST").status == 405 && get(r, "/hosts", "DELETE").status == 405,
+    check(get(r, "/nix").status == 404 && get(r, "/health", "POST").status == 405 &&
+              get(r, "/hosts", "DELETE").status == 405,
           "unbekannte Seite 404, anderes als GET 405");
 
     // Ohne describe im Protokoll zeigt /hosts nichts: 404.
@@ -316,7 +326,8 @@ RE_TEST(lobby_http_hosts_stay_below_4_kb) {
     check(lb::http_wire(h).size() < 4096, "samt Kopf unter 4 kB");
 }
 
-// Einmal echt über TCP: Server auf 127.0.0.1 (UDP 47916, HTTP 47917), dazu kaputte, hängende und abgebrochene Verbindungen.
+// Einmal echt über TCP: Server auf 127.0.0.1 (UDP 47916, HTTP 47917), dazu kaputte, hängende und abgebrochene
+// Verbindungen.
 RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
     const lb::ServerSpec spec{"toy-lobby", "Test", "TOY_LOBBY", 0, 0, "v1.2"};
     char a0[] = "toy-lobby", a1[] = "-bind", a2[] = "127.0.0.1", a3[] = "-port", a4[] = "47916", a5[] = "-http",
@@ -345,15 +356,18 @@ RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
     uint32_t ip = 0;
     uint16_t port = 0;
     std::vector<uint8_t> data;
-    check(udp.receive(&ip, &port, &data, 2000) && data.size() > 5 && data[5] == Toy::Registered, "UDP-Anmeldung beantwortet");
-    check(fetch("GET /hosts HTTP/1.1\r\n\r\n", &r) && has(r, "\"name\":\"Echt\",\"players\":4") && has(r, "\"total\":1") &&
-              !has(r, "127.0.0.1"),
+    check(udp.receive(&ip, &port, &data, 2000) && data.size() > 5 && data[5] == Toy::Registered,
+          "UDP-Anmeldung beantwortet");
+    check(fetch("GET /hosts HTTP/1.1\r\n\r\n", &r) && has(r, "\"name\":\"Echt\",\"players\":4") &&
+              has(r, "\"total\":1") && !has(r, "127.0.0.1"),
           "GET /hosts über TCP: Host da, keine Adresse");
-    check(fetch("GET /metrics HTTP/1.1\r\n\r\n", &r) && has(r, "gm_lobby_sessions 1") && has(r, "gm_lobby_registered_total 1"),
+    check(fetch("GET /metrics HTTP/1.1\r\n\r\n", &r) && has(r, "gm_lobby_sessions 1") &&
+              has(r, "gm_lobby_registered_total 1"),
           "GET /metrics über TCP");
-    check(fetch("POST /health HTTP/1.1\r\n\r\n", &r) && has(r, " 405 ") && fetch("Quatsch\r\n\r\n", &r) && has(r, " 400 "),
+    check(fetch("POST /health HTTP/1.1\r\n\r\n", &r) && has(r, " 405 ") && fetch("Quatsch\r\n\r\n", &r) &&
+              has(r, " 400 "),
           "POST: 405, kein HTTP: 400");
-    check(fetch("GET /" + std::string(3000, 'a') + " HTTP/1.1\r\n", &r) && has(r, " 431 "), "zu großer Kopf: 431");
+    check(fetch("GET /" + std::string(2100, 'a') + " HTTP/1.1\r\n", &r) && has(r, " 431 "), "zu großer Kopf: 431");
 
     // Hängende Gegenstelle: verbindet, sendet nichts. Währenddessen antwortet UDP weiter, und nach 2 s ist sie zu.
     std::string hung;
