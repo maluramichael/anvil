@@ -1,126 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // Lobby-Kern (re/lobby.h, re/lobby_server.h, HANDBUCH.md Abschnitt 40) mit einem Spielzeug-Protokoll: Anmelden,
 // Auffrischen, fremde Adresse, Höchstzahlen, Rate-Limit, Liste in Seiten, Vermitteln, Ablauf, falsche Version,
-// Optionen und Umgebung, Adressen im Protokoll, und einmal echt über UDP auf 127.0.0.1 mit -health.
+// Optionen und Umgebung, Adressen im Protokoll, einmal echt über UDP auf 127.0.0.1 mit -health, und der HTTP-Port
+// (-http: /health, /metrics, /hosts, JSON-Maskierung, kaputte und hängende Verbindungen, einmal echt über TCP).
 // Dass die Pakete der Spiele gleich bleiben, prüfen deren eigene Tests (re-sacredgold tests/test_net.cpp, re-nfsu
 // tests/test_lobby.cpp) gegen ihren Adapter.
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <type_traits>
 #include <thread>
 #include <vector>
 
 #include "re/lobby.h"
 #include "re/lobby_server.h"
 #include "re/test.h"
+#include "toy_lobby.h"
 
 using re::test::check;
 namespace lb = re::lobby;
 
 namespace {
 
-// Kopf: "TOYL", Version, Typ, Nonce (u32 little-endian). Zahlen little-endian.
-struct Toy {
-    struct Address {
-        uint32_t ip = 0;
-        uint16_t port = 0;
-        bool valid() const { return ip != 0 && port != 0; }
-    };
-    struct Datagram {
-        Address addr;
-        std::vector<uint8_t> data;
-    };
-    struct Info {
-        uint64_t key = 0;
-        uint8_t players = 0;
-    };
-    static constexpr size_t kMaxDatagram = 64;
-    static constexpr size_t kPageSize = 2;
-    enum : uint8_t { Register = 1, Unregister, List, Join, Registered = 10, Refused, Listing, JoinInfo, Introduce };
-
-    struct Out {
-        std::vector<uint8_t> b;
-        Out(uint8_t type, uint32_t nonce) {
-            b = {'T', 'O', 'Y', 'L', 1, type};
-            u(nonce, 4);
-        }
-        Out& u(uint64_t v, int bytes) {
-            for (int i = 0; i < bytes; ++i) b.push_back(uint8_t(v >> (8 * i)));
-            return *this;
-        }
-    };
-    static uint64_t read(const uint8_t* p, int bytes) {
-        uint64_t v = 0;
-        for (int i = 0; i < bytes; ++i) v |= uint64_t(p[i]) << (8 * i);
-        return v;
-    }
-
-    static bool accepts(const uint8_t* p, size_t n) {
-        return n >= 4 && p[0] == 'T' && p[1] == 'O' && p[2] == 'Y' && p[3] == 'L';
-    }
-    static lb::Parsed<Info> parse(const uint8_t* p, size_t n) {
-        lb::Parsed<Info> r;
-        if (n < 10) return r;
-        r.nonce = uint32_t(read(p + 6, 4));
-        if (p[4] != 1) {
-            r.kind = lb::Kind::WrongVersion;
-            r.nonce = 0;
-            return r;
-        }
-        const uint8_t* body = p + 10;
-        const size_t left = n - 10;
-        switch (p[5]) {
-            case Register:
-                if (left < 9) return r;
-                r.info.key = read(body, 8);
-                r.info.players = body[8];
-                r.kind = lb::Kind::Register;
-                break;
-            case Unregister:
-                if (left < 8) return r;
-                r.key = read(body, 8);
-                r.kind = lb::Kind::Unregister;
-                break;
-            case List:
-                if (left < 2) return r;
-                r.page = uint16_t(read(body, 2));
-                r.kind = lb::Kind::List;
-                break;
-            case Join:
-                if (left < 4) return r;
-                r.id = uint32_t(read(body, 4));
-                r.kind = lb::Kind::Join;
-                break;
-            default:
-                break;
-        }
-        return r;
-    }
-    static std::vector<uint8_t> registered(uint32_t nonce, uint32_t id, uint16_t refresh, const Address& seen) {
-        return Out(Registered, nonce).u(id, 4).u(refresh, 2).u(seen.ip, 4).u(seen.port, 2).b;
-    }
-    static std::vector<uint8_t> refused(uint32_t nonce, lb::Refuse why) {
-        return Out(Refused, nonce).u(uint8_t(why), 1).b;
-    }
-    static std::vector<uint8_t> listing(uint32_t nonce, uint16_t page, uint16_t pages, uint16_t total,
-                                        const std::vector<lb::Listed<Toy>>& entries) {
-        Out o(Listing, nonce);
-        o.u(page, 2).u(pages, 2).u(total, 2).u(entries.size(), 1);
-        for (const auto& e : entries) o.u(e.session->id, 4).u(e.session->info.players, 1).u(e.age_seconds, 2);
-        return o.b;
-    }
-    static std::vector<uint8_t> join_info(uint32_t nonce, uint32_t id, const Address* host) {
-        return Out(JoinInfo, nonce).u(id, 4).u(host ? host->ip : 0, 4).u(host ? host->port : 0, 2).b;
-    }
-    static std::vector<uint8_t> introduce(uint32_t id, const Address& player) {
-        return Out(Introduce, 0).u(id, 4).u(player.ip, 4).u(player.port, 2).b;
-    }
-    static std::vector<uint8_t> health_request(uint32_t nonce) { return Out(List, nonce).u(0, 2).b; }
-    static bool health_reply(const uint8_t* p, size_t n, uint32_t nonce) {
-        return n >= 10 && accepts(p, n) && p[5] == Listing && read(p + 6, 4) == nonce;
-    }
-};
-
+using re::lobby_test::Toy;
+using re::lobby_test::ToyBare;
 using Registry = lb::Registry<Toy>;
 const Toy::Address kHost{0x0a000001u, 4000}, kOther{0x0a000002u, 4000}, kPlayer{0x0a000003u, 5000};
 
@@ -129,8 +33,10 @@ std::vector<Toy::Datagram> send(Registry& r, const Toy::Address& from, const std
     r.handle(from, p.data(), p.size(), now, &out);
     return out;
 }
-std::vector<uint8_t> reg(uint64_t key, uint8_t players, uint32_t nonce = 7) {
-    return Toy::Out(Toy::Register, nonce).u(key, 8).u(players, 1).b;
+std::vector<uint8_t> reg(uint64_t key, uint8_t players, uint32_t nonce = 7, const std::string& name = "") {
+    auto b = Toy::Out(Toy::Register, nonce).u(key, 8).u(players, 1).b;
+    b.insert(b.end(), name.begin(), name.end());
+    return b;
 }
 uint8_t type(const Toy::Datagram& d) {
     return d.data.size() > 5 ? d.data[5] : 0;
@@ -285,4 +191,185 @@ RE_TEST(lobby_server_answers_health_over_udp) {
     check(healthy == 0 && served == 0, "-health bekommt die Liste vom laufenden Server, -quit beendet ihn mit 0");
     probe.port = 47914;
     check(lb::health_check<Toy>(probe) == 1, "ohne Server: -health endet mit 1");
+}
+
+// ---- HTTP-Port -----------------------------------------------------------------------------------------------
+
+namespace {
+const lb::ServerSpec kHttpSpec{"toy-lobby", "Test", "TOY_LOBBY", 0, 0, "v1.2"};
+
+lb::HttpResponse get(Registry& r, const std::string& path, const std::string& method = "GET", double now = 100) {
+    lb::HttpRuntime rt;
+    rt.start = 40;
+    rt.last_valid = 90;
+    return lb::route<Toy>(kHttpSpec, r, rt, lb::HttpRequest{method, path}, now);
+}
+bool has(const std::string& text, const std::string& part) {
+    return text.find(part) != std::string::npos;
+}
+}  // namespace
+
+RE_TEST(lobby_http_json_escaping) {
+    check(lb::json_string("a\"b\\c\nd\te") == "\"a\\\"b\\\\c\\u000ad\\u0009e\"", "Anführungszeichen, \\ und Steuerzeichen");
+    check(lb::json_string("Grüße \xe2\x82\xac") == "\"Grüße \xe2\x82\xac\"", "gültiges UTF-8 bleibt");
+    check(lb::json_string("a\xff" "b") == "\"a\\ufffdb\"" && lb::json_string("\xc0\x80") == "\"\\ufffd\\ufffd\"" &&
+              lb::json_string("\xed\xa0\x80") == "\"\\ufffd\\ufffd\\ufffd\"" && lb::json_string("\xe2\x82") == "\"\\ufffd\\ufffd\"",
+          "kaputtes UTF-8 (Einzelbyte, überlang, Ersatzzeichen, abgeschnitten) wird U+FFFD");
+}
+
+RE_TEST(lobby_http_request_head) {
+    lb::HttpRequest q;
+    check(lb::parse_request_head("GET /hosts?x=1 HTTP/1.1\r\nHost: a\r\n\r\n", &q) == lb::HeadState::Ok && q.method == "GET" &&
+              q.path == "/hosts",
+          "Methode und Pfad ohne Query");
+    check(lb::parse_request_head("GET /health HTTP/1.0\n\n", &q) == lb::HeadState::Ok && q.path == "/health",
+          "auch mit nacktem Zeilenende");
+    check(lb::parse_request_head("GET /health HTTP/1.1\r\nHost", &q) == lb::HeadState::Incomplete, "noch nicht vollständig");
+    check(lb::parse_request_head("hallo\r\n\r\n", &q) == lb::HeadState::Bad &&
+              lb::parse_request_head("GET health HTTP/1.1\r\n\r\n", &q) == lb::HeadState::Bad &&
+              lb::parse_request_head("GET /x FTP/1\r\n\r\n", &q) == lb::HeadState::Bad,
+          "keine Anfrage: Bad");
+    lb::HttpResponse r;
+    r.body = "{}";
+    const std::string w = lb::http_wire(r);
+    check(w.rfind("HTTP/1.1 200 OK\r\n", 0) == 0 && has(w, "Content-Length: 2\r\n") && has(w, "Connection: close\r\n") &&
+              w.compare(w.size() - 6, 6, "\r\n\r\n{}") == 0,
+          "Antwort: Statuszeile, Länge, kein Keep-Alive");
+}
+
+RE_TEST(lobby_http_options) {
+    uint32_t ip = 1;
+    uint16_t port = 0;
+    check(lb::parse_endpoint("8080", &ip, &port) && ip == 0 && port == 8080 &&
+              lb::parse_endpoint("127.0.0.1:9", &ip, &port) && ip == 0x7f000001u && port == 9,
+          "-http: Port oder ip:port");
+    check(!lb::parse_endpoint("", &ip, &port) && !lb::parse_endpoint("0", &ip, &port) &&
+              !lb::parse_endpoint("65536", &ip, &port) && !lb::parse_endpoint("1.2.3:80", &ip, &port) &&
+              !lb::parse_endpoint("x", &ip, &port) && !lb::parse_endpoint("1.2.3.4:", &ip, &port),
+          "ungültige Endpunkte");
+    check(!lb::parse_options(kHttpSpec, {}).http && lb::parse_options(kHttpSpec, {"-http", "8080"}).http &&
+              !lb::parse_options(kHttpSpec, {"-http", "99999"}).error.empty() &&
+              !lb::parse_options(kHttpSpec, {"-http"}).error.empty(),
+          "Standard aus, falscher Wert ist ein Fehler");
+#ifdef _WIN32
+    _putenv_s("TOY_LOBBY_HTTP", "8081");
+#else
+    setenv("TOY_LOBBY_HTTP", "8081", 1);
+#endif
+    char prog[] = "toy-lobby";
+    char* argv[] = {prog};
+    check(lb::collect_arguments(kHttpSpec, 1, argv) == std::vector<std::string>{"-http", "8081"}, "Umgebung <PRÄFIX>_HTTP");
+#ifdef _WIN32
+    _putenv_s("TOY_LOBBY_HTTP", "");
+#else
+    unsetenv("TOY_LOBBY_HTTP");
+#endif
+}
+
+RE_TEST(lobby_http_pages) {
+    Registry r;
+    send(r, kHost, reg(1, 3, 7, "Spiel \"eins\"\n\xff"), 50);
+    send(r, kOther, reg(2, 1, 7, "zwei"), 80);
+    send(r, kPlayer, {'X', 'Y'}, 90);
+    lb::HttpResponse h = get(r, "/health");
+    check(h.status == 200 && h.body == "{\"status\":\"ok\",\"program\":\"toy-lobby\",\"version\":\"v1.2\",\"sessions\":2,"
+                                      "\"uptime_seconds\":60}",
+          "/health: ok, Programm, Version, Sitzungen, Laufzeit");
+    lb::HttpResponse m = get(r, "/metrics");
+    check(m.status == 200 && has(m.content_type, "text/plain") && has(m.body, "\ngm_lobby_sessions 2\n") &&
+              has(m.body, "\ngm_lobby_requests_total 3\n") && has(m.body, "\ngm_lobby_lists_total 0\n") &&
+              has(m.body, "\ngm_lobby_joins_total 0\n") && has(m.body, "\ngm_lobby_dropped_rate_total 0\n") &&
+              has(m.body, "\ngm_lobby_dropped_malformed_total 1\n") && has(m.body, "\ngm_lobby_registered_total 2\n") &&
+              has(m.body, "\ngm_lobby_seconds_since_last_packet 10.000\n") && has(m.body, "\ngm_lobby_uptime_seconds 60.000\n") &&
+              has(m.body, "gm_lobby_info{program=\"toy-lobby\",version=\"v1.2\"} 1"),
+          "/metrics: die sechs Namen des Servers (wie in der Statuszeile) plus Zeit und Version");
+    check(!has(m.body, "game=") && !has(m.body, "10.0.0."), "/metrics: kein Label game, keine Adresse");
+    lb::HttpResponse hosts = get(r, "/hosts");
+    check(hosts.status == 200 &&
+              hosts.body == "{\"program\":\"toy-lobby\",\"total\":2,\"shown\":2,\"truncated\":false,\"hosts\":["
+                            "{\"age_seconds\":50,\"name\":\"Spiel \\\"eins\\\"\\u000a\\ufffd\",\"players\":3},"
+                            "{\"age_seconds\":20,\"name\":\"zwei\",\"players\":1}]}",
+          "/hosts: Felder des Protokolls, Alter vom Kern, Name maskiert");
+    check(!has(hosts.body, "10.0.0") && !has(hosts.body, "4000"), "/hosts: nie eine Adresse oder ein Port");
+    check(get(r, "/nix").status == 404 && get(r, "/health", "POST").status == 405 && get(r, "/hosts", "DELETE").status == 405,
+          "unbekannte Seite 404, anderes als GET 405");
+
+    // Ohne describe im Protokoll zeigt /hosts nichts: 404.
+    lb::Registry<ToyBare> bare;
+    lb::HttpRuntime rt;
+    check(lb::route<ToyBare>(kHttpSpec, bare, rt, lb::HttpRequest{"GET", "/hosts"}, 1).status == 404 &&
+              lb::route<ToyBare>(kHttpSpec, bare, rt, lb::HttpRequest{"GET", "/health"}, 1).status == 200,
+          "Protokoll ohne describe: /hosts 404, /health geht");
+}
+
+RE_TEST(lobby_http_hosts_stay_below_4_kb) {
+    lb::Config cfg;
+    cfg.max_per_address = 600;
+    cfg.max_sessions = 600;
+    cfg.rate_burst = 1000;
+    Registry r(cfg);
+    for (uint64_t i = 1; i <= 512; ++i) send(r, kHost, reg(i, 2, 7, std::string(30, 'n')), 1);
+    const lb::HttpResponse h = get(r, "/hosts");
+    check(r.sessions().size() == 512 && h.body.size() < lb::kHttpMaxBody && has(h.body, "\"total\":512") &&
+              has(h.body, "\"truncated\":true") && !has(h.body, "\"shown\":512"),
+          "512 Sitzungen: Antwort unter 4 kB, abgeschnitten, Gesamtzahl bleibt");
+    check(lb::http_wire(h).size() < 4096, "samt Kopf unter 4 kB");
+}
+
+// Einmal echt über TCP: Server auf 127.0.0.1 (UDP 47916, HTTP 47917), dazu kaputte, hängende und abgebrochene Verbindungen.
+RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
+    const lb::ServerSpec spec{"toy-lobby", "Test", "TOY_LOBBY", 0, 0, "v1.2"};
+    char a0[] = "toy-lobby", a1[] = "-bind", a2[] = "127.0.0.1", a3[] = "-port", a4[] = "47916", a5[] = "-http",
+         a6[] = "127.0.0.1:47917", a7[] = "-quit", a8[] = "5", a9[] = "-status", a10[] = "0";
+    char* argv[] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10};
+    int served = -1;
+    std::thread server([&] { served = lb::serve<Toy>(spec, 11, argv); });
+    const uint32_t lo = 0x7f000001u;
+    const auto fetch = [&](const std::string& request, std::string* out) {
+        bool ok = false;
+        for (int i = 0; i < 20 && !ok; ++i) {
+            ok = lb::http_exchange(lo, 47917, request, out, 3000);
+            if (!ok) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return ok;
+    };
+    std::string r;
+    check(fetch("GET /health HTTP/1.1\r\nHost: x\r\n\r\n", &r) && r.rfind("HTTP/1.1 200 OK", 0) == 0 &&
+              has(r, "\"status\":\"ok\"") && has(r, "\"version\":\"v1.2\""),
+          "GET /health über TCP");
+
+    // Ein Host meldet sich per UDP an, /hosts zeigt ihn ohne Adresse.
+    lb::UdpSocket udp;
+    check(udp.open(lo, 0, nullptr), "Client-Socket");
+    udp.send(lo, 47916, reg(77, 4, 9, "Echt"));
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    std::vector<uint8_t> data;
+    check(udp.receive(&ip, &port, &data, 2000) && data.size() > 5 && data[5] == Toy::Registered, "UDP-Anmeldung beantwortet");
+    check(fetch("GET /hosts HTTP/1.1\r\n\r\n", &r) && has(r, "\"name\":\"Echt\",\"players\":4") && has(r, "\"total\":1") &&
+              !has(r, "127.0.0.1"),
+          "GET /hosts über TCP: Host da, keine Adresse");
+    check(fetch("GET /metrics HTTP/1.1\r\n\r\n", &r) && has(r, "gm_lobby_sessions 1") && has(r, "gm_lobby_registered_total 1"),
+          "GET /metrics über TCP");
+    check(fetch("POST /health HTTP/1.1\r\n\r\n", &r) && has(r, " 405 ") && fetch("Quatsch\r\n\r\n", &r) && has(r, " 400 "),
+          "POST: 405, kein HTTP: 400");
+    check(fetch("GET /" + std::string(3000, 'a') + " HTTP/1.1\r\n", &r) && has(r, " 431 "), "zu großer Kopf: 431");
+
+    // Hängende Gegenstelle: verbindet, sendet nichts. Währenddessen antwortet UDP weiter, und nach 2 s ist sie zu.
+    std::string hung;
+    std::thread idle([&] { lb::http_exchange(lo, 47917, "", &hung, 4000); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    lb::Options probe = lb::parse_options(spec, {"-bind", "127.0.0.1", "-port", "47916"});
+    check(lb::health_check<Toy>(probe) == 0, "UDP antwortet, während eine HTTP-Verbindung hängt");
+    // Abgebrochene Anfragen (Gegenstelle schließt, ohne zu lesen) dürfen den Server nicht beenden (SIGPIPE).
+    for (int i = 0; i < 20; ++i) {
+        std::string ignored;
+        lb::http_exchange(lo, 47917, "GET /metrics HTTP/1.1\r\n\r\n", &ignored, 1);
+    }
+    check(lb::health_check<Toy>(probe) == 0 && fetch("GET /health HTTP/1.1\r\n\r\n", &r) && has(r, " 200 "),
+          "Server läuft nach abgebrochenen Verbindungen weiter");
+    idle.join();
+    check(hung.empty(), "hängende Verbindung bekommt nichts und wird nach 2 s geschlossen");
+    server.join();
+    check(served == 0, "-quit beendet den Server mit 0");
 }
