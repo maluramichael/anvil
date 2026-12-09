@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Window and image output on SDL2: the image lives in a streaming texture, centered with the factor from
+// re/viewport.h (nearest), borders black or blurred. Alt+Enter (Option+Enter, Cmd+Enter) switches between window and
+// full screen. All sizes are real pixels: on high-DPI screens the window is half as large in points, so "enlarge by
+// whole factors" stays whole.
+#include "re/sdl/window.h"
+
+#include <SDL.h>
+
+#include <cstdio>
+#include <stdexcept>
+
+#include "re/background.h"
+#include "re/sdl/keymap.h"
+#include "re/viewport.h"
+
+namespace re::sdl {
+namespace {
+
+SDL_Window* sdl_window(void* h) {
+    return static_cast<SDL_Window*>(h);
+}
+SDL_Renderer* sdl_renderer(void* h) {
+    return static_cast<SDL_Renderer*>(h);
+}
+SDL_Texture* sdl_texture(void* h) {
+    return static_cast<SDL_Texture*>(h);
+}
+
+// SDL_InitSubSystem counts: every window and every query holds the video system while it lives.
+void init_video(bool background) {
+    // Background mode: no Dock entry, no foreground (SDL_MAC_BACKGROUND_APP before the first SDL_Init).
+    if (background) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0)
+        throw std::runtime_error(std::string("SDL video: ") + SDL_GetError());
+}
+
+class VideoRef {
+public:
+    explicit VideoRef(bool background) { init_video(background); }
+    ~VideoRef() { SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS); }
+    VideoRef(const VideoRef&) = delete;
+    VideoRef& operator=(const VideoRef&) = delete;
+};
+
+}  // namespace
+
+void show_error_box(const char* title, const char* text) {
+    std::fprintf(stderr, "%s: %s\n", title, text);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr);
+}
+
+Window::Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, const char* background_env)
+    : background_(re::background_mode(background_env ? background_env : "ANVIL_BACKGROUND")) {
+    init_video(background_);
+    tiled_ = tile != nullptr;
+    const bool hidden = background_;
+    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (hidden) flags |= SDL_WINDOW_HIDDEN;
+    int x = SDL_WINDOWPOS_CENTERED, y = SDL_WINDOWPOS_CENTERED;
+    int w = client_w, h = client_h;
+    if (tile) x = tile->left, y = tile->top, w = tile->right - tile->left, h = tile->bottom - tile->top;
+    SDL_Window* win = SDL_CreateWindow(title.c_str(), x, y, w, h, flags);
+    if (!win) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
+        throw std::runtime_error(std::string("Could not create the window: ") + SDL_GetError());
+    }
+    window_ = win;
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");  // nearest
+    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, hidden ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
+    if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    if (!ren) {
+        SDL_DestroyWindow(win);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
+        throw std::runtime_error(std::string("Could not create the renderer: ") + SDL_GetError());
+    }
+    renderer_ = ren;
+    int pw = 0, ph = 0;
+    SDL_GetRendererOutputSize(ren, &pw, &ph);
+    width_ = pw > 0 ? pw : client_w;
+    height_ = ph > 0 ? ph : client_h;
+    src_w_ = client_w, src_h_ = client_h;
+    planned_rect_ = {x, y, x + w, y + h};
+    active_ = !hidden;
+}
+
+Window::~Window() {
+    release_mouse();
+    if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
+    if (texture_) SDL_DestroyTexture(sdl_texture(texture_));
+    if (renderer_) SDL_DestroyRenderer(sdl_renderer(renderer_));
+    if (window_) SDL_DestroyWindow(sdl_window(window_));
+    SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
+}
+
+int Window::fitting_scale(int src_w, int src_h, const char* background_env) {
+    if (src_w <= 0 || src_h <= 0) return 1;
+    VideoRef video(re::background_mode(background_env ? background_env : "ANVIL_BACKGROUND"));
+    SDL_Rect usable = {};
+    if (SDL_GetDisplayUsableBounds(0, &usable) != 0) return 1;
+    // Window frame (title bar) in points, roughly: SDL only reports it after the window exists.
+    constexpr int kFrame = 40;
+    for (int k = 8; k > 1; --k)
+        if (src_w * k <= usable.w && src_h * k + kFrame <= usable.h) return k;
+    return 1;
+}
+
+bool Window::pump_messages() {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) handle_event(&e);
+    // Hide the pointer when the game draws its own.
+    const bool shown = SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE;
+    if (shown == cursor_hidden_) SDL_ShowCursor(cursor_hidden_ ? SDL_DISABLE : SDL_ENABLE);
+    update_clip();
+    return !closed_;
+}
+
+void Window::handle_event(const void* ev) {
+    const SDL_Event& e = *static_cast<const SDL_Event*>(ev);
+    auto pixel_x = [&](int px) {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(sdl_window(window_), &ww, &wh);
+        return ww > 0 ? int(double(px) * width_ / ww) : px;
+    };
+    auto pixel_y = [&](int py) {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(sdl_window(window_), &ww, &wh);
+        return wh > 0 ? int(double(py) * height_ / wh) : py;
+    };
+    switch (e.type) {
+        case SDL_QUIT:
+            closed_ = true;
+            break;
+        case SDL_WINDOWEVENT:
+            switch (e.window.event) {
+                case SDL_WINDOWEVENT_CLOSE:
+                    closed_ = true;
+                    break;
+                case SDL_WINDOWEVENT_SIZE_CHANGED:
+                case SDL_WINDOWEVENT_RESIZED: {
+                    int pw = 0, ph = 0;
+                    SDL_GetRendererOutputSize(sdl_renderer(renderer_), &pw, &ph);
+                    if (pw > 0 && ph > 0) width_ = pw, height_ = ph;
+                    break;
+                }
+                case SDL_WINDOWEVENT_FOCUS_GAINED:
+                    active_ = true;
+                    break;
+                case SDL_WINDOWEVENT_FOCUS_LOST:
+                case SDL_WINDOWEVENT_MINIMIZED:
+                    active_ = false;
+                    for (bool& k : keys_) k = false;
+                    mouse_left_ = mouse_right_ = false;
+                    release_mouse();
+                    armed_ = false;
+                    break;
+                default:
+                    break;
+            }
+            break;
+        case SDL_KEYDOWN: {
+            const SDL_Keycode key = e.key.keysym.sym;
+            // Alt+Enter (Option) and Cmd+Enter switch between window and full screen without the game seeing Enter.
+            if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && (e.key.keysym.mod & (KMOD_ALT | KMOD_GUI))) {
+                if (!e.key.repeat && !tiled_) {
+                    set_mode(mode_ == WindowMode::Windowed ? fullscreen_kind_ : WindowMode::Windowed);
+                    mode_changed_ = true;
+                }
+                break;
+            }
+            const int vk = vk_from_key(key);
+            if (vk) keys_[vk & 0xff] = true;
+            if (vk == kVkEscape && escape_closes_) closed_ = true;
+            break;
+        }
+        case SDL_KEYUP: {
+            const int vk = vk_from_key(e.key.keysym.sym);
+            if (vk) keys_[vk & 0xff] = false;
+            break;
+        }
+        case SDL_MOUSEMOTION:
+            mouse_x_ = pixel_x(e.motion.x);
+            mouse_y_ = pixel_y(e.motion.y);
+            mouse_seen_ = true;
+            break;
+        case SDL_MOUSEBUTTONDOWN:
+            mouse_x_ = pixel_x(e.button.x), mouse_y_ = pixel_y(e.button.y), mouse_seen_ = true;
+            if (e.button.button == SDL_BUTTON_LEFT) mouse_left_ = true;
+            if (e.button.button == SDL_BUTTON_RIGHT) mouse_right_ = true;
+            armed_ = true;  // window mode: only a click into the image captures the mouse
+            break;
+        case SDL_MOUSEBUTTONUP:
+            if (e.button.button == SDL_BUTTON_LEFT) mouse_left_ = false;
+            if (e.button.button == SDL_BUTTON_RIGHT) mouse_right_ = false;
+            break;
+        default:
+            break;
+    }
+}
+
+void Window::present(const uint32_t* argb_pixels, int w, int h) {
+    src_w_ = w, src_h_ = h;
+    if (background_ || !argb_pixels || w <= 0 || h <= 0) return;  // background: nothing is drawn
+    SDL_Renderer* ren = sdl_renderer(renderer_);
+    if (!texture_ || texture_w_ != w || texture_h_ != h) {
+        if (texture_) SDL_DestroyTexture(sdl_texture(texture_));
+        texture_ = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (!texture_) throw std::runtime_error(std::string("Texture: ") + SDL_GetError());
+        texture_w_ = w, texture_h_ = h;
+    }
+    SDL_UpdateTexture(sdl_texture(texture_), nullptr, argb_pixels, w * 4);
+
+    int dw = 0, dh = 0;
+    SDL_GetRendererOutputSize(ren, &dw, &dh);
+    if (dw > 0 && dh > 0) width_ = dw, height_ = dh;
+    const re::ViewRect r = re::fit_view(w, h, width_, height_, integer_);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    const bool borders = r.x > 0 || r.y > 0 || r.x + r.w < width_ || r.y + r.h < height_;
+    if (borders && blur_) {
+        // The border image is computed at a quarter of the resolution and stretched: it is blurred anyway.
+        const int bw = (width_ + 3) / 4, bh = (height_ + 3) / 4;
+        re::make_backdrop(argb_pixels, w, h, bw, bh, backdrop_);
+        if (!backdrop_tex_ || backdrop_w_ != bw || backdrop_h_ != bh) {
+            if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
+            backdrop_tex_ = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, bw, bh);
+            if (backdrop_tex_) SDL_SetTextureScaleMode(sdl_texture(backdrop_tex_), SDL_ScaleModeLinear);
+            backdrop_w_ = bw, backdrop_h_ = bh;
+        }
+        if (backdrop_tex_) {
+            SDL_UpdateTexture(sdl_texture(backdrop_tex_), nullptr, backdrop_.data(), bw * 4);
+            SDL_RenderCopy(ren, sdl_texture(backdrop_tex_), nullptr, nullptr);
+        }
+    }
+    const SDL_Rect dst = {r.x, r.y, r.w, r.h};
+    SDL_RenderCopy(ren, sdl_texture(texture_), nullptr, &dst);
+    SDL_RenderPresent(ren);
+}
+
+void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {
+    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_);
+    x = r.w > 0 ? (mouse_x_ - r.x) * src_w / r.w : 0;
+    y = r.h > 0 ? (mouse_y_ - r.y) * src_h / r.h : 0;
+    x = x < 0 ? 0 : (x >= src_w ? src_w - 1 : x);
+    y = y < 0 ? 0 : (y >= src_h ? src_h - 1 : y);
+}
+
+// ---- Display ----
+
+void Window::set_mode(WindowMode m) {
+    if (m == mode_) return;
+    release_mouse();
+    mode_ = m;
+    armed_ = m != WindowMode::Windowed;
+    exclusive_w_ = exclusive_h_ = 0;  // no display mode switch: "exclusive" is borderless at desktop size
+    if (background_) return;          // only record it
+    SDL_SetWindowFullscreen(sdl_window(window_), m == WindowMode::Windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    int pw = 0, ph = 0;
+    SDL_GetRendererOutputSize(sdl_renderer(renderer_), &pw, &ph);
+    if (pw > 0 && ph > 0) width_ = pw, height_ = ph;
+}
+
+bool Window::take_mode_changed() {
+    const bool r = mode_changed_;
+    mode_changed_ = false;
+    return r;
+}
+
+// ---- Mouse ----
+
+void Window::set_mouse_confined(bool want) {
+    want_clip_ = want && !tiled_;
+    update_clip();
+}
+
+void Window::release_mouse() {
+    if (clipped_ && window_) SDL_SetWindowMouseGrab(sdl_window(window_), SDL_FALSE);
+    clipped_ = false;
+    clip_valid_ = false;
+}
+
+bool Window::clip_rect(re::Rect& r) const {
+    r = clip_rect_;
+    return clip_valid_;
+}
+
+void Window::update_clip() {
+    if (!(want_clip_ && armed_ && active_) || background_) {
+        release_mouse();
+        return;
+    }
+    if (clipped_) return;
+    SDL_SetWindowMouseGrab(sdl_window(window_), SDL_TRUE);
+    clipped_ = true;
+    clip_valid_ = true;
+    clip_rect_ = {0, 0, width_, height_};
+}
+
+}  // namespace re::sdl

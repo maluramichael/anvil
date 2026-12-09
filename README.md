@@ -4,15 +4,17 @@
 [![Check out my page](https://malura.de/assets/badge/malura.svg)](https://malura.de/go/site?ref=anvil)
 
 Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
-recording, an in-game menu skeleton, a Lua host for mods, and a lobby server core. C++17, Apache-2.0.
+recording, an in-game menu skeleton, an SDL2 window and audio layer, a Lua host for mods, and a lobby server core.
+C++17, Apache-2.0.
 
 It is built for the rebuilds of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
 Win32) working, and builds the same code on Linux and macOS.
 
 | Target | What it is |
 |---|---|
-| `anvil::core` | `re/log.h`, `re/scale.h`, `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h` |
+| `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h` |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
+| `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI) and keeps key and mouse state; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
 ## Use it
@@ -39,6 +41,9 @@ statically (`-static`, `-pthread` not needed on musl).
 ```sh
 cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
+
+The SDL layer (`-DANVIL_SDL=ON`) needs `libsdl2-dev` (Ubuntu) or `sdl2` (Homebrew). Its tests run on the SDL dummy
+drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, no screen or sound card needed) and set them themselves.
 
 Windows XP target: `cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp`.
 `sh tests/lobby_linux.sh` builds the lobby server statically in Alpine and runs it in a `FROM scratch` image (needs Docker).

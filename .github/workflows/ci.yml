@@ -30,18 +30,27 @@ jobs:
     name: linux (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
       - run: cmake --build build -j4
+      # The SDL dummy drivers: the tests need neither a screen nor a sound card.
       - run: ctest --test-dir build --output-on-failure --timeout 300
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
 
   macos:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: brew install sdl2
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANVIL_SDL=ON
       - run: cmake --build build -j4
       - run: ctest --test-dir build --output-on-failure --timeout 300
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
 
   # Static Linux build in Alpine (musl), then the server program in a FROM-scratch image (tests/lobby_linux.sh).
   lobby-container:

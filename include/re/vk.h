@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Virtual-key codes with the values of Windows (letters and digits are their ASCII codes, 'A'..'Z' and '0'..'9') and
+// a small rectangle, without any Windows header or global names. A game can index held keys with them on every
+// platform.
+#pragma once
+
+namespace re {
+
+struct Rect {
+    int left = 0, top = 0, right = 0, bottom = 0;
+};
+
+enum Vk : int {
+    kVkBack = 0x08,
+    kVkTab = 0x09,
+    kVkReturn = 0x0D,
+    kVkShift = 0x10,
+    kVkControl = 0x11,
+    kVkMenu = 0x12,  // Alt
+    kVkEscape = 0x1B,
+    kVkSpace = 0x20,
+    kVkPrior = 0x21,  // Page Up
+    kVkNext = 0x22,   // Page Down
+    kVkEnd = 0x23,
+    kVkHome = 0x24,
+    kVkLeft = 0x25,
+    kVkUp = 0x26,
+    kVkRight = 0x27,
+    kVkDown = 0x28,
+    kVkInsert = 0x2D,
+    kVkDelete = 0x2E,
+    kVkF1 = 0x70,
+    kVkF2 = 0x71,
+    kVkF3 = 0x72,
+    kVkF4 = 0x73,
+    kVkF5 = 0x74,
+    kVkF6 = 0x75,
+    kVkF7 = 0x76,
+    kVkF8 = 0x77,
+    kVkF9 = 0x78,
+    kVkF10 = 0x79,
+    kVkF11 = 0x7A,
+    kVkF12 = 0x7B,
+    kVkOem1 = 0xBA,  // semicolon
+    kVkOemPlus = 0xBB,
+    kVkOemComma = 0xBC,
+    kVkOemMinus = 0xBD,
+    kVkOemPeriod = 0xBE,
+    kVkOem2 = 0xBF,  // slash
+    kVkOem3 = 0xC0,  // backquote
+    kVkOem4 = 0xDB,  // left bracket
+    kVkOem5 = 0xDC,  // backslash
+    kVkOem6 = 0xDD,  // right bracket
+    kVkOem7 = 0xDE,  // quote
+};
+
+}  // namespace re

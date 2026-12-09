@@ -8,10 +8,11 @@
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
 #
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
-#   anvil::core    log, scale, background, timeline, input_log, menu, test framework headers, mem_limit, leak_check
+#   anvil::core    log, scale, viewport, vk, background, timeline, input_log, menu, test framework headers, mem_limit,
+#                  leak_check
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
-#   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio device, key map
+#   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
 project(anvil VERSION 0.1.0 LANGUAGES CXX)
@@ -22,7 +23,7 @@ else()
   set(ANVIL_IS_ROOT FALSE)
 endif()
 option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
-option(ANVIL_SDL "Build anvil::sdl (needs SDL2; never searched on Windows unless set)" OFF)
+option(ANVIL_SDL "Build anvil::sdl (needs SDL2 2.0.16 or newer)" OFF)
 option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
 
 if(ANVIL_IS_ROOT)
@@ -57,7 +58,7 @@ function(anvil_warnings target)
   endif()
 endfunction()
 
-add_library(re_common STATIC src/log.cpp)
+add_library(re_common STATIC src/log.cpp src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv
