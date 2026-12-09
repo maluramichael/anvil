@@ -1,0 +1,50 @@
+# anvil
+
+[![Support me on Ko-fi](https://malura.de/assets/badge/kofi.svg)](https://malura.de/go/kofi?ref=anvil)
+[![Check out my page](https://malura.de/assets/badge/malura.svg)](https://malura.de/go/site?ref=anvil)
+
+Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
+recording, an in-game menu skeleton, a Lua host for mods, and a lobby server core. C++17, Apache-2.0.
+
+It is built for the rebuilds of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
+Win32) working, and builds the same code on Linux and macOS.
+
+| Target | What it is |
+|---|---|
+| `anvil::core` | `re/log.h`, `re/scale.h`, `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h` |
+| `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
+| `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
+
+## Use it
+
+Pin a tag, never a branch:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.1.0)
+FetchContent_MakeAvailable(anvil)
+target_link_libraries(mygame PRIVATE anvil::core)
+```
+
+To develop against a local checkout without changing the tag: `-DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to anvil>`.
+
+Test programs use `re_test_main(<target> <NAME> <data file> [data dir])`, which attaches the Windows frame
+(`src/test_main.cpp`) or the POSIX one (`src/test_main_posix.cpp`).
+
+The lobby server also builds without CMake: compile `src/lobby_server.cpp` with `-I<anvil>/include` and link
+statically (`-static`, `-pthread` not needed on musl).
+
+## Build and test
+
+```sh
+cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
+```
+
+Windows XP target: `cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp`.
+`sh tests/lobby_linux.sh` builds the lobby server statically in Alpine and runs it in a `FROM scratch` image (needs Docker).
+
+Namespace `re`, headers `re/...`. No API above Windows XP is imported on Windows.
+
+## License
+
+Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 under the MIT license.

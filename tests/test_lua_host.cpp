@@ -1,4 +1,4 @@
-// Lua-Host für Mods (common/, HANDBUCH.md Abschnitt 36): Sandbox, Grenzen, Determinismus, Manifest, Fehler.
+// Lua-Host für Mods (anvil): Sandbox, Grenzen, Determinismus, Manifest, Fehler.
 // Nur der gemeinsame Testrahmen (re/test.h), keine Spiel-Header: die Datei zieht mit dem Baustein nach common/tests.
 #include <algorithm>
 #include <cstdint>

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #pragma once
-// Mod-Manifest mod.ini (HANDBUCH.md Abschnitt 36), der Teil, den jedes Spiel gleich liest: Beschreibung für die
+// Mod-Manifest mod.ini, der Teil, den jedes Spiel gleich liest: Beschreibung für die
 // Modloader-Liste im Launcher und der Einstieg für Lua (script, api).
 //
 //   [mod]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cstdarg>
 #include <cstdio>
@@ -24,8 +25,12 @@ void log_line(const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
+#ifdef _WIN32
     OutputDebugStringA(buf);
     OutputDebugStringA("\n");
+#else
+    std::fprintf(stderr, "%s\n", buf);
+#endif
     if (g_log) {
         std::fprintf(g_log, "%s\n", buf);
         std::fflush(g_log);

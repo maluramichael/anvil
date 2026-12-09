@@ -1,0 +1,88 @@
+# Builds and tests anvil on Linux (gcc with sanitizers, clang), macOS and Windows (Visual Studio 2022; the XP target
+# v141_xp is installed on top, like the game repos do). Warnings are errors.
+name: ci
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc, address and undefined sanitizer
+            cc: g++
+            flags: -fsanitize=address,undefined -fno-omit-frame-pointer
+          - name: clang
+            cc: clang++
+            flags: ""
+    name: linux (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      - run: cmake --build build -j4
+      - run: ctest --test-dir build --output-on-failure --timeout 300
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j4
+      - run: ctest --test-dir build --output-on-failure --timeout 300
+
+  # Static Linux build in Alpine (musl), then the server program in a FROM-scratch image (tests/lobby_linux.sh).
+  lobby-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/lobby_linux.sh
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Win32 v143
+            toolset: ""
+          - name: Win32 v141_xp (Windows XP)
+            toolset: v141_xp
+    name: windows (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      # No runner image ships v141_xp and the Windows SDK 7.1A; installing takes a few minutes.
+      - name: Install toolset v141_xp and SDK 7.1A
+        if: matrix.toolset == 'v141_xp'
+        shell: pwsh
+        run: |
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -latest -products * -version "[17.0,18.0)" -property installationPath
+          if (-not $vs) { throw "Visual Studio 2022 missing on the runner" }
+          $add = "Microsoft.VisualStudio.Component.VC.v141.x86.x64", "Microsoft.VisualStudio.Component.WinXP"
+          $argv = @("/c", "vs_installer.exe", "modify", "--installPath", "`"$vs`"") + ($add | ForEach-Object { "--add", $_ }) + @("--quiet", "--norestart", "--nocache")
+          $p = Start-Process -FilePath cmd.exe -ArgumentList $argv -WorkingDirectory $installer -Wait -PassThru -WindowStyle Hidden
+          Write-Host "vs_installer: exit code $($p.ExitCode)"
+          $toolset = Join-Path $vs "MSBuild\Microsoft\VC\v150\Platforms\Win32\PlatformToolsets\v141_xp"
+          if (-not (Test-Path $toolset)) { throw "v141_xp missing after install ($toolset)" }
+      - name: Configure
+        shell: pwsh
+        run: |
+          $toolset = if ("${{ matrix.toolset }}") { @("-T", "${{ matrix.toolset }}") } else { @() }
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 @toolset
+      - run: cmake --build build --config Release -- /m:4
+      - run: ctest --test-dir build -C Release --output-on-failure --timeout 300

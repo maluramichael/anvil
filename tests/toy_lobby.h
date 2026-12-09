@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Spielzeug-Protokoll für die Tests des Lobby-Kerns (test_lobby.cpp) und das Prüfprogramm tests/toy_lobby_server.cpp
-// (statischer Linux-Build, Lauf im Image anvil-lobby-base:1). Kein echtes Spiel: Kennung "TOYL", Zahlen little-endian.
+// (statischer Linux-Build, Lauf im FROM-scratch-Image). Kein echtes Spiel: Kennung "TOYL", Zahlen little-endian.
 #pragma once
 #include <cstdint>
 #include <string>

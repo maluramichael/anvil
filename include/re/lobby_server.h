@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Programmrahmen eines Lobby-Servers (HANDBUCH.md Abschnitt 40): die Schleife um einen UDP-Socket und re::lobby::
+// Programmrahmen eines Lobby-Servers: die Schleife um einen UDP-Socket und re::lobby::
 // Registry<P>. Das Spiel schreibt nur sein Protokoll P (re/lobby.h) und eine main:
 //     int main(int argc, char** argv) { return re::lobby::serve<MyProtocol>(kSpec, argc, argv); }
 //
@@ -16,18 +15,19 @@
 //
 // -http öffnet zusätzlich einen kleinen HTTP-Port (TCP, Standard aus), nur GET, jede Antwort unter 4 kB, kein
 // Keep-Alive, gleiche Schleife (kein Thread, nichts blockiert die UDP-Anfragen: Verbindungen sind nicht blockierend,
-// höchstens 8, jede lebt höchstens 2 s). Gedacht für das Compose-Netz des Servers, nicht zum
+// höchstens 8, jede lebt höchstens 2 s). Gedacht für ein internes Netz (Compose, Monitoring), nicht zum
 // Veröffentlichen:
 //   GET /health   200 {"status":"ok","program":...,"version":...,"sessions":n,"uptime_seconds":n}
 //   GET /metrics  Prometheus-Text: gm_lobby_sessions, gm_lobby_requests_total, gm_lobby_lists_total,
-//                 gm_lobby_joins_total, gm_lobby_dropped_rate_total, gm_lobby_dropped_malformed_total (die Namen, die
-//                 the log scraper aus der Statuszeile macht), dazu _registered_, _expired_, _refused_total,
+//                 gm_lobby_joins_total, gm_lobby_dropped_rate_total, gm_lobby_dropped_malformed_total (die Namen
+//                 sind fest, Dashboards verlassen sich darauf), dazu _registered_, _expired_, _refused_total,
 //                 gm_lobby_seconds_since_last_packet (gültig = nicht verworfen; vor dem ersten Paket seit dem Start),
 //                 gm_lobby_uptime_seconds, gm_lobby_info{program,version}. Ohne Label "game": das setzt der Abruf.
 //   GET /hosts    JSON der Liste ohne Adressen. Welche Felder ein Host zeigt, bestimmt allein das Protokoll mit
 //                 static void describe(const Info&, std::vector<re::lobby::HostField>*) (fehlt es: 404). Der Kern
 //                 setzt age_seconds dazu und maskiert Text selbst (JSON, UTF-8). Zu viele Einträge: truncated.
-// Die Statuszeile "Stand: ..." bleibt unverändert: der Server liest sie, bis alle Spiele umgestellt sind.
+// Die Statuszeile "Stand: ..." ist eine Schnittstelle: Log-Auswertungen lesen sie. Wortlaut und Reihenfolge nicht
+// ändern.
 #pragma once
 #include <chrono>
 #include <csignal>

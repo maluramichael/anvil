@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
-// Hintergrundmodus für Testläufe, während jemand am Rechner arbeitet oder spielt (HANDBUCH.md Abschnitt 18).
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Hintergrundmodus für Testläufe, während jemand am Rechner arbeitet oder spielt.
 // Ein: Umgebungsvariable <SPIEL>_BACKGROUND (jeder Wert außer leer und "0"). Im Projekt:
 //   inline bool background_mode() { return re::background_mode("SPIEL_BACKGROUND"); }
 // Wirkung, überall wo die Engine sonst Vordergrund nähme: Fenster ohne Aktivierung außerhalb aller Bildschirme

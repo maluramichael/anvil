@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #pragma once
-// Lua-Host für Mods (HANDBUCH.md Abschnitt 36): eine eingebettete Lua-5.4-Maschine je Mod, abgeschottet,
+// Lua-Host für Mods: eine eingebettete Lua-5.4-Maschine je Mod, abgeschottet,
 // begrenzt und deterministisch. Unabhängig vom Spiel: was ein Spiel anbietet, kommt über add_function und die
 // Ereignisse (emit) herein, nichts davon steht hier.
 //

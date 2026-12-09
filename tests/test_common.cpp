@@ -1,4 +1,6 @@
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -14,7 +16,7 @@
 
 using re::test::check;
 
-// Tabelle aus HANDBUCH.md Abschnitt 22.
+// Tabelle der Skalierung (Fenstergrößen gegen virtuelle Flächen).
 RE_TEST(scale_table) {
     struct Row {
         int w, h;
@@ -47,9 +49,15 @@ RE_TEST(background_set_by_test_main) {
 }
 
 RE_TEST(log_writes_file) {
+#ifdef _WIN32
     char tmp[MAX_PATH] = {};
     GetTempPathA(MAX_PATH, tmp);
-    const std::string path = std::string(tmp) + "re_common_test.log";
+    const std::string base = tmp;
+#else
+    const char* dir = std::getenv("TMPDIR");
+    const std::string base = std::string(dir && *dir ? dir : "/tmp") + "/";
+#endif
+    const std::string path = base + "re_common_test.log";
     re::log_open(path);
     re::log_line("zahl %d", 42);
     FILE* f = std::fopen(path.c_str(), "r");
@@ -134,6 +142,7 @@ RE_TEST(input_log_rejects_garbage) {
     check(out.ticks() == 1, "bei Fehler unverändert");
 }
 
+#ifdef _WIN32
 // test_main.cpp legt TMP/TEMP auf <exe-ordner>\test-temp, für Windows-API und CRT.
 RE_TEST(own_temp_dir) {
     char path[MAX_PATH];
@@ -143,3 +152,11 @@ RE_TEST(own_temp_dir) {
     const std::string crt = env ? env : "";
     check(crt.size() > 10 && crt.substr(crt.size() - 10) == "\\test-temp", "getenv(TEMP): " + crt);
 }
+#else
+// test_main_posix.cpp legt TMPDIR auf <exe-ordner>/test-temp.
+RE_TEST(own_temp_dir) {
+    const char* env = std::getenv("TMPDIR");
+    const std::string dir = env ? env : "";
+    check(dir.size() > 10 && dir.substr(dir.size() - 10) == "/test-temp", "getenv(TMPDIR): " + dir);
+}
+#endif

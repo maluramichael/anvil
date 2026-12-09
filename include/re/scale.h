@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
-// Abbildung der virtuellen Fläche auf den Schirm und die Maus zurück (HANDBUCH.md Abschnitt 5): ein Faktor für beide
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Abbildung der virtuellen Fläche auf den Schirm und die Maus zurück: ein Faktor für beide
 // Achsen, ganzzahlig mit 10-%-Regel (aufrunden, solange höchstens 10 % überstehen) und 25-%-Grenze (nie um mehr als
 // ein Viertel verkleinern), Ursprung auf ganzen Pixeln. Quelle: re-sacredgold make_ui_scale, re-gruntz fit_view.
 #pragma once

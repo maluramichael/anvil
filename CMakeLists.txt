@@ -1,28 +1,103 @@
-# Gemeinsamer Code (re-playbook common/, HANDBUCH.md Abschnitt 27). Einbinden mit add_subdirectory(common).
+# anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+#
+# Use from a game with FetchContent, always on a fixed tag (never on master):
+#   include(FetchContent)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.1.0)
+#   FetchContent_MakeAvailable(anvil)
+#   target_link_libraries(<target> PRIVATE anvil::core)
+# Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
+#
+# Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
+#   anvil::core    log, scale, background, timeline, input_log, menu, test framework headers, mem_limit, leak_check
+#   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
+#   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
+#   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio device, key map
+# Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
+cmake_minimum_required(VERSION 3.20)
+project(anvil VERSION 0.1.0 LANGUAGES CXX)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(ANVIL_IS_ROOT TRUE)
+else()
+  set(ANVIL_IS_ROOT FALSE)
+endif()
+option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
+option(ANVIL_SDL "Build anvil::sdl (needs SDL2; never searched on Windows unless set)" OFF)
+option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
+
+if(ANVIL_IS_ROOT)
+  if(NOT CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 17)
+  endif()
+  include(CTest)
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  set(CMAKE_CXX_EXTENSIONS OFF)
+  if(MSVC)
+    # Same switches as the games (XP target: -T v141_xp -A Win32).
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_compile_options(/EHsc /Zc:threadSafeInit- /Zc:__cplusplus)
+    add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX)
+  endif()
+endif()
+
+find_package(Threads REQUIRED)
+
+# Warnings for anvil's own targets only, never for the game that includes it.
+function(anvil_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /utf-8)
+    if(ANVIL_WERROR)
+      target_compile_options(${target} PRIVATE /WX)
+    endif()
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+    if(ANVIL_WERROR)
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
+  endif()
+endfunction()
+
 add_library(re_common STATIC src/log.cpp)
+add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv
+anvil_warnings(re_common)
 
-# Lua-Host für Mods (HANDBUCH.md Abschnitt 36): target_link_libraries(<ziel> PRIVATE re_lua_host). Ohne das wird
-# weder Lua noch der Host gebaut (EXCLUDE_FROM_ALL). Wer linkt, nennt die Lua-Lizenz (third_party/lua/LICENSE) in NOTICE
-# oder THIRD_PARTY.md.
+# Lua host for mods: target_link_libraries(<target> PRIVATE anvil::lua). Without that neither Lua nor the host is built
+# (EXCLUDE_FROM_ALL). Whoever links names the Lua license (third_party/lua/LICENSE) in NOTICE or THIRD_PARTY.md.
 add_subdirectory(third_party/lua EXCLUDE_FROM_ALL)
 add_library(re_lua_host STATIC EXCLUDE_FROM_ALL src/lua_host.cpp src/mod_manifest.cpp)
+add_library(anvil::lua ALIAS re_lua_host)
 target_include_directories(re_lua_host PUBLIC include)
 target_link_libraries(re_lua_host PRIVATE re_lua)
+anvil_warnings(re_lua_host)
 
-# Lobby-Kern (HANDBUCH.md Abschnitt 40): re/lobby.h und re/lobby_server.h, das Spiel liefert nur sein Protokoll.
-# Unter Linux ohne CMake: src/lobby_server.cpp mit -I<common>/include ins Makefile des Servers.
+# Lobby core (re/lobby.h) and server frame (re/lobby_server.h): the game supplies only its protocol.
+# Without CMake (Docker, Makefile): compile src/lobby_server.cpp with -I<anvil>/include, one translation unit.
 add_library(re_lobby STATIC EXCLUDE_FROM_ALL src/lobby_server.cpp)
+add_library(anvil::lobby ALIAS re_lobby)
 target_include_directories(re_lobby PUBLIC include)
 target_compile_definitions(re_lobby PRIVATE _CRT_SECURE_NO_WARNINGS)  # getenv
+target_link_libraries(re_lobby PUBLIC Threads::Threads)
 if(WIN32)
   target_link_libraries(re_lobby PUBLIC ws2_32)
 endif()
+anvil_warnings(re_lobby)
 
-# Testrahmen an ein Testprogramm hängen:  re_test_main(sacred_test SACRED PAK/texture.pak [datenordner])
+if(ANVIL_SDL)
+  add_subdirectory(sdl)
+endif()
+
+# Attach the test frame to a test program:  re_test_main(sacred_test SACRED PAK/texture.pak [data dir])
 function(re_test_main target name data_file)
-  target_sources(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/test_main.cpp)
+  if(WIN32)
+    set(frame ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/test_main.cpp)
+  else()
+    set(frame ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/test_main_posix.cpp)
+    find_package(Threads REQUIRED)
+    target_link_libraries(${target} PRIVATE Threads::Threads)
+  endif()
+  target_sources(${target} PRIVATE ${frame})
   target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include)
   target_compile_definitions(${target} PRIVATE RE_TEST_NAME="${name}" RE_TEST_DATA_FILE="${data_file}"
     _CRT_SECURE_NO_WARNINGS)
@@ -30,3 +105,7 @@ function(re_test_main target name data_file)
     target_compile_definitions(${target} PRIVATE RE_TEST_DATA_DIR="${ARGV3}")
   endif()
 endfunction()
+
+if(ANVIL_BUILD_TESTS)
+  add_subdirectory(tests)
+endif()

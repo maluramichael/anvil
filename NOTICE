@@ -1,0 +1,9 @@
+anvil
+Copyright 2026 Michael Malura (https://malura.de)
+
+The code is licensed under the Apache License, Version 2.0 (LICENSE).
+
+third_party/lua contains Lua 5.4.9 (https://www.lua.org/), MIT license, unchanged from the upstream tarball. Its license
+text is third_party/lua/LICENSE. Whoever links anvil::lua names it in their own NOTICE.
+
+SDL2 (zlib license) is used by anvil::sdl when ANVIL_SDL is on. It is not part of this repository.

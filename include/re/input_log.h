@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Aufzeichnung der Eingaben je Logiktick (HANDBUCH.md Abschnitt 29): Ein Schnappschuss ist der Weg dorthin, nicht der
+// Aufzeichnung der Eingaben je Logiktick: Ein Schnappschuss ist der Weg dorthin, nicht der
 // Speicherabzug. Kopf mit allem, was zum Wiederholen nötig ist (Start, Saat, Hash der Spieldaten, Hz, logische
 // Auflösung), danach die Eingabe jedes Ticks als Lauflängen. Was eine Eingabe ist (Pad-Bits, Befehle), bestimmt das
 // Spiel: eine Zeile ohne Zeilenumbruch, leer heißt "nichts".

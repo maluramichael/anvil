@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
-// Testrahmen (HANDBUCH.md Abschnitte 13, 16, 18, 26). Jede tests/test_*.cpp registriert Fälle mit
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Testrahmen. Jede tests/test_*.cpp registriert Fälle mit
 // RE_TEST(name) { ... } und prüft mit re::test::check(bedingung, text). Fälle bekommen den Spielordner als
 // game_dir. RE_TEST_DATA(name) für Fälle, die Spieldaten brauchen: fehlen sie (GitHub), werden sie übersprungen und
 // als "skipped" gemeldet, nicht als bestanden. RE_TEST_NEEDS(name, "pfad") für andere Voraussetzungen (z. B. lokale

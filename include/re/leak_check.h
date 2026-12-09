@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
-// Leckprüfung über den Debug-Heap der CRT (HANDBUCH.md Abschnitt 26). Wirkt nur mit _DEBUG (tools/check.ps1,
-// RE_CHECK=leak), sonst läuft fn einmal und es zählt nichts. fn läuft zweimal: der erste Lauf füllt statics und
-// Caches, die sonst als Leck zählen. fn muss deshalb wiederholbar sein.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Leckprüfung über den Debug-Heap der CRT. Wirkt nur unter Windows mit _DEBUG (tools/check.ps1,
+// RE_CHECK=leak), sonst läuft fn einmal und es zählt nichts (Linux und macOS: AddressSanitizer mit LeakSanitizer). fn
+// läuft zweimal: der erste Lauf füllt statics und Caches, die sonst als Leck zählen. fn muss deshalb wiederholbar sein.
 // Beim Programmende meldet der Zähler "leaks: N bytes in M measurements". tools/check.ps1 verlangt diese Zeile:
 // ein Testprogramm, das leaked_bytes nicht aufruft, hat keine Leckprüfung und darf nicht grün sein.
 #pragma once
-#ifdef _DEBUG
+#if defined(_WIN32) && defined(_DEBUG)
+#define RE_LEAK_CHECK_CRT 1
 #include <crtdbg.h>
 #endif
 #include <cstddef>
@@ -15,7 +15,7 @@
 
 namespace re {
 
-#ifdef _DEBUG
+#ifdef RE_LEAK_CHECK_CRT
 namespace detail {
 
 struct LeakTally {
@@ -34,7 +34,7 @@ inline LeakTally& leak_tally() {
 
 template <class Fn>
 long long leaked_bytes(Fn&& fn) {
-#ifdef _DEBUG
+#ifdef RE_LEAK_CHECK_CRT
     detail::LeakTally& tally = detail::leak_tally();  // vor dem Messen anlegen, sonst zählt die Anmeldung mit
     fn();
     _CrtMemState before, after, diff;

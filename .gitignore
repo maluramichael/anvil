@@ -1,0 +1,8 @@
+build/
+build-*/
+.local/
+.vs/
+*.log
+test-results.json
+test-temp/
+graphify-out/

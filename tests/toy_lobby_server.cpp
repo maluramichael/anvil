@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Ein Lobby-Server mit dem Spielzeug-Protokoll, nur zum Prüfen des Kerns als Container: statisch gelinkt, im Image
-// anvil-lobby-base:1 (ohne Shell und libc), mit -health und -http (tests/lobby_linux.sh).
+// einem Scratch-Image (ohne Shell und libc), mit -health und -http (tests/lobby_linux.sh).
 #include "toy_lobby.h"
 
 int main(int argc, char** argv) {

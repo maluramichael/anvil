@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Nicht-Template-Teil von re/lobby_server.h: Optionen, Adressen, Protokollzeilen, UDP-Socket (Winsock und POSIX).
 #ifdef _WIN32
 #include <winsock2.h>

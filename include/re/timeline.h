@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Die eine Zeitquelle (HANDBUCH.md Abschnitt 28): Die Logik zählt Ticks, Bild und Ton leiten ihre Zeit daraus ab und
+// Die eine Zeitquelle: Die Logik zählt Ticks, Bild und Ton leiten ihre Zeit daraus ab und
 // fragen nie selbst die Uhr. Wer eine eigene Position führt (Ton, Film, Animation), meldet sich mit on_jump an;
 // Laden, Überspringen und Szenenwechsel gehen alle über jump(). Vorbild für den Fehler, den das verhindert: ein
 // Tonausgang, der seinen Startpunkt beim ersten Bild merkt und nach dem Überspringen Minuten zu spät spielt.

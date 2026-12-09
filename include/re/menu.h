@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
-// Internes Menü aller Spiele-Nachbauten (re-playbook HANDBUCH.md Abschnitt 37). Aufbau, Navigation und Werte als
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Internes Menü aller Spiele-Nachbauten. Aufbau, Navigation und Werte als
 // Daten, Speichern über eine Ini-Schnittstelle des Spiels, Zeichnen nur über Rückrufe (Rechteck, Text) in virtuellen
 // Pixeln mit einem Maßstab. Keine Spiellogik, keine Fensterfunktionen: jedes Spiel liefert seine Einträge,
 // Beschriftungen (Sprache), Tastennamen und die Ini.
@@ -33,7 +32,7 @@ struct Entry {
     bool developer = false;              // nur sichtbar, wenn die Entwicklerreiter frei sind (set_developer)
 };
 
-// Ini des Spiels. Unbekannte Schlüssel müssen beim Schreiben erhalten bleiben (HANDBUCH.md Abschnitt 10).
+// Ini des Spiels. Unbekannte Schlüssel müssen beim Schreiben erhalten bleiben.
 struct Store {
     std::function<std::optional<std::string>(const char* section, const char* key)> read;
     std::function<void(const char* section, const char* key, const std::string& value)> write;
@@ -61,7 +60,7 @@ public:
         for (const Entry& e : entries_) values_.push_back(e.def);
     }
 
-    // Im Hintergrundmodus und im Autopiloten false (HANDBUCH.md Abschnitte 18, 30): das Menü öffnet dann nie.
+    // Im Hintergrundmodus und im Autopiloten false: das Menü öffnet dann nie.
     void set_allowed(bool on) {
         allowed_ = on;
         if (!on) open_ = capturing_ = false;

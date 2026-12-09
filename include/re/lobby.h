@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Gemeinsamer Code aller Spiele-Nachbauten (re-playbook common/, HANDBUCH.md Abschnitt 27). In den Projekten ist das
-// eine Kopie: nicht dort ändern, sondern hier, und mit tools/sync-common.ps1 holen.
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Lobby-Kern (HANDBUCH.md Abschnitt 40): Sitzungen anmelden und auffrischen, Ablauf nach Zeit, Liste in Seiten,
+// Lobby-Kern: Sitzungen anmelden und auffrischen, Ablauf nach Zeit, Liste in Seiten,
 // Vermittlung beim Beitreten (Lochstanzen), Schutz gegen Missbrauch. Ohne Netz und ohne Spielwissen: handle() bekommt
 // ein Datagramm mit Absender und liefert die Antworten. Das Spiel steckt nur im Protokoll P (Kopf, Kennung, Kodierung,
 // Sitzungsdaten); die Pakete bleiben die des Spiels. Der Server zeigt nur, wer hostet, Spielverkehr läuft nie über ihn.

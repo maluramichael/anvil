@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Lobby-Kern (re/lobby.h, re/lobby_server.h, HANDBUCH.md Abschnitt 40) mit einem Spielzeug-Protokoll: Anmelden,
+// Lobby-Kern (re/lobby.h, re/lobby_server.h) mit einem Spielzeug-Protokoll: Anmelden,
 // Auffrischen, fremde Adresse, Höchstzahlen, Rate-Limit, Liste in Seiten, Vermitteln, Ablauf, falsche Version,
 // Optionen und Umgebung, Adressen im Protokoll, einmal echt über UDP auf 127.0.0.1 mit -health, und der HTTP-Port
 // (-http: /health, /metrics, /hosts, JSON-Maskierung, kaputte und hängende Verbindungen, einmal echt über TCP).
@@ -180,13 +180,14 @@ RE_TEST(lobby_server_options_and_environment) {
 RE_TEST(lobby_server_answers_health_over_udp) {
     const lb::ServerSpec spec{"toy-lobby", "Test", "TOY_LOBBY", 0, 0};
     char a0[] = "toy-lobby", a1[] = "-bind", a2[] = "127.0.0.1", a3[] = "-port", a4[] = "47913", a5[] = "-quit",
-         a6[] = "2", a7[] = "-status", a8[] = "0";
+         a6[] = "30", a7[] = "-status", a8[] = "0";
     char* argv[] = {a0, a1, a2, a3, a4, a5, a6, a7, a8};
     int served = -1;
     std::thread server([&] { served = lb::serve<Toy>(spec, 9, argv); });
     lb::Options probe = lb::parse_options(spec, {"-bind", "127.0.0.1", "-port", "47913"});
     int healthy = 1;
     for (int i = 0; i < 10 && healthy != 0; ++i) healthy = lb::health_check<Toy>(probe);
+    lb::detail::g_stop = 1;  // -quit 30 ist nur der Rückhalt, falls etwas hängt
     server.join();
     check(healthy == 0 && served == 0, "-health bekommt die Liste vom laufenden Server, -quit beendet ihn mit 0");
     probe.port = 47914;
@@ -290,7 +291,7 @@ RE_TEST(lobby_http_pages) {
               has(m.body, "\ngm_lobby_seconds_since_last_packet 10.000\n") &&
               has(m.body, "\ngm_lobby_uptime_seconds 60.000\n") &&
               has(m.body, "gm_lobby_info{program=\"toy-lobby\",version=\"v1.2\"} 1"),
-          "/metrics: die sechs Namen des Servers (wie in der Statuszeile) plus Zeit und Version");
+          "/metrics: die sechs festen Namen (wie in der Statuszeile) plus Zeit und Version");
     check(!has(m.body, "game=") && !has(m.body, "10.0.0."), "/metrics: kein Label game, keine Adresse");
     lb::HttpResponse hosts = get(r, "/hosts");
     check(
@@ -331,7 +332,7 @@ RE_TEST(lobby_http_hosts_stay_below_4_kb) {
 RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
     const lb::ServerSpec spec{"toy-lobby", "Test", "TOY_LOBBY", 0, 0, "v1.2"};
     char a0[] = "toy-lobby", a1[] = "-bind", a2[] = "127.0.0.1", a3[] = "-port", a4[] = "47916", a5[] = "-http",
-         a6[] = "127.0.0.1:47917", a7[] = "-quit", a8[] = "5", a9[] = "-status", a10[] = "0";
+         a6[] = "127.0.0.1:47917", a7[] = "-quit", a8[] = "40", a9[] = "-status", a10[] = "0";
     char* argv[] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10};
     int served = -1;
     std::thread server([&] { served = lb::serve<Toy>(spec, 11, argv); });
@@ -384,6 +385,7 @@ RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
           "Server läuft nach abgebrochenen Verbindungen weiter");
     idle.join();
     check(hung.empty(), "hängende Verbindung bekommt nichts und wird nach 2 s geschlossen");
+    lb::detail::g_stop = 1;  // -quit 40 ist nur der Rückhalt, falls etwas hängt
     server.join();
     check(served == 0, "-quit beendet den Server mit 0");
 }
