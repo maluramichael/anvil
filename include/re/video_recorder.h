@@ -80,7 +80,7 @@ private:
     VideoFormat format_;
     std::string path_, video_, sound_, log_, error_;
     std::FILE* pcm_ = nullptr;
-    void* input_ = nullptr;    // Windows: write end of ffmpeg's standard input; POSIX: FILE* of popen
+    void* input_ = nullptr;  // Windows: write end of ffmpeg's standard input; POSIX: FILE* of popen
 #ifdef _WIN32
     void* process_ = nullptr;
 #endif
