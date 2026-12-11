@@ -203,7 +203,10 @@ bool VideoRecorder::fail(const std::string& why) {
 }
 
 bool VideoRecorder::open(const std::string& path, const VideoFormat& format) {
-    if (open_) return fail("recording already open");
+    if (open_) {
+        error_ = "recording already open";  // the running one goes on
+        return false;
+    }
     format_ = format;
     path_ = path;
     video_ = path + ".video.mkv";  // mkv stays readable after an abort

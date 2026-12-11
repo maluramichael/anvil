@@ -70,6 +70,7 @@ RE_TEST(video_records_synthetic_pictures) {
     const std::string path = "anvil video test.mp4";  // with spaces: quoting
     check(rec.open(path, f), "open: " + rec.error());
     const std::vector<unsigned char> picture(64u * 48u * 4u, 0x80);
+    check(!rec.open(path, f), "a second open is refused and the recording goes on");
     std::size_t samples = 0;
     for (int i = 0; i < 30; ++i) {
         samples += rec.samples_due();
