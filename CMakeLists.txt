@@ -2,20 +2,20 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.2.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.3.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
 #
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
 #   anvil::core    log, scale, viewport, vk, background, timeline, input_log, menu, test framework headers, mem_limit,
-#                  leak_check
+#                  leak_check, video_recorder
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.2.0 LANGUAGES CXX)
+project(anvil VERSION 0.3.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -58,7 +58,7 @@ function(anvil_warnings target)
   endif()
 endfunction()
 
-add_library(re_common STATIC src/log.cpp src/viewport.cpp)
+add_library(re_common STATIC src/log.cpp src/video_recorder.cpp src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv

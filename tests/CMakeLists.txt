@@ -3,7 +3,7 @@
 # With -DANVIL_SDL=ON the SDL layer is tested too, with the dummy drivers (no screen, no sound card needed):
 #   SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ctest --test-dir build
 # Windows XP target: cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp
-add_executable(anvil_test test_common.cpp test_lua_host.cpp test_menu.cpp test_lobby.cpp test_viewport.cpp)
+add_executable(anvil_test test_common.cpp test_lua_host.cpp test_menu.cpp test_lobby.cpp test_viewport.cpp test_video_recorder.cpp)
 target_link_libraries(anvil_test PRIVATE re_common re_lua_host re_lobby)
 if(TARGET re_sdl)
   target_sources(anvil_test PRIVATE test_sdl_keymap.cpp test_sdl_window.cpp)
