@@ -30,14 +30,16 @@ jobs:
     name: linux (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ffmpeg xvfb libgl1-mesa-dri
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
       - run: cmake --build build -j4
-      # The SDL dummy drivers: the tests need neither a screen nor a sound card.
-      - run: ctest --test-dir build --output-on-failure --timeout 300
+      # The SDL dummy drivers: the tests need neither a screen nor a sound card. Only the OpenGL tests use the virtual
+      # screen (Mesa draws in software), ANVIL_TEST_GL makes a missing OpenGL a failure.
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build --output-on-failure --timeout 300
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
+          ANVIL_TEST_GL: 1
 
   macos:
     runs-on: macos-latest
@@ -51,6 +53,7 @@ jobs:
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
+          ANVIL_TEST_GL: 1
 
   # Static Linux build in Alpine (musl), then the server program in a FROM-scratch image (tests/lobby_linux.sh).
   lobby-container:

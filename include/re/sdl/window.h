@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Main window on SDL2 with a message pump, key and mouse state, and presentation of an ARGB image. Nothing in here
-// knows a game: the game hands over finished pixels.
+// Main window on SDL2 with a message pump, key and mouse state, and presentation of an ARGB image or an OpenGL context
+// the game draws with. Nothing in here knows a game: the game hands over finished pixels or draws itself.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "re/vk.h"
@@ -25,6 +27,19 @@ constexpr int kWheelNotch = 120;
 // Error message for the user (stderr plus an SDL message box). Only for runs with someone watching.
 void show_error_box(const char* title, const char* text);
 
+// OpenGL context of a window whose game draws itself.
+struct GlConfig {
+    // 4.1 core is the highest version macOS offers. For the old fixed function pipeline: 2.1 with core = false.
+    int major = 4;
+    int minor = 1;
+    bool core = true;
+    int depth_bits = 24;
+    int stencil_bits = 8;
+    bool vsync = true;  // never in background mode, where nothing is shown
+    // Background mode for this window whatever the environment says (tests that only need a context).
+    bool background = false;
+};
+
 // Main window with message pump, key and mouse state. Shows an ARGB image: centered, the aspect ratio stays, enlarged
 // by whole factors on request (re/viewport.h), borders filled black or blurred. Alt+Enter (Option+Enter, Cmd+Enter)
 // switches between window and full screen. All sizes are real pixels: on high-DPI screens the window is half as large
@@ -39,19 +54,49 @@ public:
     // captured, for showing several windows at once. Alt+Enter has no effect then and the mouse is never captured.
     Window(const std::string& title, int client_w, int client_h, const re::Rect* tile = nullptr,
            const char* background_env = "ANVIL_BACKGROUND");
+    // Window with an OpenGL context instead of image output: the game draws with OpenGL and calls swap(); everything
+    // else (input, modes, tile, background mode) is the same. The context is current when the constructor returns and
+    // lives as long as the window. It also exists in background mode: draw into a framebuffer object then, the hidden
+    // window itself has no reliable content. Throws std::runtime_error when the system has no such context.
+    Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const re::Rect* tile = nullptr,
+           const char* background_env = "ANVIL_BACKGROUND");
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
 
     // Handles all pending events. false as soon as the window was closed.
     bool pump_messages();
-    // Shows an image of w x h pixels, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart.
+    // Sees every event before the window does, in order. event is the SDL_Event* (mouse positions in points, not
+    // pixels). true: the window ignores the event, for example to handle Alt+Enter in the game.
+    void set_event_hook(std::function<bool(const void* event)> hook) { event_hook_ = std::move(hook); }
+    // Shows an image of w x h pixels, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart. Throws
+    // std::logic_error in a window with OpenGL.
     void present(const uint32_t* argb_pixels, int w, int h);
 
     // true in background mode: nothing is drawn, nothing is grabbed.
     bool background() const { return background_; }
 
+    // ---- OpenGL (only with GlConfig, otherwise std::logic_error) ----
+    // Draw into 0,0,width(),height() (real pixels); take_resized() tells when to set the viewport again.
+    // Shows what was drawn. Does nothing in background mode.
+    void swap();
+    // Makes the context current again, after the game used another one or on another thread.
+    void make_current();
+    // false if the driver refuses. In background mode it stays off and the answer is true.
+    bool set_vsync(bool on);
+    // The SDL_GLContext, nullptr in a window without OpenGL.
+    void* gl_context() const { return gl_context_; }
+    // Address of an OpenGL function, nullptr if unknown. Needs a current context.
+    static void* gl_proc(const char* name);
+
     // ---- Display ----
+    void set_title(const std::string& title);
+    // Size of the client area in real pixels, centered on the screen of the window. The constructor takes points, which
+    // are larger on high-DPI screens: use this for a size stored from width() and height(). No effect in full screen
+    // and for a tile.
+    void set_client_size(int w, int h);
+    // Never true in background mode, so a run in the background goes on drawing.
+    bool minimized() const;
     // Largest whole factor with which a window for src_w x src_h including its frame fits the usable desktop area
     // (at least 1). Initializes video for the call; background_env as in the constructor.
     static int fitting_scale(int src_w, int src_h, const char* background_env = "ANVIL_BACKGROUND");
@@ -118,6 +163,10 @@ public:
     void set_escape_closes(bool on) { escape_closes_ = on; }
 
 private:
+    // Creates only the SDL window; the public constructors add the renderer or the OpenGL context.
+    Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, bool background,
+           const GlConfig* gl);
+
     friend struct WindowTestAccess;            // tests/test_sdl_window.cpp hands events in directly
     void handle_event(const void* sdl_event);  // SDL_Event
     void update_size();                        // width_, height_ in real pixels
@@ -126,12 +175,14 @@ private:
 
     void* window_ = nullptr;    // SDL_Window*
     void* renderer_ = nullptr;  // SDL_Renderer*
+    void* gl_context_ = nullptr;  // SDL_GLContext, instead of the renderer
     void* texture_ = nullptr;   // SDL_Texture*, memory of the shown image
     void* backdrop_tex_ = nullptr;
     int texture_w_ = 0, texture_h_ = 0;
     int backdrop_w_ = 0, backdrop_h_ = 0;
     int width_ = 0;
     int height_ = 0;
+    std::function<bool(const void*)> event_hook_;
     bool background_ = false;
     bool closed_ = false;
     bool keys_[256] = {};

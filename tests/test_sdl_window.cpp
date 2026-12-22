@@ -2,12 +2,19 @@
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // SDL window and audio output with the SDL dummy drivers: no screen and no sound card needed. The test forces the dummy
 // drivers itself, so running it on a desktop never opens a window or plays a sound.
+// OpenGL needs a real video driver (the dummy driver has none): sdl_window_gl uses it in background mode, so the window
+// stays hidden, and reports it if there is no OpenGL. ANVIL_TEST_GL=1 makes that a failure and also runs
+// sdl_window_gl_shown, which shows a window (CI: under xvfb).
 #include <SDL.h>
+#include <SDL_opengl.h>
 
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -93,6 +100,65 @@ std::vector<uint32_t> test_image(int w, int h) {
 bool near(int a, int b, int tolerance) {
     return a >= b - tolerance && a <= b + tolerance;
 }
+
+bool gl_required() {
+    const char* v = std::getenv("ANVIL_TEST_GL");
+    return v && *v && std::string(v) != "0";
+}
+
+// Window with OpenGL on the real video driver. nullptr without OpenGL, a failure only if ANVIL_TEST_GL asks for it.
+std::unique_ptr<re::sdl::Window> gl_window(const re::sdl::GlConfig& config) {
+#if defined(__APPLE__)
+    set_env("SDL_VIDEODRIVER", "cocoa");
+#elif defined(_WIN32)
+    set_env("SDL_VIDEODRIVER", "windows");
+#else
+    set_env("SDL_VIDEODRIVER", "x11");
+#endif
+    try {
+        return std::make_unique<re::sdl::Window>("anvil test", 640, 480, config);
+    } catch (const std::runtime_error& e) {
+        check(!gl_required(), std::string("OpenGL not tested here: ") + e.what());
+        return nullptr;
+    }
+}
+
+// The few functions the tests need, loaded through the window.
+struct Gl {
+    template <class F>
+    static F load(const char* name) {
+        void* address = re::sdl::Window::gl_proc(name);
+        if (!address) throw std::runtime_error(std::string("OpenGL function missing: ") + name);
+        return reinterpret_cast<F>(address);
+    }
+    void(APIENTRY* get_integer)(GLenum, GLint*) = load<void(APIENTRY*)(GLenum, GLint*)>("glGetIntegerv");
+    GLenum(APIENTRY* get_error)() = load<GLenum(APIENTRY*)()>("glGetError");
+    void(APIENTRY* viewport)(GLint, GLint, GLsizei, GLsizei) =
+        load<void(APIENTRY*)(GLint, GLint, GLsizei, GLsizei)>("glViewport");
+    void(APIENTRY* clear_color)(GLfloat, GLfloat, GLfloat, GLfloat) =
+        load<void(APIENTRY*)(GLfloat, GLfloat, GLfloat, GLfloat)>("glClearColor");
+    void(APIENTRY* clear)(GLbitfield) = load<void(APIENTRY*)(GLbitfield)>("glClear");
+    void(APIENTRY* read_pixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) =
+        load<void(APIENTRY*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*)>("glReadPixels");
+    PFNGLGENFRAMEBUFFERSPROC gen_framebuffers = load<PFNGLGENFRAMEBUFFERSPROC>("glGenFramebuffers");
+    PFNGLBINDFRAMEBUFFERPROC bind_framebuffer = load<PFNGLBINDFRAMEBUFFERPROC>("glBindFramebuffer");
+    PFNGLGENRENDERBUFFERSPROC gen_renderbuffers = load<PFNGLGENRENDERBUFFERSPROC>("glGenRenderbuffers");
+    PFNGLBINDRENDERBUFFERPROC bind_renderbuffer = load<PFNGLBINDRENDERBUFFERPROC>("glBindRenderbuffer");
+    PFNGLRENDERBUFFERSTORAGEPROC renderbuffer_storage = load<PFNGLRENDERBUFFERSTORAGEPROC>("glRenderbufferStorage");
+    PFNGLFRAMEBUFFERRENDERBUFFERPROC framebuffer_renderbuffer =
+        load<PFNGLFRAMEBUFFERRENDERBUFFERPROC>("glFramebufferRenderbuffer");
+    PFNGLCHECKFRAMEBUFFERSTATUSPROC check_framebuffer =
+        load<PFNGLCHECKFRAMEBUFFERSTATUSPROC>("glCheckFramebufferStatus");
+
+    // Fills the current framebuffer with 0x3366cc and returns the pixel at x, y as 0xRRGGBB.
+    uint32_t clear_and_read(int x, int y) const {
+        clear_color(0.2f, 0.4f, 0.8f, 1.0f);
+        clear(GL_COLOR_BUFFER_BIT);
+        unsigned char p[4] = {};
+        read_pixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+        return uint32_t(p[0]) << 16 | uint32_t(p[1]) << 8 | p[2];
+    }
+};
 
 }  // namespace
 
@@ -309,6 +375,207 @@ RE_TEST(sdl_window_present_dummy) {
     }
 }
 
+RE_TEST(sdl_window_client_size) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    w.set_client_size(500, 300);
+    w.pump_messages();
+    check(w.width() == 500 && w.height() == 300 && w.take_resized(), "the client area has the size asked for");
+    w.set_client_size(0, 300);
+    check(w.width() == 500, "an empty size is ignored");
+    w.set_mode(re::WindowMode::Borderless);
+    w.set_client_size(200, 100);
+    check(w.width() == 500, "no effect in full screen");
+    check(!w.minimized(), "never minimized in background mode");
+    w.set_title("other title");
+    check(std::string(SDL_GetWindowTitle(static_cast<SDL_Window*>(w.native_handle()))) == "other title", "new title");
+
+    const re::Rect tile = {10, 20, 410, 320};
+    re::sdl::Window t("anvil tile", 640, 480, &tile);
+    t.set_client_size(200, 100);
+    check(t.width() == 400 && t.height() == 300, "a tile keeps its size");
+}
+
+RE_TEST(sdl_window_event_hook) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    std::string seen;
+    w.set_event_hook([&](const void* event) {
+        const SDL_Event& e = *static_cast<const SDL_Event*>(event);
+        if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) return false;
+        seen += e.type == SDL_KEYDOWN ? '+' : '-';
+        seen += char(e.key.keysym.sym);
+        return e.key.keysym.sym == SDLK_b;
+    });
+    push_key(SDL_KEYDOWN, SDLK_a);
+    push_key(SDL_KEYDOWN, SDLK_b);
+    push_key(SDL_KEYDOWN, SDLK_c);
+    push_key(SDL_KEYUP, SDLK_c);
+    w.pump_messages();
+    check(seen == "+a+b+c-c", "the hook sees every key in order (" + seen + ")");
+    check(w.key_down('A') && !w.key_down('B') && !w.key_down('C'), "true hides the event from the window");
+    w.set_event_hook(nullptr);
+    push_key(SDL_KEYDOWN, SDLK_b);
+    w.pump_messages();
+    check(w.key_down('B'), "without a hook the window gets everything");
+}
+
+RE_TEST(sdl_window_gl_errors) {
+    Env env(true);
+    // The dummy driver has no OpenGL: a clear error, and SDL is left clean.
+    std::string error;
+    try {
+        re::sdl::Window w("anvil test", 320, 240, re::sdl::GlConfig{});
+    } catch (const std::runtime_error& e) {
+        error = e.what();
+    }
+    check(error.find("Could not create the") == 0, "no OpenGL: runtime_error (" + error + ")");
+    check(SDL_WasInit(SDL_INIT_VIDEO) == 0, "the failed window released the video system");
+
+    re::sdl::Window w("anvil test", 320, 240);
+    check(w.gl_context() == nullptr, "image window: no OpenGL context");
+    int refused = 0;
+    try {
+        w.swap();
+    } catch (const std::logic_error&) {
+        ++refused;
+    }
+    try {
+        w.make_current();
+    } catch (const std::logic_error&) {
+        ++refused;
+    }
+    try {
+        w.set_vsync(true);
+    } catch (const std::logic_error&) {
+        ++refused;
+    }
+    check(refused == 3, "image window: the OpenGL calls are refused");
+}
+
+RE_TEST(sdl_window_gl) {
+    Env env(true);
+    const std::unique_ptr<re::sdl::Window> w = gl_window({});
+    if (!w) return;
+    check(w->background() && w->gl_context() != nullptr, "context exists in background mode");
+    check((SDL_GetWindowFlags(static_cast<SDL_Window*>(w->native_handle())) & SDL_WINDOW_HIDDEN) != 0,
+          "the window is hidden");
+    const Gl gl;
+    GLint major = 0, minor = 0, profile = 0;
+    gl.get_integer(GL_MAJOR_VERSION, &major);
+    gl.get_integer(GL_MINOR_VERSION, &minor);
+    gl.get_integer(GL_CONTEXT_PROFILE_MASK, &profile);
+    check(major * 10 + minor >= 41 && (profile & GL_CONTEXT_CORE_PROFILE_BIT) != 0,
+          "OpenGL " + std::to_string(major) + "." + std::to_string(minor) + " core");
+
+    // What a game does in the background: draw into its own framebuffer and read it.
+    GLuint fbo = 0, color = 0;
+    gl.gen_framebuffers(1, &fbo);
+    gl.gen_renderbuffers(1, &color);
+    gl.bind_renderbuffer(GL_RENDERBUFFER, color);
+    gl.renderbuffer_storage(GL_RENDERBUFFER, GL_RGBA8, 16, 16);
+    gl.bind_framebuffer(GL_FRAMEBUFFER, fbo);
+    gl.framebuffer_renderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+    check(gl.check_framebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "framebuffer complete");
+    check(gl.clear_and_read(8, 8) == 0x3366ccu, "drawn and read back");
+    w->swap();
+    check(gl.get_error() == GL_NO_ERROR, "no OpenGL error");
+
+    check(w->set_vsync(true) && SDL_GL_GetSwapInterval() == 0, "background mode never waits for the screen");
+
+    // Input, sizes and modes as in the image window.
+    w->pump_messages();
+    w->take_resized();
+    w->set_client_size(800, 600);
+    w->pump_messages();
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(static_cast<SDL_Window*>(w->native_handle()), &dw, &dh);
+    check(near(w->width(), 800, 1) && near(w->height(), 600, 1) && w->take_resized(), "client size in real pixels");
+    check(dw == w->width() && dh == w->height(), "width and height are the size to draw");
+    int ww = 0, wh = 0, x = 0, y = 0;
+    SDL_GetWindowSize(static_cast<SDL_Window*>(w->native_handle()), &ww, &wh);
+    push_motion(ww / 2, wh / 2);
+    push_key(SDL_KEYDOWN, SDLK_w);
+    push_key(SDL_KEYDOWN, SDLK_RETURN, KMOD_LALT);
+    w->pump_messages();
+    w->mouse_in(640, 480, x, y);
+    check(near(x, 320, 2) && near(y, 240, 2), "mouse in the middle of the window is the middle of the image");
+    check(w->key_down('W') && w->mode() == re::WindowMode::Borderless && w->take_mode_changed(),
+          "keys and Alt+Enter work");
+
+    bool refused = false;
+    const uint32_t pixel = 0;
+    try {
+        w->present(&pixel, 1, 1);
+    } catch (const std::logic_error&) {
+        refused = true;
+    }
+    check(refused, "present is refused in a window with OpenGL");
+
+    // A second window takes the context, make_current brings it back.
+    {
+        const std::unique_ptr<re::sdl::Window> other = gl_window({});
+        check(other && SDL_GL_GetCurrentContext() == other->gl_context(), "a new window has the current context");
+        w->make_current();
+        check(SDL_GL_GetCurrentContext() == w->gl_context(), "make_current brings the context back");
+    }
+    check(gl.clear_and_read(8, 8) == 0x3366ccu, "the first context survives the second window");
+}
+
+RE_TEST(sdl_window_gl_legacy) {
+    // The fixed function pipeline of old engines: 2.1 without a profile. background without the environment variable.
+    Env env(false);
+    re::sdl::GlConfig config;
+    config.major = 2;
+    config.minor = 1;
+    config.core = false;
+    config.background = true;
+    const std::unique_ptr<re::sdl::Window> w = gl_window(config);
+    if (!w) return;
+    check(w->background(), "GlConfig::background: hidden without the environment variable");
+    GLint depth = 0;
+    const Gl gl;
+    gl.get_integer(GL_DEPTH_BITS, &depth);  // removed in core profiles
+    check(depth >= 24 && gl.get_error() == GL_NO_ERROR, "old OpenGL state is there, depth " + std::to_string(depth));
+}
+
+RE_TEST(sdl_window_gl_shown) {
+    if (!gl_required()) {
+        std::printf("ANVIL_TEST_GL is not set: no window is shown\n");
+        return;
+    }
+    Env env(false);
+    re::sdl::GlConfig config;
+    config.vsync = false;
+    const std::unique_ptr<re::sdl::Window> w = gl_window(config);
+    if (!w) return;
+    const Gl gl;
+    check(!w->background() && !w->minimized(), "the window is shown");
+    w->set_client_size(400, 300);
+    for (int i = 0; i < 10; ++i) {
+        w->pump_messages();
+        gl.viewport(0, 0, w->width(), w->height());
+        check(gl.clear_and_read(w->width() / 2, w->height() / 2) == 0x3366ccu, "frame drawn into the window");
+        w->swap();
+    }
+    check(near(w->width(), 400, 1) && near(w->height(), 300, 1), "client size in real pixels");
+    check(gl.get_error() == GL_NO_ERROR, "no OpenGL error");
+    w->set_mode(re::WindowMode::Borderless);
+    for (int i = 0; i < 250 && w->width() <= 400; ++i) {
+        w->pump_messages();
+        w->swap();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    check(w->width() > 400 && w->height() > 300 && w->take_resized(),
+          "full screen: " + std::to_string(w->width()) + "x" + std::to_string(w->height()));
+    w->set_mode(re::WindowMode::Windowed);
+    for (int i = 0; i < 250 && w->width() != 400; ++i) {
+        w->pump_messages();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    check(near(w->width(), 400, 1) && near(w->height(), 300, 1), "back to the window size");
+}
+
 RE_TEST(sdl_audio_silent) {
     // Background mode: no device, a thread renders at the pace of the clock into a scratch buffer.
     Env env(true);
@@ -351,7 +618,8 @@ RE_TEST(sdl_audio_exception) {
             ++calls;
             throw 1;
         });
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        // Usually 20 ms; a busy CI machine needs longer.
+        for (int i = 0; i < 100 && calls < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     check(calls > 1, "throwing callback is called again (" + std::to_string(calls) + ")");
 }

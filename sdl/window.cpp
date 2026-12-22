@@ -3,7 +3,7 @@
 // Window and image output on SDL2: the image lives in a streaming texture, centered with the factor from
 // re/viewport.h (nearest), borders black or blurred. Alt+Enter (Option+Enter, Cmd+Enter) switches between window and
 // full screen. All sizes are real pixels: on high-DPI screens the window is half as large in points, so "enlarge by
-// whole factors" stays whole.
+// whole factors" stays whole. With GlConfig the window has an OpenGL context instead of the renderer and the texture.
 #include "re/sdl/window.h"
 
 #include <SDL.h>
@@ -39,6 +39,22 @@ void init_video(bool background) {
         throw std::runtime_error(std::string("SDL video: ") + SDL_GetError());
 }
 
+bool background_from(const char* env) {
+    return re::background_mode(env ? env : "ANVIL_BACKGROUND");
+}
+
+// Attributes for the next OpenGL window. They are global in SDL, so everything another window asked for goes first.
+void request_gl(const GlConfig& gl) {
+    SDL_GL_ResetAttributes();
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, gl.major);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gl.minor);
+    // Without core the profile stays open: macOS only gives 2.1 when no profile is named.
+    if (gl.core) SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, gl.depth_bits);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, gl.stencil_bits);
+}
+
 class VideoRef {
 public:
     explicit VideoRef(bool background) { init_video(background); }
@@ -54,37 +70,53 @@ void show_error_box(const char* title, const char* text) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr);
 }
 
-Window::Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, const char* background_env)
-    : background_(re::background_mode(background_env ? background_env : "ANVIL_BACKGROUND")) {
+Window::Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, bool background,
+               const GlConfig* gl)
+    : background_(background) {
     init_video(background_);
     tiled_ = tile != nullptr;
-    const bool hidden = background_;
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (hidden) flags |= SDL_WINDOW_HIDDEN;
+    if (background_) flags |= SDL_WINDOW_HIDDEN;
+    if (gl) {
+        flags |= SDL_WINDOW_OPENGL;
+        request_gl(*gl);  // SDL picks the pixel format with the window, so before it is created
+    }
     int x = SDL_WINDOWPOS_CENTERED, y = SDL_WINDOWPOS_CENTERED;
     int w = client_w, h = client_h;
     if (tile) x = tile->left, y = tile->top, w = tile->right - tile->left, h = tile->bottom - tile->top;
-    SDL_Window* win = SDL_CreateWindow(title.c_str(), x, y, w, h, flags);
-    if (!win) {
+    window_ = SDL_CreateWindow(title.c_str(), x, y, w, h, flags);
+    if (!window_) {
+        const std::string error = SDL_GetError();
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
-        throw std::runtime_error(std::string("Could not create the window: ") + SDL_GetError());
+        throw std::runtime_error("Could not create the window: " + error);
     }
-    window_ = win;
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");  // nearest
-    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, hidden ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
-    if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    if (!ren) {
-        SDL_DestroyWindow(win);
-        SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
-        throw std::runtime_error(std::string("Could not create the renderer: ") + SDL_GetError());
-    }
-    renderer_ = ren;
     width_ = client_w, height_ = client_h;
-    update_size();
-    resized_ = false;  // the first size is no change
     src_w_ = client_w, src_h_ = client_h;
     planned_rect_ = {x, y, x + w, y + h};
-    active_ = !hidden;
+    active_ = !background_;
+}
+
+// The public constructors delegate: when they throw, the destructor cleans up.
+Window::Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, const char* background_env)
+    : Window(title, client_w, client_h, tile, background_from(background_env), nullptr) {
+    SDL_Window* win = sdl_window(window_);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");  // nearest
+    renderer_ = SDL_CreateRenderer(win, -1, background_ ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
+    if (!renderer_) renderer_ = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    if (!renderer_) throw std::runtime_error(std::string("Could not create the renderer: ") + SDL_GetError());
+    update_size();
+    resized_ = false;  // the first size is no change
+}
+
+Window::Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const re::Rect* tile,
+               const char* background_env)
+    : Window(title, client_w, client_h, tile, gl.background || background_from(background_env), &gl) {
+    gl_context_ = SDL_GL_CreateContext(sdl_window(window_));
+    if (!gl_context_) throw std::runtime_error(std::string("Could not create the OpenGL context: ") + SDL_GetError());
+    make_current();
+    set_vsync(gl.vsync);
+    update_size();
+    resized_ = false;  // the first size is no change
 }
 
 Window::~Window() {
@@ -92,13 +124,14 @@ Window::~Window() {
     if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
     if (texture_) SDL_DestroyTexture(sdl_texture(texture_));
     if (renderer_) SDL_DestroyRenderer(sdl_renderer(renderer_));
+    if (gl_context_) SDL_GL_DeleteContext(gl_context_);
     if (window_) SDL_DestroyWindow(sdl_window(window_));
     SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
 }
 
 int Window::fitting_scale(int src_w, int src_h, const char* background_env) {
     if (src_w <= 0 || src_h <= 0) return 1;
-    VideoRef video(re::background_mode(background_env ? background_env : "ANVIL_BACKGROUND"));
+    VideoRef video(background_from(background_env));
     SDL_Rect usable = {};
     if (SDL_GetDisplayUsableBounds(0, &usable) != 0) return 1;
     // Window frame (title bar) in points, roughly: SDL only reports it after the window exists.
@@ -119,6 +152,7 @@ bool Window::pump_messages() {
 }
 
 void Window::handle_event(const void* ev) {
+    if (event_hook_ && event_hook_(ev)) return;
     const SDL_Event& e = *static_cast<const SDL_Event*>(ev);
     auto pixel_x = [&](int px) {
         int ww = 0, wh = 0;
@@ -217,6 +251,7 @@ void Window::handle_event(const void* ev) {
 }
 
 void Window::present(const uint32_t* argb_pixels, int w, int h) {
+    if (gl_context_) throw std::logic_error("present() in a window with OpenGL, use swap()");
     src_w_ = w, src_h_ = h;
     if (background_ || !argb_pixels || w <= 0 || h <= 0) return;  // background: nothing is drawn
     SDL_Renderer* ren = sdl_renderer(renderer_);
@@ -261,7 +296,55 @@ void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {
     y = y < 0 ? 0 : (y >= src_h ? src_h - 1 : y);
 }
 
+// ---- OpenGL ----
+
+void Window::swap() {
+    if (!gl_context_) throw std::logic_error("swap() in a window without OpenGL, use present()");
+    if (!background_) SDL_GL_SwapWindow(sdl_window(window_));
+}
+
+void Window::make_current() {
+    if (!gl_context_) throw std::logic_error("make_current() in a window without OpenGL");
+    if (SDL_GL_MakeCurrent(sdl_window(window_), gl_context_) != 0)
+        throw std::runtime_error(std::string("OpenGL context: ") + SDL_GetError());
+}
+
+bool Window::set_vsync(bool on) {
+    if (!gl_context_) throw std::logic_error("set_vsync() in a window without OpenGL");
+    const bool ok = SDL_GL_SetSwapInterval(on && !background_ ? 1 : 0) == 0;
+    return ok || background_;
+}
+
+void* Window::gl_proc(const char* name) {
+    return SDL_GL_GetProcAddress(name);
+}
+
 // ---- Display ----
+
+void Window::set_title(const std::string& title) {
+    SDL_SetWindowTitle(sdl_window(window_), title.c_str());
+}
+
+void Window::set_client_size(int w, int h) {
+    if (tiled_ || w <= 0 || h <= 0 || mode_ != WindowMode::Windowed) return;
+    SDL_Window* win = sdl_window(window_);
+    int points_w = 0, points_h = 0;
+    SDL_GetWindowSize(win, &points_w, &points_h);
+    update_size();
+    if (points_w <= 0 || points_h <= 0) return;
+    // Pixels per point of the screen the window is on.
+    const double fx = double(width_) / points_w, fy = double(height_) / points_h;
+    SDL_SetWindowSize(win, int(w / fx + 0.5), int(h / fy + 0.5));
+    if (!background_) {
+        const int centered = int(SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetWindowDisplayIndex(win)));
+        SDL_SetWindowPosition(win, centered, centered);
+    }
+    update_size();
+}
+
+bool Window::minimized() const {
+    return !background_ && (SDL_GetWindowFlags(sdl_window(window_)) & SDL_WINDOW_MINIMIZED) != 0;
+}
 
 void Window::set_mode(WindowMode m) {
     if (m == mode_) return;
@@ -281,7 +364,10 @@ void Window::update_size() {
     // in background mode it never draws.
     SDL_GetWindowSizeInPixels(sdl_window(window_), &w, &h);
 #else
-    SDL_GetRendererOutputSize(sdl_renderer(renderer_), &w, &h);
+    if (gl_context_)
+        SDL_GL_GetDrawableSize(sdl_window(window_), &w, &h);
+    else
+        SDL_GetRendererOutputSize(sdl_renderer(renderer_), &w, &h);
 #endif
     if (w <= 0 || h <= 0 || (w == width_ && h == height_)) return;
     width_ = w, height_ = h;
