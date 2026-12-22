@@ -30,11 +30,15 @@ RE_TEST(sdl_keymap_to_virtual_key) {
     check(vk_from_key(SDLK_LSHIFT) == re::kVkShift && vk_from_key(SDLK_RSHIFT) == re::kVkShift &&
               vk_from_key(SDLK_LCTRL) == re::kVkControl && vk_from_key(SDLK_RALT) == re::kVkMenu,
           "Shift, Ctrl, Alt left and right");
-    check(vk_from_key(SDLK_F1) == re::kVkF1 && vk_from_key(SDLK_F10) == re::kVkF10 &&
-              vk_from_key(SDLK_F12) == re::kVkF12,
-          "function keys");
+    check(
+        vk_from_key(SDLK_F1) == re::kVkF1 && vk_from_key(SDLK_F10) == re::kVkF10 && vk_from_key(SDLK_F12) == re::kVkF12,
+        "function keys");
     check(vk_from_key(SDLK_COMMA) == re::kVkOemComma && vk_from_key(SDLK_MINUS) == re::kVkOemMinus &&
               vk_from_key(SDLK_PERIOD) == re::kVkOemPeriod && vk_from_key(SDLK_QUOTE) == re::kVkOem7,
           "punctuation");
+    check(vk_from_key(SDLK_EQUALS) == re::kVkOemPlus && vk_from_key(SDLK_PLUS) == re::kVkOemPlus,
+          "the + key of the main keyboard, US and German layout");
+    check(vk_from_key(SDLK_KP_PLUS) == re::kVkAdd && vk_from_key(SDLK_KP_MINUS) == re::kVkSubtract,
+          "+ and - of the number pad");
     check(vk_from_key(SDLK_CAPSLOCK) == 0 && vk_from_key(SDLK_LGUI) == 0, "unknown key gives 0");
 }

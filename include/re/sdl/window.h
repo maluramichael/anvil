@@ -19,6 +19,9 @@ enum class WindowMode { Windowed, Borderless, Exclusive };
 
 namespace re::sdl {
 
+// One notch of the mouse wheel in take_wheel() (the value of WHEEL_DELTA on Windows).
+constexpr int kWheelNotch = 120;
+
 // Error message for the user (stderr plus an SDL message box). Only for runs with someone watching.
 void show_error_box(const char* title, const char* text);
 
@@ -72,6 +75,21 @@ public:
     // Hide the system pointer when the game draws its own.
     void set_cursor_hidden(bool hidden) { cursor_hidden_ = hidden; }
 
+    // Wheel movement since the last call, kWheelNotch per notch, positive away from the user. Finer wheels and
+    // trackpads give parts of a notch. The direction is that of the wheel itself, also with "natural scrolling" on
+    // macOS.
+    int take_wheel();
+
+    // ---- Keyboard events ----
+    // Typed characters, for name fields and chat. Off by default; switching off drops what was not read.
+    void set_text_input(bool on);
+    // Characters typed since the last call as UTF-8, without control characters (Backspace and Enter are keys). At most
+    // 256 bytes are kept until the call.
+    std::string take_text();
+    // Presses of + minus presses of - since the last call, main keyboard and number pad, without key repeat. Counts
+    // presses that were too short for key_down (zoom, volume).
+    int take_plus_minus();
+
     // ---- Inspection (tests, background mode) ----
     // In background mode, mode changes are only recorded, never applied; outside it they show the applied state.
     re::Rect planned_rect() const { return planned_rect_; }
@@ -84,6 +102,8 @@ public:
     void* native_handle() const { return window_; }
     int width() const { return width_; }
     int height() const { return height_; }
+    // true if width() or height() changed since the last call, whatever the reason (user, mode change, other screen).
+    bool take_resized();
     bool key_down(int virtual_key) const { return keys_[virtual_key & 0xff]; }
     // Mouse position in window pixels.
     int mouse_x() const { return mouse_x_; }
@@ -98,7 +118,9 @@ public:
     void set_escape_closes(bool on) { escape_closes_ = on; }
 
 private:
+    friend struct WindowTestAccess;            // tests/test_sdl_window.cpp hands events in directly
     void handle_event(const void* sdl_event);  // SDL_Event
+    void update_size();                        // width_, height_ in real pixels
     void release_mouse();
     void update_clip();
 
@@ -119,6 +141,11 @@ private:
     bool mouse_right_ = false;
     bool mouse_seen_ = false;
     bool escape_closes_ = true;
+    float wheel_ = 0;  // in kWheelNotch units, the part below one unit stays for the next call
+    int plus_minus_ = 0;
+    bool text_input_ = false;
+    std::string text_;
+    bool resized_ = false;
     bool tiled_ = false;
 
     WindowMode mode_ = WindowMode::Windowed;

@@ -35,8 +35,11 @@ int vk_from_key(int key) {
         case SDLK_DOWN: return kVkDown;
         case SDLK_INSERT: return kVkInsert;
         case SDLK_DELETE: return kVkDelete;
+        case SDLK_KP_PLUS: return kVkAdd;
+        case SDLK_KP_MINUS: return kVkSubtract;
         case SDLK_SEMICOLON: return kVkOem1;
-        case SDLK_EQUALS: return kVkOemPlus;
+        case SDLK_EQUALS:
+        case SDLK_PLUS: return kVkOemPlus;  // its own key on German keyboards, VK_OEM_PLUS on Windows too
         case SDLK_COMMA: return kVkOemComma;
         case SDLK_MINUS: return kVkOemMinus;
         case SDLK_PERIOD: return kVkOemPeriod;

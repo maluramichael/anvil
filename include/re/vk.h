@@ -30,6 +30,8 @@ enum Vk : int {
     kVkDown = 0x28,
     kVkInsert = 0x2D,
     kVkDelete = 0x2E,
+    kVkAdd = 0x6B,       // + of the number pad
+    kVkSubtract = 0x6D,  // - of the number pad
     kVkF1 = 0x70,
     kVkF2 = 0x71,
     kVkF3 = 0x72,

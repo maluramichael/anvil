@@ -3,8 +3,8 @@
 // Sound output on SDL2: the device pulls 16-bit stereo frames from a render callback. Nothing in here knows a mixer or
 // game data; the game's mixer lives behind the callback.
 //
-// Without a device (or in background mode, see re/background.h) a thread calls the callback at the pace of the clock
-// into a scratch buffer, so sounds still end and the game sees the same timing as with output.
+// Without a device (silent, or in background mode, see re/background.h) a thread calls the callback at the pace of the
+// clock into a scratch buffer, so sounds still end and the game sees the same timing as with output.
 #pragma once
 #include <atomic>
 #include <cstddef>
@@ -23,7 +23,8 @@ public:
 
     // rate: sample rate in Hz (SDL is not allowed to convert, the callback delivers exactly this). Never throws for
     // missing hardware: the output then runs silently, has_output() tells.
-    AudioOutput(uint32_t rate, RenderFn render, const char* background_env = "ANVIL_BACKGROUND");
+    // silent: never open a device, whatever the environment says (tests, a "no sound" switch).
+    AudioOutput(uint32_t rate, RenderFn render, const char* background_env = "ANVIL_BACKGROUND", bool silent = false);
     ~AudioOutput();
     AudioOutput(const AudioOutput&) = delete;
     AudioOutput& operator=(const AudioOutput&) = delete;

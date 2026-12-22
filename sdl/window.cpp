@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include "re/background.h"
 #include "re/sdl/keymap.h"
@@ -17,6 +18,8 @@
 
 namespace re::sdl {
 namespace {
+
+constexpr size_t kMaxText = 256;  // bytes of typed text kept for take_text
 
 SDL_Window* sdl_window(void* h) {
     return static_cast<SDL_Window*>(h);
@@ -76,10 +79,9 @@ Window::Window(const std::string& title, int client_w, int client_h, const re::R
         throw std::runtime_error(std::string("Could not create the renderer: ") + SDL_GetError());
     }
     renderer_ = ren;
-    int pw = 0, ph = 0;
-    SDL_GetRendererOutputSize(ren, &pw, &ph);
-    width_ = pw > 0 ? pw : client_w;
-    height_ = ph > 0 ? ph : client_h;
+    width_ = client_w, height_ = client_h;
+    update_size();
+    resized_ = false;  // the first size is no change
     src_w_ = client_w, src_h_ = client_h;
     planned_rect_ = {x, y, x + w, y + h};
     active_ = !hidden;
@@ -138,12 +140,9 @@ void Window::handle_event(const void* ev) {
                     closed_ = true;
                     break;
                 case SDL_WINDOWEVENT_SIZE_CHANGED:
-                case SDL_WINDOWEVENT_RESIZED: {
-                    int pw = 0, ph = 0;
-                    SDL_GetRendererOutputSize(sdl_renderer(renderer_), &pw, &ph);
-                    if (pw > 0 && ph > 0) width_ = pw, height_ = ph;
+                case SDL_WINDOWEVENT_RESIZED:
+                    update_size();
                     break;
-                }
                 case SDL_WINDOWEVENT_FOCUS_GAINED:
                     active_ = true;
                     break;
@@ -171,12 +170,30 @@ void Window::handle_event(const void* ev) {
             }
             const int vk = vk_from_key(key);
             if (vk) keys_[vk & 0xff] = true;
+            if (!e.key.repeat) {
+                if (vk == kVkOemPlus || vk == kVkAdd) ++plus_minus_;
+                if (vk == kVkOemMinus || vk == kVkSubtract) --plus_minus_;
+            }
             if (vk == kVkEscape && escape_closes_) closed_ = true;
             break;
         }
         case SDL_KEYUP: {
             const int vk = vk_from_key(e.key.keysym.sym);
             if (vk) keys_[vk & 0xff] = false;
+            break;
+        }
+        case SDL_TEXTINPUT: {
+            const std::string typed = e.text.text;
+            if (text_input_ && text_.size() + typed.size() <= kMaxText) text_ += typed;
+            break;
+        }
+        case SDL_MOUSEWHEEL: {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+            const float notches = e.wheel.preciseY;
+#else
+            const float notches = float(e.wheel.y);
+#endif
+            wheel_ += (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -notches : notches) * float(kWheelNotch);
             break;
         }
         case SDL_MOUSEMOTION:
@@ -211,9 +228,7 @@ void Window::present(const uint32_t* argb_pixels, int w, int h) {
     }
     SDL_UpdateTexture(sdl_texture(texture_), nullptr, argb_pixels, w * 4);
 
-    int dw = 0, dh = 0;
-    SDL_GetRendererOutputSize(ren, &dw, &dh);
-    if (dw > 0 && dh > 0) width_ = dw, height_ = dh;
+    update_size();
     const re::ViewRect r = re::fit_view(w, h, width_, height_, integer_);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
@@ -256,15 +271,57 @@ void Window::set_mode(WindowMode m) {
     exclusive_w_ = exclusive_h_ = 0;  // no display mode switch: "exclusive" is borderless at desktop size
     if (background_) return;          // only record it
     SDL_SetWindowFullscreen(sdl_window(window_), m == WindowMode::Windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-    int pw = 0, ph = 0;
-    SDL_GetRendererOutputSize(sdl_renderer(renderer_), &pw, &ph);
-    if (pw > 0 && ph > 0) width_ = pw, height_ = ph;
+    update_size();
+}
+
+void Window::update_size() {
+    int w = 0, h = 0;
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+    // Ask the window: after a resize the software renderer still answers with the old size until it draws again, and
+    // in background mode it never draws.
+    SDL_GetWindowSizeInPixels(sdl_window(window_), &w, &h);
+#else
+    SDL_GetRendererOutputSize(sdl_renderer(renderer_), &w, &h);
+#endif
+    if (w <= 0 || h <= 0 || (w == width_ && h == height_)) return;
+    width_ = w, height_ = h;
+    resized_ = true;
+}
+
+bool Window::take_resized() {
+    return std::exchange(resized_, false);
 }
 
 bool Window::take_mode_changed() {
     const bool r = mode_changed_;
     mode_changed_ = false;
     return r;
+}
+
+// ---- Wheel, typed text, presses ----
+
+int Window::take_wheel() {
+    const int whole = int(wheel_);
+    wheel_ -= float(whole);
+    return whole;
+}
+
+int Window::take_plus_minus() {
+    return std::exchange(plus_minus_, 0);
+}
+
+void Window::set_text_input(bool on) {
+    if (on == text_input_) return;
+    text_input_ = on;
+    text_.clear();
+    if (on)
+        SDL_StartTextInput();
+    else
+        SDL_StopTextInput();
+}
+
+std::string Window::take_text() {
+    return std::exchange(text_, std::string());
 }
 
 // ---- Mouse ----

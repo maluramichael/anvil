@@ -20,9 +20,10 @@ namespace {
 constexpr int kDeviceFrames = 1024;  // about 23 ms at 44.1 kHz
 }  // namespace
 
-AudioOutput::AudioOutput(uint32_t rate, RenderFn render, const char* background_env)
+AudioOutput::AudioOutput(uint32_t rate, RenderFn render, const char* background_env, bool silent)
     : rate_(rate ? rate : 44100), render_(std::move(render)) {
     try {
+        if (silent) throw std::runtime_error("silent");
         // Background mode: test runs stay silent, the callback keeps running as without output.
         if (re::background_mode(background_env ? background_env : "ANVIL_BACKGROUND"))
             throw std::runtime_error("background mode");

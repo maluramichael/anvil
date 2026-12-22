@@ -19,6 +19,14 @@
 
 using re::test::check;
 
+// Wheel and text events go straight into the window: sdl2-compat (SDL2 on top of SDL3, what Homebrew installs as sdl2)
+// does not carry preciseY and the text through SDL_PushEvent. Events from a real device are not affected.
+namespace re::sdl {
+struct WindowTestAccess {
+    static void handle(Window& w, const SDL_Event& e) { w.handle_event(&e); }
+};
+}  // namespace re::sdl
+
 namespace {
 
 void set_env(const char* name, const char* value) {
@@ -55,6 +63,24 @@ void push_motion(int x, int y) {
     e.motion.x = x;
     e.motion.y = y;
     SDL_PushEvent(&e);
+}
+
+void send_wheel(re::sdl::Window& w, float notches, bool flipped = false) {
+    SDL_Event e = {};
+    e.type = SDL_MOUSEWHEEL;
+    e.wheel.y = int(notches);
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    e.wheel.preciseY = notches;
+#endif
+    e.wheel.direction = flipped ? SDL_MOUSEWHEEL_FLIPPED : SDL_MOUSEWHEEL_NORMAL;
+    re::sdl::WindowTestAccess::handle(w, e);
+}
+
+void send_text(re::sdl::Window& w, const char* utf8) {
+    SDL_Event e = {};
+    e.type = SDL_TEXTINPUT;
+    SDL_strlcpy(e.text.text, utf8, sizeof(e.text.text));
+    re::sdl::WindowTestAccess::handle(w, e);
 }
 
 std::vector<uint32_t> test_image(int w, int h) {
@@ -160,6 +186,101 @@ RE_TEST(sdl_window_tile) {
     check(w.mode() == re::WindowMode::Windowed && !w.take_mode_changed(), "tile: Alt+Enter has no effect");
 }
 
+RE_TEST(sdl_window_wheel) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    check(w.take_wheel() == 0, "no wheel event: 0");
+    send_wheel(w, 1);
+    send_wheel(w, 2);
+    check(w.take_wheel() == 3 * re::sdl::kWheelNotch, "three notches away from the user add up");
+    check(w.take_wheel() == 0, "the wheel is reported once");
+    send_wheel(w, -1);
+    check(w.take_wheel() == -re::sdl::kWheelNotch, "towards the user is negative");
+    send_wheel(w, -1, true);
+    check(w.take_wheel() == re::sdl::kWheelNotch, "natural scrolling: the direction of the wheel itself counts");
+
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    // A trackpad sends tiny steps. 480 of 1/480 notch are one notch, although each is less than one unit.
+    int sum = 0;
+    for (int i = 0; i < 480; ++i) {
+        send_wheel(w, 1.0f / 480);
+        sum += w.take_wheel();
+    }
+    check(near(sum, re::sdl::kWheelNotch, 1), "small steps are not lost (" + std::to_string(sum) + ")");
+#endif
+}
+
+RE_TEST(sdl_window_text) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    send_text(w, "x");
+    check(w.take_text().empty(), "text input off (default): nothing is collected");
+
+    w.set_text_input(true);
+    check(SDL_IsTextInputActive() == SDL_TRUE, "SDL text input is on");
+    send_text(w, "a");
+    send_text(w, "\xC3\xA4");  // a umlaut
+    check(w.take_text() == "a\xC3\xA4", "typed characters arrive in order as UTF-8");
+    check(w.take_text().empty(), "text is reported once");
+
+    // Nobody reads: the buffer stays bounded and never ends in half a character.
+    for (int i = 0; i < 300; ++i) {
+        send_text(w, "\xE2\x82\xAC");  // euro sign, 3 bytes
+    }
+    const std::string full = w.take_text();
+    check(!full.empty() && full.size() <= 256 && full.size() % 3 == 0,
+          "unread text is bounded (" + std::to_string(full.size()) + " bytes)");
+
+    send_text(w, "old");
+    w.set_text_input(true);
+    check(w.take_text() == "old", "switching on twice keeps the text");
+    send_text(w, "old");
+    w.set_text_input(false);
+    check(SDL_IsTextInputActive() == SDL_FALSE, "SDL text input is off");
+    w.set_text_input(true);
+    check(w.take_text().empty(), "switching off drops unread text");
+}
+
+RE_TEST(sdl_window_plus_minus) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    push_key(SDL_KEYDOWN, SDLK_EQUALS);  // US layout, the + key
+    push_key(SDL_KEYDOWN, SDLK_PLUS);    // German layout
+    push_key(SDL_KEYDOWN, SDLK_KP_PLUS);
+    w.pump_messages();
+    check(w.key_down(re::kVkOemPlus) && w.key_down(re::kVkAdd), "both + keys are held");
+    check(w.take_plus_minus() == 3, "+ of the main keyboard (US, German) and of the number pad count up");
+    check(w.take_plus_minus() == 0, "presses are reported once");
+    push_key(SDL_KEYDOWN, SDLK_MINUS);
+    push_key(SDL_KEYDOWN, SDLK_KP_MINUS);
+    push_key(SDL_KEYUP, SDLK_MINUS);
+    push_key(SDL_KEYDOWN, SDLK_w);
+    w.pump_messages();
+    check(w.take_plus_minus() == -2, "both - keys count down, releases and other keys do not count");
+
+    SDL_Event e = {};
+    e.type = SDL_KEYDOWN;
+    e.key.keysym.sym = SDLK_EQUALS;
+    e.key.repeat = 1;
+    SDL_PushEvent(&e);
+    w.pump_messages();
+    check(w.take_plus_minus() == 0, "key repeat does not count");
+}
+
+RE_TEST(sdl_window_resized) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    w.pump_messages();
+    check(!w.take_resized(), "a new window was not resized");
+    SDL_SetWindowSize(static_cast<SDL_Window*>(w.native_handle()), 500, 300);
+    w.pump_messages();
+    check(w.width() == 500 && w.height() == 300, "width and height follow the window");
+    check(w.take_resized() && !w.take_resized(), "the new size is reported once");
+    SDL_SetWindowSize(static_cast<SDL_Window*>(w.native_handle()), 500, 300);
+    w.pump_messages();
+    check(!w.take_resized(), "the same size is no change");
+}
+
 RE_TEST(sdl_window_present_dummy) {
     // Not in background mode: the whole drawing path runs on the dummy driver with the software renderer.
     Env env(false);
@@ -209,6 +330,16 @@ RE_TEST(sdl_audio_silent) {
     const uint64_t after = frames;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     check(frames == after, "destructor stops the thread");
+}
+
+RE_TEST(sdl_audio_silent_parameter) {
+    // silent = true: no device although background mode is off and the dummy driver would open one.
+    Env env(false);
+    std::atomic<uint64_t> frames{0};
+    re::sdl::AudioOutput out(44100, [&](int16_t*, size_t n) { frames += n; }, "ANVIL_BACKGROUND", true);
+    check(!out.has_output() && out.latency_seconds() == 0.0, "silent: no output");
+    for (int i = 0; i < 50 && frames == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    check(frames > 0 && out.frames_written() == 0, "silent: the callback runs, no device pulls frames");
 }
 
 RE_TEST(sdl_audio_exception) {
