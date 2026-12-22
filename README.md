@@ -14,7 +14,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |---|---|
 | `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h` |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
-| `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
+| `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. With a `re::sdl::GlConfig` the same window has an OpenGL context (4.1 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
 ## Use it
@@ -23,7 +23,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.4.2)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.5.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
@@ -43,7 +43,21 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 ```
 
 The SDL layer (`-DANVIL_SDL=ON`) needs `libsdl2-dev` (Ubuntu) or `sdl2` (Homebrew). Its tests run on the SDL dummy
-drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, no screen or sound card needed) and set them themselves.
+drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, no screen or sound card needed) and set them themselves. The
+OpenGL tests need the real video driver and keep their window hidden. `ANVIL_TEST_GL=1` makes a missing OpenGL a failure
+and also runs the test that shows a window (Linux: under `xvfb-run`).
+
+### OpenGL window
+
+```cpp
+re::sdl::Window window("My game", 1280, 720, re::sdl::GlConfig{});
+// load the OpenGL functions with re::sdl::Window::gl_proc(name)
+while (window.pump_messages()) {
+    if (window.take_resized()) glViewport(0, 0, window.width(), window.height());  // real pixels
+    draw();
+    window.swap();
+}
+```
 
 Windows XP target: `cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp`.
 `sh tests/lobby_linux.sh` builds the lobby server statically in Alpine and runs it in a `FROM scratch` image (needs Docker).
