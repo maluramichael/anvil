@@ -36,6 +36,17 @@ ViewRect fit_view(int src_w, int src_h, int dst_w, int dst_h, bool integer) {
     return r;
 }
 
+// NOLINTNEXTLINE(readability-function-size): see viewport.h.
+void window_to_image(const ViewRect& r, int src_w, int src_h, int px, int py, int& x, int& y) {
+    const auto map = [](int p, int origin, int size, int src) {
+        if (size <= 0 || src <= 0 || p < origin) return 0;
+        const int64_t v = (2 * (int64_t(p) - origin) + 1) * src / (2 * int64_t(size));
+        return v < src ? int(v) : src - 1;
+    };
+    x = map(px, r.x, r.w, src_w);
+    y = map(py, r.y, r.h, src_h);
+}
+
 void make_backdrop(const uint32_t* src, int src_w, int src_h, int out_w, int out_h, std::vector<uint32_t>& out) {
     constexpr int kW = 32, kH = 24;
     // Darkened to 35 %: the borders should continue the image, not compete with it.

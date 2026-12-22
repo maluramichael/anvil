@@ -255,10 +255,7 @@ void Window::present(const uint32_t* argb_pixels, int w, int h) {
 
 void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {
     const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_);
-    x = r.w > 0 ? (mouse_x_ - r.x) * src_w / r.w : 0;
-    y = r.h > 0 ? (mouse_y_ - r.y) * src_h / r.h : 0;
-    x = x < 0 ? 0 : (x >= src_w ? src_w - 1 : x);
-    y = y < 0 ? 0 : (y >= src_h ? src_h - 1 : y);
+    re::window_to_image(r, src_w, src_h, mouse_x_, mouse_y_, x, y);
 }
 
 // ---- Display ----

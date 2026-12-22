@@ -18,6 +18,12 @@ struct ViewRect {
 // 0.75 of the possible one) or not even 1x fits, the image is fitted fractionally as without integer.
 ViewRect fit_view(int src_w, int src_h, int dst_w, int dst_h, bool integer);
 
+// The way back: which pixel of the image (src_w x src_h, shown in r) window pixel px, py shows, clamped to the image.
+// Goes through the centre of the window pixel, like the nearest sampling that draws the image. Without the half pixel
+// a click at a fractional factor lands up to one image pixel too far left or up.
+// NOLINTNEXTLINE(readability-function-size): a pure mapping, its seven values are the whole input and output.
+void window_to_image(const ViewRect& r, int src_w, int src_h, int px, int py, int& x, int& y);
+
 // Blurred border fill: the image averaged to 32x24, darkened and stretched linearly to out_w x out_h (pixels
 // 0x00RRGGBB). Drawn over the whole area, with the sharp image on top.
 void make_backdrop(const uint32_t* src, int src_w, int src_h, int out_w, int out_h, std::vector<uint32_t>& out);

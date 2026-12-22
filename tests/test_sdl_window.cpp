@@ -141,6 +141,21 @@ RE_TEST(sdl_window_background) {
     check(!w.pump_messages(), "Esc with escape_closes on: pump_messages returns false");
 }
 
+RE_TEST(sdl_window_mouse_pixel_centre) {
+    // 640x480 in 960x720, factor 1.5: a click lands on the image pixel that is drawn at the window pixel's centre.
+    Env env(true);
+    re::sdl::Window w("anvil test", 960, 720);
+    check(w.width() == 960 && w.height() == 720, "dummy driver: one pixel per point");
+    for (int i = 0; i < 3; ++i) {
+        push_motion(149 + i, 149 + i);
+        w.pump_messages();
+        int x = -1, y = -1;
+        w.mouse_in(640, 480, x, y);
+        check(x == 99 + i && y == 99 + i,
+              "window " + std::to_string(149 + i) + " is image " + std::to_string(x) + "," + std::to_string(y));
+    }
+}
+
 RE_TEST(sdl_window_modes) {
     Env env(true);
     re::sdl::Window w("anvil test", 320, 240);

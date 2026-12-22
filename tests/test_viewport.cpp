@@ -46,6 +46,25 @@ RE_TEST(viewport_fit) {
     check(is(r, 0, 0, 0, 0), "empty area: empty rectangle");
 }
 
+RE_TEST(viewport_window_to_image) {
+    // Factor 1.5 with a border: the image starts at 160, 0. Each window pixel is the image pixel under its centre.
+    const re::ViewRect r = {160, 0, 960, 720};
+    const int want[][4] = {{160 + 149, 74, 99, 49},
+                           {160 + 150, 75, 100, 50},
+                           {160 + 151, 76, 101, 51},
+                           {0, -5, 0, 0},
+                           {5000, 5000, 639, 479}};
+    for (const auto& c : want) {
+        int x = -1, y = -1;
+        re::window_to_image(r, 640, 480, c[0], c[1], x, y);
+        check(x == c[2] && y == c[3], "window " + std::to_string(c[0]) + "," + std::to_string(c[1]) + " is image " +
+                                          std::to_string(x) + "," + std::to_string(y));
+    }
+    int x = -1, y = -1;
+    re::window_to_image(re::ViewRect{}, 640, 480, 10, 10, x, y);
+    check(x == 0 && y == 0, "empty rectangle: 0,0");
+}
+
 RE_TEST(viewport_backdrop) {
     // Image: red on the left, blue on the right.
     std::vector<uint32_t> img(640 * 480);
