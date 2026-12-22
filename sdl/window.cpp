@@ -346,11 +346,26 @@ bool Window::minimized() const {
 void Window::set_mode(WindowMode m) {
     if (m == mode_) return;
     release_mouse();
+    const bool was_windowed = mode_ == WindowMode::Windowed;
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
     exclusive_w_ = exclusive_h_ = 0;  // no display mode switch: "exclusive" is borderless at desktop size
     if (background_) return;          // only record it
-    SDL_SetWindowFullscreen(sdl_window(window_), m == WindowMode::Windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    SDL_Window* win = sdl_window(window_);
+    if (was_windowed) {
+        SDL_GetWindowPosition(win, &windowed_x_, &windowed_y_);
+        SDL_GetWindowSize(win, &windowed_w_, &windowed_h_);
+    }
+    SDL_SetWindowFullscreen(win, m == WindowMode::Windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (m == WindowMode::Windowed) {
+        // sdl2-compat on macOS goes back to the size the window was created with, not to the last one.
+        int w = 0, h = 0;
+        SDL_GetWindowSize(win, &w, &h);
+        if (w != windowed_w_ || h != windowed_h_) {
+            SDL_SetWindowSize(win, windowed_w_, windowed_h_);
+            SDL_SetWindowPosition(win, windowed_x_, windowed_y_);
+        }
+    }
     update_size();
 }
 
