@@ -124,7 +124,7 @@ enum class HeadState { Incomplete, Ok, Bad };
 
 constexpr size_t kHttpMaxHead = 2048;      // größer ist keine Anfrage an uns (431)
 constexpr size_t kHttpMaxBody = 4000;      // Antworten bleiben unter 4 kB samt Kopf
-constexpr size_t kHttpMaxConnections = 8;  // weitere werden sofort geschlossen
+constexpr size_t kHttpMaxConnections = 8;  // more are closed at once, after finished and aborted ones made room
 constexpr double kHttpLifetime = 2.0;      // Sekunden je Verbindung, dann zu (hängende Gegenstellen)
 
 // Liest Methode und Pfad (ohne Query) aus dem Anfragekopf. Incomplete: noch kein Leerzeilenende.
@@ -189,6 +189,8 @@ private:
         size_t sent = 0;
         bool answered = false;
     };
+    bool accept_one(double now);  // false: nobody waits; without a free slot the connection is closed at once
+    void serve_connections(double now, const Handler& handler);
     intptr_t listener_ = -1;
     [[maybe_unused]] bool wsa_ = false;  // nur unter Windows (WSAStartup)
     std::vector<Conn> conns_;

@@ -535,23 +535,35 @@ uint16_t HttpServer::local_port() const {
 
 void HttpServer::pump(double now, const Handler& handler) {
     if (listener_ == -1) return;
-    // Neue Verbindungen: höchstens kHttpMaxConnections, weitere sofort zu.
-    for (int i = 0; i < 16; ++i) {
-        const Native c = ::accept(Native(listener_), nullptr, nullptr);
-        if (c == kNone) break;
-        if (conns_.size() >= kHttpMaxConnections || !set_nonblocking(c)) {
-            close_native(intptr_t(c));
-            continue;
-        }
-#ifdef SO_NOSIGPIPE
-        const int on = 1;  // macOS und BSD: kein SIGPIPE
-        ::setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&on), sizeof(on));
-#endif
-        Conn conn;
-        conn.fd = intptr_t(c);
-        conn.deadline = now + kHttpLifetime;
-        conns_.push_back(std::move(conn));
+    // At most kHttpMaxConnections at once. When the slots are full, the accepted ones are served first: finished and
+    // aborted requests free their slot, so they cannot crowd out a live request behind them in the accept queue.
+    // Only what still finds no slot after that is closed at once.
+    for (int budget = 16; budget > 0; --budget) {
+        if (conns_.size() >= kHttpMaxConnections) serve_connections(now, handler);
+        if (!accept_one(now)) break;
     }
+    serve_connections(now, handler);
+}
+
+bool HttpServer::accept_one(double now) {
+    const Native c = ::accept(Native(listener_), nullptr, nullptr);
+    if (c == kNone) return false;
+    if (conns_.size() >= kHttpMaxConnections || !set_nonblocking(c)) {
+        close_native(intptr_t(c));
+        return true;
+    }
+#ifdef SO_NOSIGPIPE
+    const int on = 1;  // macOS und BSD: kein SIGPIPE
+    ::setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&on), sizeof(on));
+#endif
+    Conn conn;
+    conn.fd = intptr_t(c);
+    conn.deadline = now + kHttpLifetime;
+    conns_.push_back(std::move(conn));
+    return true;
+}
+
+void HttpServer::serve_connections(double now, const Handler& handler) {
     for (size_t i = 0; i < conns_.size();) {
         Conn& c = conns_[i];
         bool drop = now > c.deadline;

@@ -5,6 +5,7 @@
 // (-http: /health, /metrics, /hosts, JSON-Maskierung, kaputte und hängende Verbindungen, einmal echt über TCP).
 // Dass die Pakete der Spiele gleich bleiben, prüfen deren eigene Tests (re-sacredgold tests/test_net.cpp, re-nfsu
 // tests/test_lobby.cpp) gegen ihren Adapter.
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -329,6 +330,44 @@ RE_TEST(lobby_http_hosts_stay_below_4_kb) {
 
 // Einmal echt über TCP: Server auf 127.0.0.1 (UDP 47916, HTTP 47917), dazu kaputte, hängende und abgebrochene
 // Verbindungen.
+// Dead connections in the accept queue must not take the slots of a live one behind them (PLY-5818): one silent client
+// holds a slot, seven aborted requests fill the rest, the eighth request still gets its answer.
+RE_TEST(lobby_http_aborted_clients_do_not_crowd_out_a_live_one) {
+    const uint32_t lo = 0x7f000001u;
+    lb::HttpServer http;
+    check(http.open(lo, 47918, nullptr), "HTTP-Port offen");
+    double now = 0;
+    const auto pump = [&] { http.pump(now, [](const lb::HttpRequest&) { return lb::HttpResponse(); }); };
+    std::string silent, r;
+    std::thread idle([&] { lb::http_exchange(lo, 47918, "", &silent, 10000); });
+    for (int i = 0; i < 500 && http.connections() == 0; ++i) {
+        pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(http.connections() == 1, "stumme Verbindung belegt einen Platz");
+    for (size_t i = 0; i + 1 < lb::kHttpMaxConnections; ++i) {
+        std::string ignored;
+        lb::http_exchange(lo, 47918, "GET /health HTTP/1.1\r\n\r\n", &ignored, 1);
+    }
+    std::atomic<bool> done{false};
+    std::thread live([&] {
+        lb::http_exchange(lo, 47918, "GET /health HTTP/1.1\r\n\r\n", &r, 5000);
+        done = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));  // no pump: everything waits in the accept queue
+    for (int i = 0; i < 600 && !done; ++i) {
+        pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    live.join();
+    check(r.rfind("HTTP/1.1 200 OK", 0) == 0, "gültige Anfrage hinter abgebrochenen: 200, Antwort: \"" + r + "\"");
+    check(http.connections() == 1, "nur die stumme Verbindung bleibt");
+    now = lb::kHttpLifetime + 1;
+    pump();
+    idle.join();
+    check(http.connections() == 0 && silent.empty(), "stumme Verbindung läuft ab");
+}
+
 RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
     const lb::ServerSpec spec{"toy-lobby", "Test", "TOY_LOBBY", 0, 0, "v1.2"};
     char a0[] = "toy-lobby", a1[] = "-bind", a2[] = "127.0.0.1", a3[] = "-port", a4[] = "47916", a5[] = "-http",
@@ -381,8 +420,9 @@ RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
         std::string ignored;
         lb::http_exchange(lo, 47917, "GET /metrics HTTP/1.1\r\n\r\n", &ignored, 1);
     }
-    check(lb::health_check<Toy>(probe) == 0 && fetch("GET /health HTTP/1.1\r\n\r\n", &r) && has(r, " 200 "),
-          "Server läuft nach abgebrochenen Verbindungen weiter");
+    check(lb::health_check<Toy>(probe) == 0, "UDP antwortet nach abgebrochenen Verbindungen");
+    check(fetch("GET /health HTTP/1.1\r\n\r\n", &r), "HTTP nimmt nach abgebrochenen Verbindungen an");
+    check(has(r, " 200 "), "GET /health nach abgebrochenen Verbindungen: 200, Antwort: \"" + r + "\"");
     idle.join();
     check(hung.empty(), "hängende Verbindung bekommt nichts und wird nach 2 s geschlossen");
     lb::detail::g_stop = 1;  // -quit 40 ist nur der Rückhalt, falls etwas hängt
