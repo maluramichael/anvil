@@ -211,6 +211,7 @@ private:
     bool active_ = false;
     re::Rect planned_rect_ = {};
     int exclusive_w_ = 0, exclusive_h_ = 0;
+    int windowed_x_ = 0, windowed_y_ = 0, windowed_w_ = 0, windowed_h_ = 0;  // before full screen, in points
     re::Rect clip_rect_ = {};
     bool clip_valid_ = false;
     bool want_clip_ = false;
