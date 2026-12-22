@@ -133,10 +133,10 @@ struct Gl {
     }
     void(APIENTRY* get_integer)(GLenum, GLint*) = load<void(APIENTRY*)(GLenum, GLint*)>("glGetIntegerv");
     GLenum(APIENTRY* get_error)() = load<GLenum(APIENTRY*)()>("glGetError");
-    void(APIENTRY* viewport)(GLint, GLint, GLsizei, GLsizei) =
-        load<void(APIENTRY*)(GLint, GLint, GLsizei, GLsizei)>("glViewport");
-    void(APIENTRY* clear_color)(GLfloat, GLfloat, GLfloat, GLfloat) =
-        load<void(APIENTRY*)(GLfloat, GLfloat, GLfloat, GLfloat)>("glClearColor");
+    void(APIENTRY* viewport)(GLint, GLint, GLsizei,
+                             GLsizei) = load<void(APIENTRY*)(GLint, GLint, GLsizei, GLsizei)>("glViewport");
+    void(APIENTRY* clear_color)(GLfloat, GLfloat, GLfloat,
+                                GLfloat) = load<void(APIENTRY*)(GLfloat, GLfloat, GLfloat, GLfloat)>("glClearColor");
     void(APIENTRY* clear)(GLbitfield) = load<void(APIENTRY*)(GLbitfield)>("glClear");
     void(APIENTRY* read_pixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) =
         load<void(APIENTRY*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*)>("glReadPixels");

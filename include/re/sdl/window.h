@@ -173,10 +173,10 @@ private:
     void release_mouse();
     void update_clip();
 
-    void* window_ = nullptr;    // SDL_Window*
-    void* renderer_ = nullptr;  // SDL_Renderer*
+    void* window_ = nullptr;      // SDL_Window*
+    void* renderer_ = nullptr;    // SDL_Renderer*
     void* gl_context_ = nullptr;  // SDL_GLContext, instead of the renderer
-    void* texture_ = nullptr;   // SDL_Texture*, memory of the shown image
+    void* texture_ = nullptr;     // SDL_Texture*, memory of the shown image
     void* backdrop_tex_ = nullptr;
     int texture_w_ = 0, texture_h_ = 0;
     int backdrop_w_ = 0, backdrop_h_ = 0;
