@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// The launcher without a look: a game derives from Launcher, describes its pages and controls in declare() and
+// overrides the steps it needs to replace or extend. A view (window) implements View. The core includes no window
+// header and knows no game. See docs/launcher.md.
+//
+//   class MyLauncher : public re::launcher::Launcher {
+//       void declare() override { add_ini({"game", "mygame.ini"}); model.add_page("game", "Game"); ... }
+//   };
+//   MyLauncher launcher(info, view);
+//   launcher.start(re::launcher::executable_dir(), re::launcher::process_arguments(argc, argv));
+//   if (auto code = launcher.run_switches()) return *code;
+//   // else: show the window, call set/press/save/play/may_close from its events
+//
+// The launcher's own switches: -background, -shot FILE, -quit [SECONDS], -play, -save, -set ID=VALUE (ID may also be
+// section.key, the switch name of a control or mods/FOLDER), -tab PAGE or number, -select ROW (read by the view), -dump
+// FILE (writes the engine's command line, shows nothing), -data FOLDER, -install ZIP, -ini FILE (the first ini), and
+// every switch of a control as a preset.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "re/launcher/ini.h"
+#include "re/launcher/model.h"
+#include "re/launcher/mods.h"
+#include "re/launcher/system.h"
+
+namespace re::launcher {
+
+struct Info {
+    std::string id;                    // "re-gruntz": log, user folder
+    std::string title;                 // window and messages
+    std::string version;               // shown by the view
+    std::string env_prefix;            // "GRUNTZ": GRUNTZ_BACKGROUND, set for the engine too
+    std::vector<std::string> engines;  // exe names beside the launcher without ".exe", the first that exists wins
+    bool ansi_paths = false;           // the engine opens files with the ANSI functions of Windows
+};
+
+struct IniSpec {
+    std::string id;          // IniRef::ini
+    std::string file;        // name beside the launcher, see ini_path()
+    bool ansi = false;       // the engine reads it with the ANSI functions of Windows
+    bool write_all = false;  // a new file gets every value, not only the changed ones
+};
+
+enum class Severity { Ok, Warning, Error };
+
+// Picture above the tabs, top row first, pixels 0xAARRGGBB. Empty: the view shows the title as text.
+struct Picture {
+    int width = 0, height = 0;
+    std::vector<uint32_t> argb;
+};
+
+struct Status {
+    Severity severity = Severity::Ok;
+    std::string text;
+};
+
+struct FolderState {
+    bool ok = false;  // Play is possible
+    Severity severity = Severity::Error;
+    std::string text;
+};
+
+// Long actions (a button with long_running) report here; the view runs them on a worker thread.
+class Progress {
+public:
+    virtual ~Progress() = default;
+    virtual void report(double /*fraction*/, const std::string& /*text*/) {}
+    virtual bool cancelled() { return false; }
+};
+
+// What the window has to do. Everything else is in the model.
+class View {
+public:
+    virtual ~View() = default;
+    virtual void refresh() = 0;  // values, states, choices or the status changed
+    virtual void show(const std::string& page, const std::string& control) = 0;  // open the page and mark the control
+    virtual void message(Severity severity, const std::string& text) = 0;
+    // A question with buttons; the index of the answer. fallback is the answer to Esc.
+    virtual int ask(const std::string& question, const std::vector<std::string>& answers, int fallback) = 0;
+    // A system dialog; "" if cancelled.
+    virtual std::string pick(PathKind kind, const std::string& title, const std::string& filter,
+                             const std::string& start) = 0;
+    virtual bool screenshot(const std::string& file) = 0;  // the picture of the window, without showing it
+    virtual void close() = 0;
+};
+
+// The launcher's own texts; a game adds its labels and may replace any of them. Keys are the English texts.
+class Texts {
+public:
+    Texts();  // with German for the core messages
+    std::string language = "en";
+    void add(const std::string& lang, const std::string& english, const std::string& translated);
+    std::string operator()(const std::string& english) const;
+
+private:
+    std::map<std::string, std::map<std::string, std::string>> texts_;
+};
+
+struct Switches {
+    bool background = false, play = false, save = false, quit = false;
+    int quit_after = 0;  // seconds, the view closes itself then
+    std::string shot, tab, select, dump, data, ini, install;
+    std::vector<std::pair<std::string, std::string>> set;
+    std::vector<std::string> rest;  // neither a launcher switch: presets for controls, or unknown
+    std::vector<std::string> errors;
+};
+
+Switches parse_switches(const std::vector<std::string>& args);
+
+class Launcher {
+public:
+    Launcher(Info info, View& view);
+    virtual ~Launcher() = default;
+    Launcher(const Launcher&) = delete;
+    Launcher& operator=(const Launcher&) = delete;
+
+    Info info;
+    Model model;
+    Texts texts;
+    Mods mods;
+
+    // Declares, reads the ini files, finds and checks the game folder and applies the switches.
+    void start(const std::string& launcher_dir, const std::vector<std::string>& args);
+    // Does what -play, -save, -shot and -install ask for. A value: end with this exit code, no window needed.
+    std::optional<int> run_switches();
+
+    // ---- events of the view ----
+    bool set(const std::string& id, const std::string& value);  // the user changed a control
+    void press(const std::string& id, Progress& progress);      // a button
+    virtual bool save();
+    virtual bool play(const std::vector<std::string>& extra = {});
+    virtual bool may_close();  // asks about unsaved changes
+    bool install_mod(const std::string& zip);
+    void reset_defaults(const std::string& page = "*");
+
+    Status status();  // the line under the Play button
+    std::string command_preview();
+    const Switches& switches() const { return switches_; }
+    bool background() const { return switches_.background; }
+    int engine_exit_code() const { return engine_exit_code_; }
+
+    // ---- for hooks ----
+    View& view() { return view_; }
+    const std::string& dir() const { return dir_; }  // folder of the launcher
+    std::string folder() const { return model.value("game_dir"); }
+    std::string engine_path() const;  // "" if no engine lies beside the launcher
+    std::string tr(const std::string& english, const std::vector<std::string>& parts = {}) const;
+    // Title picture cut from the player's data (never from the repo); the view asks after every change of the folder.
+    virtual Picture title_picture() { return {}; }
+    void add_ini(IniSpec spec) { inis_.push_back(std::move(spec)); }
+    void recheck() { folder_state_ = check_folder(folder()); }  // after a change check_folder depends on
+    // Turns the mod list on. dir: the default mods folder, a control "mods_dir" overrides it.
+    void use_mods(const std::string& dir, const std::string& engine_version = "", const std::string& api_version = "");
+    void reload();  // reads the ini files again, changed values stay
+
+protected:
+    // ---- the steps a game replaces or extends ----
+    virtual void declare() = 0;  // inis, pages, controls
+    virtual std::string ini_path(const IniSpec& spec) const;
+    // false: ini number index is neither read nor written (unattended runs, unless -ini names the first one).
+    virtual bool ini_allowed(size_t index) const;
+    // Folders to try when no folder is stored: -data is handled before, the launcher's folder is tried after them.
+    virtual std::vector<std::string> folder_candidates() { return {}; }
+    virtual std::string find_folder(const std::string& stored);
+    virtual FolderState check_folder(const std::string& folder);
+    virtual std::optional<std::string> read_value(const Control& c, const IniFile& ini, const IniRef& ref);
+    virtual bool write_value(const Control& c, IniFile& ini, const std::string& ini_id);
+    virtual void loaded() {}                            // after start and reload: fill lists, import old settings
+    virtual void changed(const std::string& /*id*/) {}  // a value changed
+    virtual void pressed(const std::string& /*id*/, Progress& /*progress*/) {}
+    virtual std::vector<Problem> validate(bool stored_only);
+    virtual std::string play_blocker();  // why Play is greyed, "" if it is not
+    virtual std::vector<std::string> arguments() { return model.arguments(); }
+    virtual std::vector<ModConflict> mod_conflicts() { return mods.file_conflicts(); }
+    virtual RunResult run_engine(const Run& r) { return run(r); }
+    virtual bool close_after_play();  // false if a control "close_on_play" is unchecked
+    // A switch of the command line that is neither the launcher's nor a control's. next() takes its value. Called
+    // after declare() and before the ini files are read, so it can decide where they are.
+    virtual bool launcher_switch(const std::string& /*name*/, const std::function<std::string()>& /*next*/) {
+        return false;
+    }
+
+public:
+    std::vector<ModConflict> conflicts() { return mod_conflicts(); }
+    std::vector<Problem> problems(bool stored_only = false) { return validate(stored_only); }
+    std::string play_problem() { return play_blocker(); }
+
+private:
+    struct Preset {
+        std::string id, value;
+        bool append;  // one item more for a list switch
+    };
+    void load_inis(bool keep_changed);
+    bool apply(const std::string& id, const std::string& value);
+    bool apply_set(const std::string& name, const std::string& value);  // -set
+    void notify(Severity severity, const std::string& text);
+    int choose(const std::string& question, const std::vector<std::string>& answers, int fallback);
+    void rescan_mods();
+    bool report(const std::vector<Problem>& problems);
+    std::vector<Preset> presets(const std::vector<std::string>& args);
+
+    View& view_;
+    std::string dir_, mods_default_;
+    std::vector<IniSpec> inis_;
+    Switches switches_;
+    FolderState folder_state_;
+    bool use_mods_ = false;
+    int engine_exit_code_ = 0;
+};
+
+}  // namespace re::launcher

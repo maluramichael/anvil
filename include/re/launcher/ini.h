@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// An ini file that keeps what it does not know: only the changed line is rewritten, everything else (comments, foreign
+// keys, order, line ends, BOM) stays byte for byte. Sections and keys without regard to case. Lines before the first
+// section header belong to section "", so plain "key = value" files work too.
+#pragma once
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace re::launcher {
+
+class IniFile {
+public:
+    // ansi: the file is in the ANSI code page of the system (engines that read it with GetPrivateProfileStringA),
+    // otherwise UTF-8. A file with a UTF-8 BOM is UTF-8 in both cases.
+    explicit IniFile(bool ansi = false) : ansi_(ansi) {}
+
+    void parse(const std::string& bytes);
+    bool load(const std::string& path);  // false: missing or unreadable, then empty
+    bool save(const std::string& path) const;
+    std::string text() const;
+
+    // The value in UTF-8 without surrounding quotes; the first match counts.
+    std::optional<std::string> get(const std::string& section, const std::string& key) const;
+    // false: the value has a character the code page of the file lacks. Line breaks are dropped.
+    bool set(const std::string& section, const std::string& key, const std::string& value);
+
+private:
+    struct Found {
+        size_t line;
+        size_t value;  // position behind '=' and the spaces after it
+    };
+    std::optional<Found> find(const std::string& section, const std::string& key) const;
+
+    std::vector<std::string> lines_;  // raw bytes without line end
+    std::string eol_;
+    bool ansi_;
+    bool bom_ = false;
+};
+
+}  // namespace re::launcher

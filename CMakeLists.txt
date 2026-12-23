@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.5.1)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.6.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -10,12 +10,14 @@
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
 #   anvil::core    log, scale, viewport, vk, background, timeline, input_log, menu, test framework headers, mem_limit,
 #                  leak_check, video_recorder
+#   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
+#                  (re/launcher/*.h, docs/launcher.md), only built when linked
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.5.1 LANGUAGES CXX)
+project(anvil VERSION 0.6.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -58,7 +60,7 @@ function(anvil_warnings target)
   endif()
 endfunction()
 
-add_library(re_common STATIC src/log.cpp src/video_recorder.cpp src/viewport.cpp)
+add_library(re_common STATIC src/log.cpp src/mod_manifest.cpp src/video_recorder.cpp src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv
@@ -67,11 +69,23 @@ anvil_warnings(re_common)
 # Lua host for mods: target_link_libraries(<target> PRIVATE anvil::lua). Without that neither Lua nor the host is built
 # (EXCLUDE_FROM_ALL). Whoever links names the Lua license (third_party/lua/LICENSE) in NOTICE or THIRD_PARTY.md.
 add_subdirectory(third_party/lua EXCLUDE_FROM_ALL)
-add_library(re_lua_host STATIC EXCLUDE_FROM_ALL src/lua_host.cpp src/mod_manifest.cpp)
+add_library(re_lua_host STATIC EXCLUDE_FROM_ALL src/lua_host.cpp)
 add_library(anvil::lua ALIAS re_lua_host)
 target_include_directories(re_lua_host PUBLIC include)
-target_link_libraries(re_lua_host PRIVATE re_lua)
+target_link_libraries(re_lua_host PUBLIC re_common PRIVATE re_lua)
 anvil_warnings(re_lua_host)
+
+# Launcher core (re/launcher/launcher.h): the game derives from re::launcher::Launcher, a view draws the model.
+add_library(re_launcher STATIC EXCLUDE_FROM_ALL src/launcher/command.cpp src/launcher/ini.cpp src/launcher/launcher.cpp
+  src/launcher/model.cpp src/launcher/mods.cpp src/launcher/system.cpp src/launcher/texts.cpp src/launcher/zip.cpp)
+add_library(anvil::launcher ALIAS re_launcher)
+target_include_directories(re_launcher PUBLIC include)
+target_compile_definitions(re_launcher PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv
+target_link_libraries(re_launcher PUBLIC re_common)
+if(WIN32)
+  target_link_libraries(re_launcher PUBLIC shell32 advapi32)
+endif()
+anvil_warnings(re_launcher)
 
 # Lobby core (re/lobby.h) and server frame (re/lobby_server.h): the game supplies only its protocol.
 # Without CMake (Docker, Makefile): compile src/lobby_server.cpp with -I<anvil>/include, one translation unit.

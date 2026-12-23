@@ -1,0 +1,179 @@
+# Launcher core (`anvil::launcher`)
+
+Everything a game launcher does except its look. The game derives from `re::launcher::Launcher`, describes its
+settings as data and overrides the steps it wants to change. A view implements `re::launcher::View` and draws the
+model. The core includes no window header and knows no game. Builds for Windows (XP and up), Linux and macOS.
+
+No game keeps its own copy of launcher logic. A function only one game needs stays in that game and hooks in.
+
+```cmake
+target_link_libraries(mygame-launcher PRIVATE anvil::launcher)
+```
+
+```cpp
+#include "re/launcher/launcher.h"
+using namespace re::launcher;
+
+class MyLauncher : public Launcher {
+public:
+    using Launcher::Launcher;
+
+    void declare() override {
+        add_ini({"game", "mygame.ini"});
+        model.add_page("video", "Video");
+        model.add("", Kind::Path, "game_dir", "Game folder").stored("game", "game", "folder").as_switch("-data");
+        model.add("video", Kind::Choice, "renderer", "Renderer")
+            .with_choices({{"auto", "Automatic", ""}, {"d3d9", "Direct3D 9", ""}})
+            .with_default("auto")
+            .stored("game", "display", "renderer");
+        model.add("video", Kind::Check, "intro", "Skip intro").with_default("1").stored("game", "game", "skip_intro");
+    }
+
+    FolderState check_folder(const std::string& folder) override {
+        const std::string missing = missing_file(folder, {"data/main.pak"});
+        if (!missing.empty()) return {false, Severity::Error, tr("Files missing: %1", {missing})};
+        return Launcher::check_folder(folder);
+    }
+};
+
+MyLauncher launcher({"mygame", "My Game", "1.0", "MYGAME", {"mygame"}}, view);
+launcher.start(executable_dir(), process_arguments(argc, argv));
+if (const auto code = launcher.run_switches()) return *code;  // unattended: no window
+// show the window
+```
+
+## Model
+
+Pages hold controls, a control may belong to a named group. Page `""` is the frame around the tabs. A page marked
+`developer` is for tools a view may hide. `visible_pages()` drops empty ones.
+
+| Kind | Value | Notes |
+|---|---|---|
+| `Check` | the stored word | `with_words("yes", "no")` for other words than `1`/`0` |
+| `Choice` | value of a choice | `editable` for free text (resolutions). An unknown value from the file stays as an extra entry |
+| `Slider`, `Number` | number | `with_range`, `whole`; comma and point are accepted |
+| `Text` | text | `max_length`, `forbidden` |
+| `Path` | path | folder, file to open or file to save, with a filter |
+| `Keys` | key names | `separator`, `max_keys`, `key_names`; `key_conflicts()` finds double bindings |
+| `List` | selected row | rows are the choices; the control with id `mods` is the mod list |
+| `Button` | none | `pressed()` hook; `long_running` runs on a worker thread with `Progress` |
+| `Progress`, `Message` | `0..1`, text | the game writes `Control::value` |
+
+Per control: default, help, `with_check` (own validation), `disabled_when` (returns the reason), `shown_when`,
+`passed_when`, `read_only`. A disabled control is neither validated nor passed to the engine.
+
+**Stored** (`stored(ini, section, key)`, `stored_size(ini, section, width, height)`) and **passed**
+(`as_switch`, `as_flag`) are independent: both, one or neither. A control that is passed but not stored is a
+one-time switch and is never remembered.
+
+| Switch | Call | Result |
+|---|---|---|
+| value | `as_switch("-res")` | `-res 800x600`; empty and `arg.none` pass nothing; a choice may pass another word |
+| bare value | `as_switch("")` | the value alone; `arg.prefix = "@"` for list files |
+| flag | `as_flag({"-fullscreen"}, {"-window"})` | one of the two |
+| on/off | `as_flag({"-traffic", "1"}, {"-traffic", "0"})` | |
+| list | `as_switch("-level", Form::Each)` | `-level a -level b` |
+| more switches | `as_switch("", Form::Raw)` | split like a command line, then quoted again |
+
+`uncovered_switches()` and `uncovered_keys()` let a game's test fail when the engine gains a switch or ini key that
+has no control.
+
+## Behaviour
+
+- **Ini**: only changed values are written into a freshly read file, so comments, foreign keys, order, line ends
+  and BOM stay, and what the game wrote meanwhile stays too. UTF-8, or the ANSI code page per file
+  (`IniSpec::ansi`). Written to a temporary file and renamed. If the program folder cannot be written, the file
+  goes to the user folder.
+- **Game folder**: `-data`, else the stored folder, else `folder_candidates()` and the launcher's folder, the first
+  that passes `check_folder()`. A found folder is remembered with the first save, a `-data` folder is not.
+  Helpers: `find_nocase`, `missing_file`, `gog_path`, `setup_entry`, `registry_value`, `steam_game`.
+- **Start**: the engine beside the launcher, working folder the launcher's, no console window. A failed start is
+  reported with the system's reason. In background mode Play waits (5 minutes at most) and returns the engine's
+  exit code.
+- **Mods**: folders with `mod.ini`, order and on/off in `load_order.txt` (top line wins, `# folder` is off).
+  Missing folders and mods that need a newer engine or script API are marked. File conflicts by default.
+- **Zip install**: every name is checked before anything is written (no absolute paths, `..`, drive letters,
+  device names), symlinks are skipped, every CRC is checked first, existing mods are only replaced after a yes.
+- **Languages**: `texts` maps the English string to a translation; German for the core's messages is built in.
+  Views pass labels through `launcher.texts()`.
+- **Unattended**: with `-background` (or `<PREFIX>_BACKGROUND=1`, handed on to the engine) no dialog opens and no
+  ini or load order is read or written, except the file named with `-ini`.
+
+## Switches of every launcher
+
+| Switch | Effect |
+|---|---|
+| `-background` | no dialogs, no user settings |
+| `-shot FILE` | picture of the window, implies `-background` |
+| `-quit [SECONDS]` | end (after the seconds, the view's job), implies `-background` |
+| `-play` | press Play |
+| `-save` | press Save |
+| `-set ID=VALUE` | set a control; ID may also be `section.key`, a switch name or `mods/FOLDER` |
+| `-tab PAGE`, `-select ROW` | open a page (id or number), select a row (read by the view) |
+| `-dump FILE` | write the engine's command line, implies `-background` |
+| `-data FOLDER`, `-ini FILE`, `-install ZIP` | game folder, settings file, install a mod |
+| switches of controls | preset the control (`-window`, `-speed 2`, ...) |
+
+Exit codes: 0 ok, 1 failed, 2 bad arguments, 3 no usable game data.
+
+## Hooks
+
+| Override | To |
+|---|---|
+| `declare` | register ini files, pages, controls, texts; `use_mods` |
+| `launcher_switch` | own command line switches (before the ini files are read) |
+| `ini_path`, `ini_allowed` | put or skip settings files |
+| `read_value`, `write_value` | other formats in a file (several keys for one control, old names) |
+| `folder_candidates`, `find_folder`, `check_folder` | where the game is and whether it is usable |
+| `loaded` | fill lists from the game folder, import old settings or the registry |
+| `changed`, `pressed` | react to a control or a button |
+| `validate`, `play_blocker` | more checks, more reasons to grey out Play |
+| `arguments`, `run_engine`, `close_after_play` | change the command line, the start, what happens after |
+| `mod_conflicts` | the engine's own conflict rules |
+| `title_picture` | picture cut from the player's data |
+| `save`, `play`, `may_close` | wrap or replace the whole step |
+
+## The view's part
+
+The view draws `model` and `mods`, calls `set`, `press`, `save`, `play`, `may_close` and `install_mod`, and
+implements `View`: `refresh`, `show`, `message`, `ask`, `pick`, `screenshot`, `close`. Layout, fonts, colours, icon,
+key capture, tooltips, delayed checking while typing and the worker thread for `long_running` buttons are its job.
+`status()` is the line under Play, `command_preview()` the command line.
+
+## Coverage of the existing launchers
+
+Taken from an inventory of twelve rebuilds: restta, sacredgold, silver, nfsu, gruntz, evermore, slavezero,
+funkflitzer, futurecop, startopia, freelancer (launchers) and roborumble (none yet).
+
+| Function | Core or hook | Used by |
+|---|---|---|
+| Tabs, groups, checkbox, list, editable list, number, slider, text, path, button | `Model` | all |
+| Developer and tool pages | `Page::developer`, controls without `stored` | most |
+| Key bindings, menu key | `Kind::Keys`, `key_conflicts`; capture is the view's | freelancer, slavezero, nfsu, futurecop, sacredgold |
+| One control, several ini keys | `stored_size`, `stored`, `read_value`, `write_value` | restta, silver, slavezero |
+| Read and write the game's ini, keep foreign lines | `IniFile`, `add_ini` | all |
+| Separate `launcher.ini`, two game ini files | several `add_ini` | most; gruntz |
+| Settings in the user folder, other settings file | built-in fallback, `-ini`, `ini_path`, `launcher_switch` | restta, nfsu, sacredgold |
+| Import from the original's registry | `loaded`, `registry_value` | restta |
+| Game folder: stored, setup entry, GOG, Steam, registry, own folder | `find_folder`, `folder_candidates`, helpers | all |
+| Game data is a file, not a folder | `game_dir` as `OpenFile`, `check_folder` without the base call | evermore |
+| Required files, unknown version warning, unreadable path | `check_folder`, `missing_file`, `Severity::Warning`, `Info::ansi_paths`; hashing is the game's | all; sacredgold, silver, gruntz, evermore |
+| Controls greyed by a fact or an option, with a reason | `disabled_when` | sacredgold, gruntz, roborumble |
+| Lists filled from the game folder (tracks, cars, languages, films) | `loaded`, `Control::choices` | nfsu, evermore |
+| Value checks with the field opened | `validate`, `with_check`, `View::show` | all |
+| Save, Play, Exit, ask about changes, reset to defaults | `save`, `play`, `may_close`, `reset_defaults` | all |
+| Close after Play, or not | `close_after_play`, control `close_on_play` | sacredgold |
+| Start the engine, report failure, wait in background | `play`, `run_engine` | all |
+| Own build of the command line (original mode, extra switches) | `arguments`, `passed_when`, `Form::Raw` | sacredgold, gruntz, evermore, funkflitzer, futurecop |
+| Command line preview, dump | `command_preview`, `-dump` | nfsu, sacredgold |
+| List of places to jump to, "Try it", double click | `Kind::List`, `pressed`, `play(extra)` | sacredgold |
+| Check the installation and show the report | `Button`, `run` with `capture`, `Message` | freelancer |
+| Long job with progress and cancel (copy CD music) | `long_running`, `Progress` | funkflitzer |
+| Mods: list, order, on/off, install, conflicts, open folder, refresh | `Mods`, `use_mods`, `mod_conflicts`, `open_path` | sacredgold, silver, restta |
+| Start state editor, viewers, autopilot and showcase pages | ordinary controls of the game | silver, freelancer, most |
+| Launcher and game language | `texts`, a `Choice` of the game | startopia, restta |
+| Title picture from game data, version in the title | `title_picture`, `Info` | sacredgold |
+| Automation switches | built in (table above), `launcher_switch` | all |
+| Smallest launcher (few settings, no mods) | empty pages disappear | roborumble |
+
+Not in the core because no launcher has it: updates, server list, gamepad setup.
