@@ -528,11 +528,17 @@ Status Launcher::status() {
     if (!keys.empty()) {
         const Control* a = model.find(keys[0].first);
         const Control* b = model.find(keys[0].second);
-        return {Severity::Warning, tr("%1 is used twice: %2 and %3.", {keys[0].key, texts(a->label), texts(b->label)})};
+        return {Severity::Warning,
+                tr("%1 is used twice: %2 and %3.", {keys[0].key, name_beside(*a, *b), name_beside(*b, *a)})};
     }
     for (const Mod& m : mods.list())
         if (m.enabled && !m.problem.empty()) return {Severity::Warning, tr("Mod \"%1\": %2", {m.info.name, m.problem})};
     return {folder_state_.severity, folder_state_.text};
+}
+
+std::string Launcher::name_beside(const Control& c, const Control& other) const {
+    const std::string label = texts(c.label);
+    return c.group.empty() || c.group == other.group ? label : label + " (" + texts(c.group) + ")";
 }
 
 std::string Launcher::command_preview() {

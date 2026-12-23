@@ -1496,8 +1496,8 @@ void BoxView::Impl::draw() {
         const Control* a = launcher->model.find(k.first);
         const Control* b = launcher->model.find(k.second);
         if (!a || !b) continue;
-        p.key_errors[a->id] = tr("%1 is also used by %2.", {k.key, launcher->texts(b->label)});
-        p.key_errors[b->id] = tr("%1 is also used by %2.", {k.key, launcher->texts(a->label)});
+        p.key_errors[a->id] = tr("%1 is also used by %2.", {k.key, launcher->name_beside(*b, *a)});
+        p.key_errors[b->id] = tr("%1 is also used by %2.", {k.key, launcher->name_beside(*a, *b)});
     }
 
     canvas.clear(theme.table);

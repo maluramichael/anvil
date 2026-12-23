@@ -514,6 +514,14 @@ RE_TEST(launcher_hooks) {
           "switches preset the controls");
     check(game.hooked_switch, "a switch of the game goes to its hook");
     check(game.status().severity == Severity::Ok, "ready: " + game.status().text);
+    // Two players have the same labels: a double binding names the group.
+    for (const char* id : {"one", "two"})
+        game.model.add("keys", Kind::Keys, id, "Jump").in_group(std::string("Player ") + id).with_default("E");
+    const std::string twice = game.status().text;
+    check(twice.find("Jump (Player one)") != std::string::npos && twice.find("Jump (Player two)") != std::string::npos,
+          "the group names the owner: " + twice);
+    game.model.remove("one");
+    game.model.remove("two");
 
     struct Count : Progress {
         double last = 0;

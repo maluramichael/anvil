@@ -134,6 +134,9 @@ public:
     void reset_defaults(const std::string& page = "*");
 
     Status status();  // the line under the Play button
+    // The label of `c` as a message about it and `other` names it: with the group if the two are in different ones
+    // ("Accelerate (Player 2)"), the labels of two players are the same.
+    std::string name_beside(const Control& c, const Control& other) const;
     const FolderState& folder_state() const { return folder_state_; }
     std::string command_preview();
     const Switches& switches() const { return switches_; }
