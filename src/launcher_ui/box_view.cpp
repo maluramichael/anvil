@@ -657,6 +657,7 @@ void BoxView::key(const KeyInput& k) {
         int slot = 0;
         const std::string id = control_of(m.capture, &slot);
         const Control* c = m.launcher->model.find(id);
+        if (c && c->chords && !k.pad && (k.name == "Shift" || k.name == "Ctrl")) return;  // the key follows
         m.capture.clear();
         m.dirty = true;
         if (!c || k.key == Key::Escape || (k.pad && k.key != Key::Back)) return;

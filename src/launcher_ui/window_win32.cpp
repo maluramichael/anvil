@@ -141,6 +141,7 @@ void key_down(Window& w, WPARAM vk) {
     k.code = int(vk);
     const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;  // AltGr is Ctrl+Alt
     k.shift = GetKeyState(VK_SHIFT) < 0;
+    k.ctrl = ctrl;
     switch (vk) {
         case VK_UP:
             k.key = Key::Up;

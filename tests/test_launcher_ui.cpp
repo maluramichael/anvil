@@ -336,6 +336,25 @@ RE_TEST(launcher_ui_binds_mouse_buttons_and_delete) {
     check(rig.value("use").empty(), "Backspace clears, is " + rig.value("use"));
 }
 
+RE_TEST(launcher_ui_binds_a_key_with_shift_or_ctrl) {
+    Rig rig;
+    rig.open("controls");
+    const auto wait = [&] {
+        rig.set("use", "E");
+        rig.view.focus("c:use#0");
+        rig.key(Key::Enter);
+    };
+    wait();
+    rig.key(Key::Other, true, "Shift");
+    check(rig.value("use") == "Shift", "without chords Shift is a key, is " + rig.value("use"));
+    rig.game->model.find("use")->chords = true;
+    wait();
+    rig.key(Key::Other, true, "Shift");
+    check(rig.value("use") == "E", "Shift waits for its key, is " + rig.value("use"));
+    rig.key(Key::Other, true, "W");
+    check(rig.value("use") == "W", "the key that follows, is " + rig.value("use"));
+}
+
 RE_TEST(launcher_ui_text_and_number) {
     Rig rig;
     rig.open("game");

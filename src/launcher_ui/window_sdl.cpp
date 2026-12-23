@@ -95,6 +95,7 @@ void key_down(State& s, const SDL_Keysym& sym) {
     k.name = key_name_of(sym.sym);
     k.shift = (sym.mod & KMOD_SHIFT) != 0;
     const bool ctrl = (sym.mod & (KMOD_CTRL | KMOD_GUI)) != 0;
+    k.ctrl = ctrl;
     switch (sym.sym) {
         case SDLK_UP:
             k.key = Key::Up;

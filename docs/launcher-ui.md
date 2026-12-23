@@ -89,6 +89,9 @@ class MyView : public re::launcher::ui::BoxView {
 Mouse buttons only bind where the control says `mouse = true`: a click on the waiting key cap binds the left button, a
 right or middle click anywhere binds that one. Backspace clears a binding, Delete is a key like any other.
 
+An engine with chords like `Shift+W` sets `chords = true` on the control: a pressed Shift or Ctrl then waits for the
+key that comes with it, and `key_name` puts the name together from `KeyInput::shift`, `ctrl` and the key.
+
 An engine that stores Windows key codes uses `KeyInput::code` instead of the name: the name of a punctuation key
 depends on the keyboard layout, the code does not. It is 0 in the SDL window.
 
