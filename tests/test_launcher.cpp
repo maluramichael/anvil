@@ -558,6 +558,45 @@ RE_TEST(launcher_remembers_the_folder) {
     }
 }
 
+namespace {
+struct FlagGame : Launcher {
+    using Launcher::Launcher;
+    void declare() override {
+        IniSpec own{"own", "own.ini"};
+        own.read_unattended = true;
+        add_ini(own);
+        IniSpec engine{"engine", "engine.ini"};
+        engine.beside_only = true;
+        add_ini(engine);
+        model.add("", Kind::Path, "game_dir", "Game folder").stored("own", "launcher", "folder");
+        model.add("", Kind::Text, "name", "Name").stored("engine", "game", "name");
+    }
+};
+}  // namespace
+
+RE_TEST(launcher_ini_flags) {
+    const std::string dir = fresh("flags"), game = fresh("flags game");
+    const std::string own = "[launcher]\nfolder=" + game + "\n";
+    write(join_path(dir, "own.ini"), own);
+    write(join_path(dir, "engine.ini"), "[game]\nname=theirs\n");
+    FakeView view;
+    {
+        FlagGame g(test_info(), view);
+        g.start(dir, {"-background"});
+        check(g.folder() == game, "the launcher's own file is read unattended: " + g.folder());
+        check(g.model.value("name").empty(), "the settings of the person are not");
+        check(g.set("name", "mine") && g.save(), "save");
+        same(read(join_path(dir, "own.ini")), own, "and it is never written unattended");
+    }
+    set_env("ANVILTEST_GAME_BACKGROUND", "");
+    // A folder in the place of the engine's file: the write fails, and there is no copy elsewhere.
+    const std::string blocked = fresh("flags blocked");
+    make_dirs(join_path(blocked, "engine.ini"));
+    FlagGame g(test_info(), view);
+    g.start(blocked, {});
+    check(g.set("name", "mine") && !g.save(), "a failed write of a beside_only file is an error");
+}
+
 RE_TEST(launcher_unattended) {
     const Setup s;
     write(s.ini, "[display]\nrenderer=d3d9\n");

@@ -46,6 +46,10 @@ struct IniSpec {
     std::string file;        // name beside the launcher, see ini_path()
     bool ansi = false;       // the engine reads it with the ANSI functions of Windows
     bool write_all = false;  // a new file gets every value, not only the changed ones
+    // The engine reads it beside the program only: no copy in the user folder, a failed write is an error.
+    bool beside_only = false;
+    // The launcher's own file: unattended runs read it too (the game folder a setup wrote), they never write it.
+    bool read_unattended = false;
 };
 
 enum class Severity { Ok, Warning, Error };

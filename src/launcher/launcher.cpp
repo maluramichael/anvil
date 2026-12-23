@@ -119,7 +119,7 @@ void Launcher::rescan_mods() {
 std::string Launcher::ini_path(const IniSpec& spec) const {
     // A file in the user folder exists only if the program folder could not be written (see save).
     const std::string user = join_path(user_dir(info.id), spec.file);
-    return file_exists(user) ? user : join_path(dir_, spec.file);
+    return !spec.beside_only && file_exists(user) ? user : join_path(dir_, spec.file);
 }
 
 bool Launcher::ini_allowed(size_t index) const {
@@ -151,7 +151,8 @@ void Launcher::load_inis(bool keep_changed) {
     std::map<std::string, IniFile> files;
     for (size_t i = 0; i < inis_.size(); ++i) {
         IniFile ini(inis_[i].ansi);
-        if (ini_allowed(i)) ini.load(i == 0 && !switches_.ini.empty() ? switches_.ini : ini_path(inis_[i]));
+        if (ini_allowed(i) || inis_[i].read_unattended)
+            ini.load(i == 0 && !switches_.ini.empty() ? switches_.ini : ini_path(inis_[i]));
         files.emplace(inis_[i].id, std::move(ini));
     }
     for (Control& c : model.controls()) {
@@ -213,7 +214,7 @@ bool Launcher::save() {
         }
         if (ini.text() == before || ini.save(path)) continue;
         const std::string fallback = join_path(user_dir(info.id), spec.file);
-        if (named || !ini.save(fallback)) {
+        if (named || spec.beside_only || !ini.save(fallback)) {
             notify(Severity::Error, tr("Could not save %1.", {path}));
             return false;
         }

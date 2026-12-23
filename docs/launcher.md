@@ -54,7 +54,7 @@ Pages hold controls, a control may belong to a named group. Page `""` is the fra
 | `Slider`, `Number` | number | `with_range`, `whole`; comma and point are accepted |
 | `Text` | text | `max_length`, `forbidden` |
 | `Path` | path | folder, file to open or file to save, with a filter |
-| `Keys` | key names | `separator`, `max_keys`, `key_names`; `key_conflicts()` finds double bindings |
+| `Keys` | key names | `separator`, `max_keys`, `key_names`, `mouse` (also `MouseLeft`, `MouseRight`, `MouseMiddle`); `key_conflicts()` finds double bindings |
 | `List` | selected row | rows are the choices; the control with id `mods` is the mod list |
 | `Button` | none | `pressed()` hook; `long_running` runs on a worker thread with `Progress` |
 | `Progress`, `Message` | `0..1`, text | the game writes `Control::value` |
@@ -80,6 +80,11 @@ has no control.
 
 ## Behaviour
 
+- **Ini files**: `IniSpec::beside_only` for a file the engine reads beside the program only (no copy in the user
+  folder), `IniSpec::read_unattended` for the launcher's own file, which unattended runs read and never write (the
+  game folder a setup stored).
+- **Flat ini files** (the engine ignores sections, the last line wins): override `read_value` and `write_value` and
+  hand `IniFile::text()` to the engine's own reader and writer, then `IniFile::parse` the result.
 - **Ini**: only changed values are written into a freshly read file, so comments, foreign keys, order, line ends
   and BOM stay, and what the game wrote meanwhile stays too. UTF-8, or the ANSI code page per file
   (`IniSpec::ansi`). Written to a temporary file and renamed. If the program folder cannot be written, the file
@@ -98,7 +103,7 @@ has no control.
 - **Languages**: `texts` maps the English string to a translation; German for the core's messages is built in.
   Views pass labels through `launcher.texts()`.
 - **Unattended**: with `-background` (or `<PREFIX>_BACKGROUND=1`, handed on to the engine) no dialog opens and no
-  ini or load order is read or written, except the file named with `-ini`.
+  ini or load order is read or written, except the file named with `-ini` and files with `read_unattended`.
 
 ## Switches of every launcher
 

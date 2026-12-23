@@ -71,6 +71,24 @@ int WinMain(...) {  // main() on Linux and macOS
 `-scale 2`. In a test, create the view and the launcher, `attach`, `start` with `-background`, then drive `key`,
 `pointer` and `text` and compare `render()`; `tests/test_launcher_ui.cpp` shows how.
 
+## Key names
+
+The window names keys its own way (`A`, `7`, `F5`, `Space`, `Ctrl`, `PageUp`, `Num1`, `MouseRight`). A binding with
+`key_names` stores the listed spelling, compared without regard to case. If the engine spells a key differently,
+override `BoxView::key_name`:
+
+```cpp
+class MyView : public re::launcher::ui::BoxView {
+    using BoxView::BoxView;
+    std::string key_name(const re::launcher::ui::KeyInput& k) const override {
+        return k.name == "Ctrl" ? "CONTROL" : k.name == "MouseRight" ? "RIGHT_MOUSE" : k.name;
+    }
+};
+```
+
+Mouse buttons only bind where the control says `mouse = true`: a click on the waiting key cap binds the left button, a
+right or middle click anywhere binds that one. Backspace clears a binding, Delete is a key like any other.
+
 ## A control of the game's own
 
 Declare a normal control, then give the view something that draws it in its place:

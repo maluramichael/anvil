@@ -49,7 +49,8 @@ struct KeyInput {
     Key key = Key::Other;
     std::string name;  // for key bindings: "A", "7", "F5", "Space", "Left", "Ctrl", "Num 1", "," ...
     bool shift = false;
-    bool pad = false;  // from a controller
+    bool pad = false;    // from a controller
+    bool mouse = false;  // a mouse button ("MouseRight"): only a waiting key binding with Control::mouse takes it
 };
 
 enum class Pointer { Move, Down, Up, Leave };

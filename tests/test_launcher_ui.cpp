@@ -279,6 +279,47 @@ RE_TEST(launcher_ui_slider) {
     expect("slider", stack(s));
 }
 
+RE_TEST(launcher_ui_binds_mouse_buttons_and_delete) {
+    Rig rig;
+    rig.open("controls");
+    const auto press = [&](const char* name) {
+        KeyInput k;
+        k.name = name;
+        k.mouse = true;
+        rig.view.key(k);
+    };
+    const auto wait = [&] {
+        rig.set("use", "E");
+        rig.view.focus("c:use#0");
+        rig.key(Key::Enter);
+    };
+    wait();
+    press("MouseRight");
+    rig.key(Key::Escape);
+    check(rig.value("use") == "E", "a binding without mouse keeps waiting for a key, is " + rig.value("use"));
+    rig.game->model.find("use")->mouse = true;
+    wait();
+    press("MouseRight");
+    check(rig.value("use") == "MouseRight", "right button, is " + rig.value("use"));
+    wait();
+    const Rect box = rig.box("c:use#0");
+    rig.view.pointer(Pointer::Down, box.cx(), box.cy());
+    rig.view.pointer(Pointer::Up, box.cx(), box.cy());
+    check(rig.value("use") == "MouseLeft", "a click on the waiting cap, is " + rig.value("use"));
+    press("MouseMiddle");
+    check(rig.value("use") == "MouseLeft", "nothing waits after it, is " + rig.value("use"));
+    wait();
+    KeyInput del;
+    del.key = Key::Delete;
+    del.name = "Delete";
+    rig.view.key(del);
+    check(rig.value("use") == "Delete", "Delete is a key, is " + rig.value("use"));
+    rig.view.focus("c:use#0");
+    rig.key(Key::Enter);
+    rig.key(Key::Back);
+    check(rig.value("use").empty(), "Backspace clears, is " + rig.value("use"));
+}
+
 RE_TEST(launcher_ui_text_and_number) {
     Rig rig;
     rig.open("game");

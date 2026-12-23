@@ -291,6 +291,14 @@ LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
             ReleaseCapture();
             w->view.pointer(Pointer::Up, x, y);
             return 0;
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN: {  // only a waiting key binding takes these
+            KeyInput button;
+            button.name = message == WM_RBUTTONDOWN ? "MouseRight" : "MouseMiddle";
+            button.mouse = true;
+            w->view.key(button);
+            return 0;
+        }
         case WM_MOUSEWHEEL: {
             POINT p = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(hwnd, &p);

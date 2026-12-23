@@ -571,6 +571,18 @@ void BoxView::pointer(Pointer type, float x, float y) {
             m.dirty = true;
         }
     } else if (type == Pointer::Down) {
+        // A click on the waiting key cap binds the left button.
+        if (!m.capture.empty() && m.capture == id) {
+            const Control* c = m.launcher->model.find(control_of(id));
+            if (c && c->mouse) {
+                KeyInput button;
+                button.name = "MouseLeft";
+                button.mouse = true;
+                m.pressed.clear();  // the release must not start the capture again
+                key(button);
+                return;
+            }
+        }
         if (m.top_layer() == 1 && !hit) {  // a click beside the open list closes it
             m.open.clear();
             m.end_edit();
@@ -628,9 +640,14 @@ void BoxView::key(const KeyInput& k) {
     Impl& m = *impl_;
     if (!m.launcher) return;
     render();
-    if (!m.keys_used || m.pad_used != k.pad) m.dirty = true;
-    m.keys_used = true;
-    m.pad_used = k.pad;
+    if (k.mouse) {
+        const Control* c = m.capture.empty() ? nullptr : m.launcher->model.find(control_of(m.capture));
+        if (!c || !c->mouse) return;  // the binding keeps waiting for a key
+    } else {
+        if (!m.keys_used || m.pad_used != k.pad) m.dirty = true;
+        m.keys_used = true;
+        m.pad_used = k.pad;
+    }
 
     if (!m.capture.empty()) {
         int slot = 0;
@@ -640,7 +657,7 @@ void BoxView::key(const KeyInput& k) {
         m.dirty = true;
         if (!c || k.key == Key::Escape || (k.pad && k.key != Key::Back)) return;
         std::vector<std::string> keys = key_list(c->value, c->separator);
-        if (k.key == Key::Back || k.key == Key::Delete) {
+        if (k.key == Key::Back) {  // Delete is a key like any other
             if (slot < int(keys.size())) keys.erase(keys.begin() + slot);
         } else {
             std::string name = key_name(k);

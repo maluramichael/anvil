@@ -178,9 +178,16 @@ bool event(State& s, const SDL_Event& e) {
             return true;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
-            if (e.button.button == SDL_BUTTON_LEFT)
+            if (e.button.button == SDL_BUTTON_LEFT) {
                 s.view.pointer(e.type == SDL_MOUSEBUTTONDOWN ? Pointer::Down : Pointer::Up, e.button.x * f,
                                e.button.y * f);
+            } else if (e.type == SDL_MOUSEBUTTONDOWN &&
+                       (e.button.button == SDL_BUTTON_RIGHT || e.button.button == SDL_BUTTON_MIDDLE)) {
+                KeyInput button;  // only a waiting key binding takes these
+                button.name = e.button.button == SDL_BUTTON_RIGHT ? "MouseRight" : "MouseMiddle";
+                button.mouse = true;
+                s.view.key(button);
+            }
             return true;
         case SDL_MOUSEWHEEL: {
             int x = 0, y = 0;
