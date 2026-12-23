@@ -138,6 +138,7 @@ std::string key_name_of(WPARAM vk) {
 void key_down(Window& w, WPARAM vk) {
     KeyInput k;
     k.name = key_name_of(vk);
+    k.code = int(vk);
     const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;  // AltGr is Ctrl+Alt
     k.shift = GetKeyState(VK_SHIFT) < 0;
     switch (vk) {

@@ -51,6 +51,7 @@ struct KeyInput {
     bool shift = false;
     bool pad = false;    // from a controller
     bool mouse = false;  // a mouse button ("MouseRight"): only a waiting key binding with Control::mouse takes it
+    int code = 0;        // Windows virtual key, for engines that store codes; 0 elsewhere (SDL, mouse, controller)
 };
 
 enum class Pointer { Move, Down, Up, Leave };

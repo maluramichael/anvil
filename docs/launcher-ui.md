@@ -89,6 +89,9 @@ class MyView : public re::launcher::ui::BoxView {
 Mouse buttons only bind where the control says `mouse = true`: a click on the waiting key cap binds the left button, a
 right or middle click anywhere binds that one. Backspace clears a binding, Delete is a key like any other.
 
+An engine that stores Windows key codes uses `KeyInput::code` instead of the name: the name of a punctuation key
+depends on the keyboard layout, the code does not. It is 0 in the SDL window.
+
 ## A control of the game's own
 
 Declare a normal control, then give the view something that draws it in its place:
