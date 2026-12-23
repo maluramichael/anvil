@@ -405,7 +405,6 @@ void BoxView::Impl::install_mod() {
 
 void BoxView::Impl::start_job(const std::string& control, std::function<void(Job&)> work) {
     mods_snapshot = launcher->mods.list();
-    status_cache = launcher->status().text;
     note.clear();
     job = std::make_unique<Job>();
     job->control = control;

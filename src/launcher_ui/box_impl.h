@@ -111,7 +111,6 @@ struct BoxView::Impl {
 
     std::unique_ptr<Job> job;
     std::vector<Mod> mods_snapshot;  // shown while a job may write the list
-    std::string status_cache;
 
     // messages and questions of a job thread
     std::mutex inbox_lock;
