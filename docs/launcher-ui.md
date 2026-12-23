@@ -55,7 +55,7 @@ re::launcher::ui::Theme theme() {
 | colours | see `theme.h`; `theme_problems()` names pairs that are too hard to read, test it |
 | `name`, `version`, `folder_hint`, `piece_lines` | a few words |
 
-A picture from the player's data (never in a public repo) comes from the hook `Launcher::title_picture()`.
+A picture read from the player's data at run time comes from the hook `Launcher::title_picture()`.
 
 **4. Write `main`.**
 
