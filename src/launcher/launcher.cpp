@@ -487,8 +487,9 @@ bool Launcher::install_mod(const std::string& zip, Progress* progress) {
         return false;
     }
     InstallResult result = mods.install(zip, false, progress);
+    // The safe answer comes first and is the one for Esc.
     if (result.exists && choose(tr("The mod folder \"%1\" already exists. Overwrite?", {result.folder}),
-                                {tr("Overwrite"), tr("Cancel")}, 1) == 0)
+                                {tr("Cancel"), tr("Overwrite")}, 0) == 1)
         result = mods.install(zip, true, progress);
     if (!result.ok) {
         notify(Severity::Error, tr("The mod could not be installed: %1", {result.error}));

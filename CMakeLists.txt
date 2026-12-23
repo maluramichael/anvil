@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.6.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.7.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -12,12 +12,14 @@
 #                  leak_check, video_recorder
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
 #                  (re/launcher/*.h, docs/launcher.md), only built when linked
+#   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
+#                  window needs ANVIL_SDL=ON outside Windows. anvil_embed() puts pictures into the exe.
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.6.0 LANGUAGES CXX)
+project(anvil VERSION 0.7.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -25,6 +27,7 @@ else()
   set(ANVIL_IS_ROOT FALSE)
 endif()
 option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
+option(ANVIL_SAMPLES "Build the sample launcher (samples/launcher)" ${ANVIL_IS_ROOT})
 option(ANVIL_SDL "Build anvil::sdl (needs SDL2 2.0.16 or newer)" OFF)
 option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
 
@@ -103,6 +106,29 @@ if(ANVIL_SDL)
   add_subdirectory(sdl)
 endif()
 
+# Launcher view (re/launcher/box_view.h): target_link_libraries(<target> PRIVATE anvil::launcher_ui). Whoever links names
+# the licences of Archivo (third_party/archivo/OFL.txt, ships with the launcher) in NOTICE or THIRD_PARTY.md.
+include(cmake/embed.cmake)
+add_library(re_launcher_ui STATIC EXCLUDE_FROM_ALL src/launcher_ui/box_draw.cpp src/launcher_ui/box_view.cpp
+  src/launcher_ui/canvas.cpp src/launcher_ui/png.cpp)
+add_library(anvil::launcher_ui ALIAS re_launcher_ui)
+target_include_directories(re_launcher_ui PUBLIC include)
+foreach(cut regular semibold bold black narrow-bold narrow-extrabold)
+  string(REPLACE "-" "_" symbol "anvil_font_${cut}")
+  anvil_embed(re_launcher_ui ${symbol} third_party/archivo/archivo-${cut}.ttf)
+endforeach()
+target_link_libraries(re_launcher_ui PUBLIC re_launcher Threads::Threads)
+if(WIN32)
+  target_sources(re_launcher_ui PRIVATE src/launcher_ui/window_win32.cpp)
+  target_link_libraries(re_launcher_ui PUBLIC gdi32 comdlg32 ole32 shell32 user32)
+elseif(TARGET re_sdl)
+  target_sources(re_launcher_ui PRIVATE src/launcher_ui/window_sdl.cpp)
+  target_link_libraries(re_launcher_ui PUBLIC re_sdl)
+else()
+  target_sources(re_launcher_ui PRIVATE src/launcher_ui/window_none.cpp)
+endif()
+anvil_warnings(re_launcher_ui)
+
 # Attach the test frame to a test program:  re_test_main(sacred_test SACRED PAK/texture.pak [data dir])
 function(re_test_main target name data_file)
   if(WIN32)
@@ -121,6 +147,9 @@ function(re_test_main target name data_file)
   endif()
 endfunction()
 
+if(ANVIL_SAMPLES OR ANVIL_BUILD_TESTS)
+  add_subdirectory(samples/launcher)  # the picture tests draw it
+endif()
 if(ANVIL_BUILD_TESTS)
   add_subdirectory(tests)
 endif()

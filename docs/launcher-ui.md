@@ -1,0 +1,117 @@
+# Launcher view (`anvil::launcher_ui`)
+
+The look and the window of the launcher, in the design language "Big Box": the launcher is the box the game came in.
+It draws the model of the [launcher core](launcher.md). A game gives a theme (data) and hooks (code) and draws nothing
+itself. Windows (XP and up) uses plain Win32, Linux and macOS use SDL (`-DANVIL_SDL=ON`).
+
+The sample `samples/launcher/` (the invented game "Lantern Harbor") uses every control once. Start a game's launcher as
+a copy of it.
+
+## A game's launcher in five steps
+
+**1. Link it.**
+
+```cmake
+add_executable(mygame-launcher WIN32 launcher/main.cpp launcher/mygame.cpp)
+target_link_libraries(mygame-launcher PRIVATE anvil::launcher_ui)
+anvil_embed(mygame-launcher mygame_title launcher/title.png)  # pictures live inside the exe
+anvil_embed(mygame-launcher mygame_icon launcher/icon.png)
+```
+
+**2. Describe the settings** in a class derived from `re::launcher::Launcher`, one control per setting or start switch
+([launcher core](launcher.md)). Use the fixed page ids, they give name, picture and order:
+
+| id | page | for |
+|---|---|---|
+| `game` | Game | how it plays, language, saving |
+| `settings` | Settings | only page of a game with few settings |
+| `picture` | Picture | window, size, detail |
+| `sound` | Sound | volumes |
+| `controls` | Controls | keys, mouse, controller |
+| `online` | Online | lobby, servers |
+| `mods` | Mods | `use_mods` and a `Kind::List` control with id `mods` |
+| `workshop` | Workshop | developer switches for one start, shows the command line |
+
+A page without a visible control disappears. A page with another id gets your title and stands before Mods. Controls of
+page `""` (the game folder first of all) appear below the pieces on the closed box.
+
+**3. Give the theme.**
+
+```cpp
+re::launcher::ui::Theme theme() {
+    re::launcher::ui::Theme t;
+    t.main = re::launcher::ui::rgb(0x2F7D6D);  // dark, light, on_main, hot, table, play, on_play
+    re::launcher::ui::decode_png(mygame_title, mygame_title_size, &t.title);
+    re::launcher::ui::decode_png(mygame_icon, mygame_icon_size, &t.icon);
+    return t;
+}
+```
+
+| Field | What it is |
+|---|---|
+| `title` | front of the box; also works cropped to portrait (`title_focus_x/y`), nothing important bottom right |
+| `lettering` | the game's name with transparent background; without it the name is set in type |
+| `icon` | spine and window |
+| colours | see `theme.h`; `theme_problems()` names pairs that are too hard to read, test it |
+| `name`, `version`, `folder_hint`, `piece_lines` | a few words |
+
+A picture from the player's data (never in a public repo) comes from the hook `Launcher::title_picture()`.
+
+**4. Write `main`.**
+
+```cpp
+int WinMain(...) {  // main() on Linux and macOS
+    re::launcher::ui::BoxView view(theme());
+    MyLauncher launcher(my_info(), view);
+    return re::launcher::ui::run(launcher, view, argc, argv);
+}
+```
+
+**5. Test it** without a window: `mygame-launcher -shot main.png`, `-tab picture -shot picture.png`, `-size 640x480`,
+`-scale 2`. In a test, create the view and the launcher, `attach`, `start` with `-background`, then drive `key`,
+`pointer` and `text` and compare `render()`; `tests/test_launcher_ui.cpp` shows how.
+
+## A control of the game's own
+
+Declare a normal control, then give the view something that draws it in its place:
+
+```cpp
+class LampColour : public re::launcher::ui::CustomControl {
+    float height(Painter&, float width) override;
+    void draw(Painter&, const Rect& area, const Control&, const ControlState&) override;
+    std::optional<std::string> key(const Control&, Key) override;                    // the new value
+    std::optional<std::string> click(const Control&, Point, const Rect&) override;   // the new value
+};
+view.add_custom("lamp", std::make_shared<LampColour>());
+```
+
+Use the theme's colours and show hover, focus, pressed and disabled as `ControlState` says.
+
+## Long actions
+
+A button with `long_running` runs `pressed()` on a worker thread. Read what you need from the model at the start,
+report through `Progress`, check `cancelled()`, and write results into the model in `finished()`. While it runs, only
+its own button (now "Stop") reacts.
+
+## What the view does by itself
+
+- Layout for large windows and for up to 820 wide, down to 640x480; high DPI; motion off in unattended runs, when the
+  system asks for it and on slow machines.
+- Keyboard: arrows, Tab, Enter, Space, Esc, PgUp/PgDn (pages), Ctrl+F (search all pages), Ctrl+Enter (Play),
+  Shift+Up/Down (move a mod), Backspace (clear a key).
+- Controller: D-pad or left stick, A, B, LB/RB, Start. The hints name the device used last.
+- Mouse: hover and pressed states, sliders and mods by drag, wheel.
+- Disabled controls take the focus and say why, a wrong value turns Play off and names it.
+- Questions, problems and messages of the core; German texts built in (game labels go into `texts`).
+- Switches: the core's, plus `-size WxH` and `-scale N`.
+
+## Limits
+
+- No screen reader support and no on-screen keyboard.
+- The controller needs XInput on Windows.
+- One window, no multi monitor handling.
+
+## Licences
+
+Whoever links `anvil::launcher_ui` ships the licence of the Archivo fonts, `third_party/archivo/OFL.txt`, and names it in
+their NOTICE. stb_truetype is public domain.

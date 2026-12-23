@@ -17,7 +17,6 @@
 // FILE (writes the engine's command line, shows nothing), -data FOLDER, -install ZIP, -ini FILE (the first ini), and
 // every switch of a control as a preset.
 #pragma once
-#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -28,6 +27,7 @@
 #include "re/launcher/ini.h"
 #include "re/launcher/model.h"
 #include "re/launcher/mods.h"
+#include "re/launcher/picture.h"
 #include "re/launcher/system.h"
 
 namespace re::launcher {
@@ -49,12 +49,6 @@ struct IniSpec {
 };
 
 enum class Severity { Ok, Warning, Error };
-
-// Picture above the tabs, top row first, pixels 0xAARRGGBB. Empty: the view shows the title as text.
-struct Picture {
-    int width = 0, height = 0;
-    std::vector<uint32_t> argb;
-};
 
 struct Status {
     Severity severity = Severity::Ok;
@@ -125,7 +119,10 @@ public:
 
     // ---- events of the view ----
     bool set(const std::string& id, const std::string& value);  // the user changed a control
-    void press(const std::string& id, Progress& progress);      // a button
+    // A button. With long_running the view calls this on its own thread: the hook reads what it needs and reports
+    // through progress, it changes the model in finished() only.
+    void press(const std::string& id, Progress& progress);
+    virtual void finished(const std::string& /*id*/) {}  // a long_running button is done, on the view's thread
     virtual bool save();
     virtual bool play(const std::vector<std::string>& extra = {});
     virtual bool may_close();                                                // asks about unsaved changes
@@ -133,6 +130,7 @@ public:
     void reset_defaults(const std::string& page = "*");
 
     Status status();  // the line under the Play button
+    const FolderState& folder_state() const { return folder_state_; }
     std::string command_preview();
     const Switches& switches() const { return switches_; }
     bool background() const { return switches_.background; }

@@ -36,7 +36,7 @@ enum class PathKind { Folder, OpenFile, SaveFile };
 struct Choice {
     std::string value;
     std::string label;
-    std::string arg;  // value of the switch if it differs from the stored value
+    std::string arg{};  // value of the switch if it differs from the stored value
 };
 
 struct IniRef {

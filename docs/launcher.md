@@ -1,6 +1,6 @@
 # Launcher core (`anvil::launcher`)
 
-Everything a game launcher does except its look. The game derives from `re::launcher::Launcher`, describes its
+Everything a game launcher does except its look (that is [the view](launcher-ui.md)). The game derives from `re::launcher::Launcher`, describes its
 settings as data and overrides the steps it wants to change. A view implements `re::launcher::View` and draws the
 model. The core includes no window header and knows no game. Builds for Windows (XP and up), Linux and macOS.
 
@@ -138,7 +138,7 @@ Exit codes: 0 ok, 1 failed, 2 bad arguments, 3 no usable game data.
 
 The view draws `model` and `mods`, calls `set`, `press`, `save`, `play`, `may_close` and `install_mod`, and
 implements `View`: `refresh`, `show`, `message`, `ask`, `pick`, `screenshot`, `close`. Layout, fonts, colours, icon,
-key capture, tooltips, delayed checking while typing and the worker thread for `long_running` buttons are its job.
+key capture and the worker thread for `long_running` buttons are its job. anvil ships one: [launcher-ui.md](launcher-ui.md).
 `status()` is the line under Play, `command_preview()` the command line.
 
 ## Coverage of the existing launchers

@@ -4,7 +4,8 @@
 [![Check out my page](https://malura.de/assets/badge/malura.svg)](https://malura.de/go/site?ref=anvil)
 
 Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
-recording, video recording through ffmpeg, an in-game menu skeleton, an SDL2 window and audio layer, a launcher core, a Lua host for mods, and a lobby server core.
+recording, video recording through ffmpeg, an in-game menu skeleton, an SDL2 window and audio layer, a launcher core and
+its view, a Lua host for mods, and a lobby server core.
 C++17, Apache-2.0.
 
 It is built for the rebuilds of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
@@ -14,6 +15,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |---|---|
 | `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h` |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
+| `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games, "Big Box": the launcher is the box the game came in. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
 | `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. With a `re::sdl::GlConfig` the same window has an OpenGL context (4.1 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
@@ -24,7 +26,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.6.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.7.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
@@ -67,4 +69,5 @@ Namespace `re`, headers `re/...`. No API above Windows XP is imported on Windows
 
 ## License
 
-Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 under the MIT license.
+Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 (MIT), `third_party/archivo` the Archivo fonts
+(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain).

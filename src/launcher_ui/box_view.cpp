@@ -1,0 +1,1035 @@
+// SPDX-License-Identifier: Apache-2.0
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// Events, focus, keyboard and controller, long running actions. Drawing is box_draw.cpp.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "box_impl.h"
+#include "re/launcher/command.h"
+#include "re/log.h"
+
+namespace re::launcher::ui {
+namespace {
+
+constexpr double kNoteSeconds = 4;
+
+bool starts_with(const std::string& s, const char* prefix) {
+    return s.rfind(prefix, 0) == 0;
+}
+
+// "c:volume" or "c:jump#1": the control id and the key slot.
+std::string control_of(const std::string& item, int* slot = nullptr) {
+    const size_t colon = item.find(':');
+    std::string id = colon == std::string::npos ? item : item.substr(colon + 1);
+    const size_t hash = id.rfind('#');
+    if (slot) *slot = 0;
+    if (starts_with(item, "c:") && hash != std::string::npos) {
+        if (slot) *slot = std::stoi(id.substr(hash + 1));
+        id.erase(hash);
+    }
+    return id;
+}
+
+size_t before(const std::string& s, size_t at) {
+    if (at == 0) return 0;
+    do --at;
+    while (at > 0 && (static_cast<uint8_t>(s[at]) & 0xC0) == 0x80);
+    return at;
+}
+
+size_t after(const std::string& s, size_t at) {
+    if (at >= s.size()) return s.size();
+    next_utf8(s, &at);
+    return at;
+}
+
+int rank(const std::string& page) {
+    static const char* const kOrder[] = {"game", "settings", "picture", "sound", "controls", "online"};
+    for (int i = 0; i < 6; ++i)
+        if (page == kOrder[i]) return i;
+    return page == "mods" ? 8 : page == "workshop" ? 9 : 7;
+}
+
+struct Known {
+    const char *id, *title, *line;
+};
+const Known kPages[] = {{"game", "Game", "How it plays"},
+                        {"settings", "Settings", "All settings"},
+                        {"picture", "Picture", "Window, size, detail"},
+                        {"sound", "Sound", "Volumes"},
+                        {"controls", "Controls", "Every key"},
+                        {"online", "Online", "Play with others"},
+                        {"mods", "Mods", "Load order"},
+                        {"workshop", "Workshop", "Tests, for one start"}};
+
+void add_german(Texts& texts) {
+    static const char* const kGerman[][2] = {
+        {"Play", "Start"},
+        {"Stop", "Halt"},
+        {"Save", "Speichern"},
+        {"Exit", "Beenden"},
+        {"Close", "Schließen"},
+        {"Close the box", "Schachtel zu"},
+        {"Browse", "Wählen"},
+        {"Game", "Spiel"},
+        {"Settings", "Einstellungen"},
+        {"Picture", "Bild"},
+        {"Sound", "Ton"},
+        {"Controls", "Steuerung"},
+        {"Online", "Online"},
+        {"Mods", "Mods"},
+        {"Workshop", "Werkstatt"},
+        {"How it plays", "So spielt es sich"},
+        {"All settings", "Alle Einstellungen"},
+        {"Window, size, detail", "Fenster, Größe, Details"},
+        {"Volumes", "Lautstärken"},
+        {"Every key", "Alle Tasten"},
+        {"Play with others", "Mit anderen spielen"},
+        {"%1 switched on", "%1 eingeschaltet"},
+        {"Tests, for one start", "Tests, für einen Start"},
+        {"%1 found", "%1 gefunden"},
+        {"The game is missing", "Das Spiel fehlt"},
+        {"Not ready", "Noch nicht bereit"},
+        {"Check this", "Bitte prüfen"},
+        {"Done", "Fertig"},
+        {"Problem", "Problem"},
+        {"Saved.", "Gespeichert."},
+        {"%1 starts now.", "%1 startet jetzt."},
+        {"Search (Ctrl+F)", "Suchen (Strg+F)"},
+        {"Nothing found.", "Nichts gefunden."},
+        {"Press a key", "Taste drücken"},
+        {"none", "keine"},
+        {"Empty", "Leer"},
+        {"or type your own", "oder eigenen Wert tippen"},
+        {"Defaults", "Vorgaben"},
+        {"Install a mod (.zip)", "Mod installieren (.zip)"},
+        {"Open the mods folder", "Mod-Ordner öffnen"},
+        {"Checking %1", "%1 wird geprüft"},
+        {"Command line", "Befehlszeile"},
+        {"This key cannot be used.", "Diese Taste geht nicht."},
+        {"Type it like 1600 x 1000.", "So tippen: 1600 x 1000."},
+        {"Wait until this is done.", "Bitte warten, bis das fertig ist."},
+        {"%1 is also used by %2.", "%1 ist auch bei %2 belegt."},
+        {"Stopped.", "Angehalten."},
+        {"%1 wins in %2 places", "%1 gewinnt an %2 Stellen"},
+        {"%1 wins in one place", "%1 gewinnt an einer Stelle"},
+        {"move", "bewegen"},
+        {"change", "ändern"},
+        {"choose", "wählen"},
+        {"back", "zurück"},
+        {"close", "schließen"},
+        {"page", "Seite"},
+        {"play", "Start"},
+    };
+    for (const auto& pair : kGerman) texts.add("de", pair[0], pair[1]);
+}
+
+}  // namespace
+
+std::vector<std::string> theme_problems(const Theme& t) {
+    std::vector<std::string> out;
+    const auto need = [&](const char* what, Color a, Color b, double at_least) {
+        const double is = contrast(a, b);
+        if (is >= at_least) return;
+        char text[128];
+        std::snprintf(text, sizeof(text), "%s: contrast %.2f, needs %.1f", what, is, at_least);
+        out.push_back(text);
+    };
+    need("on_main on main", t.on_main, t.main, 4.5);
+    need("light on dark (spine)", t.light, t.dark, 4.5);
+    need("ink on light (strip)", kInk, t.light, 4.5);
+    need("dark on hot (choice under the pointer)", t.dark, t.hot, 4.5);
+    need("ink on hot (buttons beside the box)", kInk, t.hot, 4.5);
+    need("on_play on play", t.on_play, t.play, 3);
+    const bool dark = contrast(t.table, kPaper) > contrast(t.table, kInk);
+    need("focus ring on the table", dark ? t.hot : kBlue, t.table, 3);
+    return out;
+}
+
+// ---- Impl ----
+
+std::string BoxView::Impl::tr(const std::string& english, const std::vector<std::string>& parts) const {
+    return launcher ? launcher->tr(english, parts) : fill(english, parts);
+}
+
+std::vector<PageRef> BoxView::Impl::pages() const {
+    std::vector<PageRef> out;
+    if (!launcher) return out;
+    for (const Page& p : launcher->model.visible_pages()) {
+        if (p.id.empty()) continue;
+        PageRef ref{p.id, launcher->texts(p.title), std::string()};
+        for (const Known& k : kPages)
+            if (p.id == k.id) ref.title = tr(k.title), ref.line = tr(k.line);
+        const auto line = theme.piece_lines.find(p.id);
+        if (line != theme.piece_lines.end()) ref.line = launcher->texts(line->second);
+        out.push_back(ref);
+    }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const PageRef& a, const PageRef& b) { return rank(a.id) < rank(b.id); });
+    return out;
+}
+
+const std::vector<Mod>& BoxView::Impl::mods() const {
+    return busy() ? mods_snapshot : launcher->mods.list();
+}
+
+std::string BoxView::Impl::blocker() {
+    if (busy()) return tr("Wait until this is done.");
+    const std::string blocked = launcher->play_problem();
+    if (!blocked.empty()) return blocked;
+    const std::vector<Problem> problems = launcher->problems(false);
+    return problems.empty() ? std::string() : problems[0].text;
+}
+
+bool BoxView::Impl::dark_table() const {
+    return contrast(theme.table, kPaper) > contrast(theme.table, kInk);
+}
+
+float BoxView::Impl::anim(const std::string& key, float target, float seconds) {
+    const auto found = anims.find(key);
+    if (found == anims.end() || !motion) {
+        anims[key] = target;
+        return target;
+    }
+    float& value = found->second;
+    const float step = seconds > 0 ? float(frame_seconds) / seconds : 1;
+    if (value < target)
+        value = std::min(target, value + step);
+    else if (value > target)
+        value = std::max(target, value - step);
+    if (value != target) animating = true;
+    const float t = std::max(0.0f, std::min(1.0f, value));
+    return 1 - (1 - t) * (1 - t);  // slowing down at the end
+}
+
+int BoxView::Impl::top_layer() const {
+    return !dialogs.empty() ? 2 : !open.empty() ? 1 : 0;
+}
+
+const Item* BoxView::Impl::item(const std::string& id) const {
+    for (const Item& i : items)
+        if (i.id == id) return &i;
+    return nullptr;
+}
+
+void BoxView::Impl::say(const std::string& text, bool bad) {
+    note = text;
+    note_bad = bad;
+    note_left = kNoteSeconds;
+    dirty = true;
+}
+
+void BoxView::Impl::go(bool to_page, const std::string& page_id) {
+    end_edit();
+    open.clear();
+    capture.clear();
+    search.clear();
+    page_view = to_page;
+    if (!page_id.empty()) page = page_id;
+    dirty = true;
+}
+
+void BoxView::Impl::focus_first() {
+    self.render();
+    const std::string prefix = page_view ? "c:" : "page:";
+    std::string first;
+    for (const Item& i : items) {
+        if (!i.focusable || i.layer != top_layer()) continue;
+        if (first.empty()) first = i.id;
+        if (starts_with(i.id, prefix.c_str()) || (page_view && i.scroll == 1 && i.id != "search") || top_layer() > 0) {
+            first = i.id;
+            break;
+        }
+    }
+    focus = first;
+    ensure_visible = dirty = true;
+}
+
+// The next item in a direction, judged by the boxes on the screen (the rule of the design page).
+void BoxView::Impl::navigate(int dx, int dy) {
+    self.render();
+    const Item* from = item(focus);
+    if (!from || from->layer != top_layer()) {
+        focus_first();
+        return;
+    }
+    const Rect c = from->box;
+    const Item* best = nullptr;
+    float best_score = 1e9f;
+    for (const Item& e : items) {
+        if (&e == from || !e.focusable || e.layer != top_layer()) continue;
+        // Something of another list only if it is visible there.
+        if (e.scroll != 0 && e.scroll != from->scroll &&
+            (e.box.y > e.clip.bottom() - 6 || e.box.bottom() < e.clip.y + 6))
+            continue;
+        const Rect b = e.box;
+        float score = 0;
+        if (dy != 0) {
+            const float way = float(dy) * (b.cy() - c.cy());
+            if (way < 4 * scale) continue;
+            const float off = std::max(0.0f, std::max(b.x - c.right(), c.x - b.right()));
+            score = way + (off > 0 ? 200 * scale + off * 2.5f : 0) + std::fabs(b.cx() - c.cx()) * 0.05f;
+        } else {
+            const float way = float(dx) * (b.cx() - c.cx());
+            if (way < 4 * scale) continue;
+            const float off = std::max(0.0f, std::max(b.y - c.bottom(), c.y - b.bottom()));
+            score = way + (off > 0 ? 400 * scale + off * 5 : 0) + std::fabs(b.cy() - c.cy()) * 0.5f;
+        }
+        if (score < best_score) best_score = score, best = &e;
+    }
+    if (best) {
+        focus = best->id;
+        ensure_visible = dirty = true;
+    }
+}
+
+void BoxView::Impl::activate(const std::string& id) {
+    const Item* i = item(id);
+    if (!i) return;
+    if (!i->enabled) {
+        if (!i->why.empty()) say(i->why, true);
+        return;
+    }
+    const std::function<void()> act = i->act;  // a copy: the action may render again
+    if (act) act();
+    dirty = true;
+}
+
+void BoxView::Impl::play() {
+    const std::string why = blocker();
+    if (!why.empty()) {
+        say(why, true);
+        return;
+    }
+    end_edit();
+    if (launcher->play()) say(tr("%1 starts now.", {launcher->info.title}), false);
+    dirty = true;
+}
+
+void BoxView::Impl::exit() {
+    end_edit();
+    if (busy()) {
+        job->cancel = true;
+        say(tr("Wait until this is done."), true);
+        return;
+    }
+    if (launcher->may_close()) closing = true;
+}
+
+void BoxView::Impl::set_value(const std::string& control, const std::string& value) {
+    if (busy()) {
+        say(tr("Wait until this is done."), true);
+        return;
+    }
+    const Control* c = launcher->model.find(control);
+    if (!c || c->value == value) return;
+    launcher->set(control, value);
+    note.clear();
+    dirty = true;
+}
+
+void BoxView::Impl::start_edit(const std::string& id) {
+    if (edit == id) return;
+    edit = id;
+    caret = edited_text().size();
+    dirty = true;
+}
+
+void BoxView::Impl::end_edit() {
+    if (edit.empty()) return;
+    edit.clear();
+    dirty = true;
+}
+
+std::string BoxView::Impl::edited_text() const {
+    if (edit == "search") return search;
+    if (edit == "own") return own;
+    return launcher->model.value(control_of(edit));
+}
+
+void BoxView::Impl::set_edited_text(const std::string& value) {
+    if (edit == "search")
+        search = value, scrolls[page] = 0;
+    else if (edit == "own")
+        own = value;
+    else
+        set_value(control_of(edit), value);
+    dirty = true;
+}
+
+void BoxView::Impl::browse(const std::string& control) {
+    const Control* c = launcher->model.find(control);
+    if (!c) return;
+    const std::string start = c->value.empty() ? launcher->dir() : c->value;
+    const std::string chosen = self.pick(c->path_kind, launcher->texts(c->label), c->filter, start);
+    if (!chosen.empty()) set_value(control, chosen);
+}
+
+void BoxView::Impl::press_button(const std::string& control) {
+    const Control* c = launcher->model.find(control);
+    if (!c) return;
+    if (busy()) {
+        if (job->control == control)
+            job->cancel = true;
+        else
+            say(tr("Wait until this is done."), true);
+        return;
+    }
+    if (c->long_running) {
+        Launcher* l = launcher;
+        start_job(control, [l, control](Job& j) { l->press(control, j); });
+    } else {
+        Progress quiet;
+        launcher->press(control, quiet);
+    }
+    dirty = true;
+}
+
+void BoxView::Impl::install_mod() {
+    if (busy()) {
+        if (job->control == "install")
+            job->cancel = true;
+        else
+            say(tr("Wait until this is done."), true);
+        return;
+    }
+    const std::string zip = self.pick(PathKind::OpenFile, tr("Install a mod (.zip)"), "ZIP|*.zip", launcher->dir());
+    if (zip.empty()) return;
+    Launcher* l = launcher;
+    start_job("install", [l, zip](Job& j) {
+        j.report(0, l->tr("Checking %1", {file_name(zip)}));
+        l->install_mod(zip, &j);
+    });
+}
+
+void BoxView::Impl::start_job(const std::string& control, std::function<void(Job&)> work) {
+    mods_snapshot = launcher->mods.list();
+    status_cache = launcher->status().text;
+    note.clear();
+    job = std::make_unique<Job>();
+    job->control = control;
+    Job* j = job.get();
+    job->thread = std::thread([j, work] {
+        work(*j);
+        j->done = true;
+    });
+    dirty = true;
+}
+
+void BoxView::Impl::finish_job() {
+    job->thread.join();
+    const std::string control = job->control, text = job->text;
+    const bool cancelled = job->cancel;
+    job.reset();
+    mods_snapshot.clear();
+    if (control != "install") {
+        launcher->finished(control);
+        if (cancelled)
+            say(tr("Stopped."), false);
+        else if (!text.empty())
+            say(text, false);
+    }
+    dirty = true;
+}
+
+void BoxView::Impl::to_problem() {
+    const std::vector<Problem> problems = launcher->problems(false);
+    if (launcher->play_problem().empty() && !problems.empty())
+        self.show(problems[0].page, problems[0].control);
+    else if (launcher->model.find("game_dir"))
+        self.show("", "game_dir");
+}
+
+void BoxView::Impl::drain_inbox() {
+    std::vector<std::function<void()>> work;
+    {
+        std::lock_guard<std::mutex> guard(inbox_lock);
+        work.swap(inbox);
+    }
+    for (const auto& w : work) w();
+}
+
+// ---- BoxView ----
+
+BoxView::BoxView(Theme theme) : impl_(std::make_unique<Impl>(*this, std::move(theme))) {
+    resize(1180, 740, 1);
+}
+
+BoxView::~BoxView() {
+    if (impl_->job && impl_->job->thread.joinable()) {
+        impl_->job->cancel = true;
+        {
+            std::lock_guard<std::mutex> guard(impl_->inbox_lock);
+            impl_->worker_answer = 1 << 20;  // nobody answers any more
+        }
+        impl_->answered.notify_all();
+        impl_->job->thread.join();
+    }
+}
+
+void BoxView::attach(Launcher& launcher) {
+    impl_->launcher = &launcher;
+    add_german(launcher.texts);
+    impl_->dirty = true;
+}
+
+Theme& BoxView::theme() {
+    impl_->dirty = true;
+    return impl_->theme;
+}
+
+void BoxView::add_custom(const std::string& id, std::shared_ptr<CustomControl> control) {
+    impl_->custom[id] = std::move(control);
+    impl_->dirty = true;
+}
+
+void BoxView::set_host(Host host) {
+    impl_->host = std::move(host);
+}
+
+void BoxView::resize(int width, int height, float scale) {
+    Impl& m = *impl_;
+    m.scale = std::max(0.5f, scale);
+    m.canvas.resize(width, height);
+    m.width = float(width) / m.scale;
+    m.height = float(height) / m.scale;
+    m.dirty = true;
+}
+
+const Canvas& BoxView::render() {
+    Impl& m = *impl_;
+    if (!m.dirty || !m.launcher) return m.canvas;
+    m.draw();
+    if (m.ensure_visible) {  // scroll the focused row into view, then draw once more
+        m.ensure_visible = false;
+        const Item* i = m.item(m.focus);
+        if (i && i->scroll != 0) {
+            const std::string key = i->scroll == 2 ? std::string() : m.page;
+            const float top = i->clip.y + 30 * m.scale, bottom = i->clip.bottom() - 30 * m.scale;
+            float delta = 0;
+            if (i->box.y < top) delta = i->box.y - top - 10 * m.scale;
+            if (i->box.bottom() > bottom) delta = i->box.bottom() - bottom + 10 * m.scale;
+            const float max = i->scroll == 2 ? m.list_scroll_max : m.scroll_max;
+            const float next = std::max(0.0f, std::min(max, m.scrolls[key] + delta / m.scale));
+            if (next != m.scrolls[key]) {
+                m.scrolls[key] = next;
+                m.draw();
+            }
+        }
+    }
+    m.dirty = m.animating;
+    return m.canvas;
+}
+
+bool BoxView::dirty() const {
+    return impl_->dirty;
+}
+
+void BoxView::tick(double seconds) {
+    Impl& m = *impl_;
+    m.frame_seconds = std::min(0.1, seconds);
+    m.drain_inbox();
+    if (m.animating) m.dirty = true;
+    if (m.note_left > 0) {
+        m.note_left -= seconds;
+        if (m.note_left <= 0) {
+            m.note.clear();
+            m.dirty = true;
+        }
+    }
+    if (m.job) {
+        m.dirty = true;  // the disc and its text
+        if (m.job->done) m.finish_job();
+    }
+}
+
+void BoxView::set_motion(bool on) {
+    impl_->motion = on;
+}
+
+void BoxView::pointer(Pointer type, float x, float y) {
+    Impl& m = *impl_;
+    if (!m.launcher) return;
+    render();
+    m.mouse = {x, y};
+    const auto under = [&]() -> const Item* {
+        for (auto i = m.items.rbegin(); i != m.items.rend(); ++i)
+            if (i->layer == m.top_layer() && i->box.contains(x, y) && i->clip.contains(x, y)) return &*i;
+        return nullptr;
+    };
+    const Item* hit = type == Pointer::Leave ? nullptr : under();
+    const std::string id = hit ? hit->id : std::string();
+    const Point logical{x / m.scale, y / m.scale};
+    if (type != Pointer::Leave && m.keys_used) m.keys_used = false, m.dirty = true;
+    if (id != m.hover) m.hover = id, m.dirty = true;
+
+    if (type == Pointer::Move && !m.pressed.empty()) {
+        const Item* held = m.item(m.pressed);
+        if (held && held->drag) {
+            const auto drag = held->drag;
+            drag(logical);
+            m.dirty = true;
+        }
+    } else if (type == Pointer::Down) {
+        if (m.top_layer() == 1 && !hit) {  // a click beside the open list closes it
+            m.open.clear();
+            m.end_edit();
+            m.dirty = true;
+            return;
+        }
+        if (m.edit != id) m.end_edit();
+        if (!m.capture.empty() && m.capture != id) m.capture.clear();
+        m.pressed = id;
+        m.dirty = true;
+        if (hit) {
+            if (hit->focusable) m.focus = id;
+            if (hit->drag && hit->enabled) {
+                const auto drag = hit->drag;
+                drag(logical);
+            }
+        }
+    } else if (type == Pointer::Up) {
+        const std::string down = m.pressed;
+        m.pressed.clear();
+        m.drag_mod = -1;
+        m.dirty = true;
+        if (!down.empty() && down == id) m.activate(id);
+    }
+}
+
+void BoxView::wheel(float x, float y, float notches) {
+    Impl& m = *impl_;
+    if (!m.launcher) return;
+    render();
+    const bool list = !m.open.empty();
+    if (!m.dialogs.empty() || (!list && !m.page_view)) return;
+    const std::string key = list ? std::string() : m.page;
+    const float max = list ? m.list_scroll_max : m.scroll_max;
+    m.scrolls[key] = std::max(0.0f, std::min(max, m.scrolls[key] - notches * 60));
+    m.dirty = true;
+    pointer(Pointer::Move, x, y);
+}
+
+void BoxView::text(const std::string& utf8) {
+    Impl& m = *impl_;
+    if (m.edit.empty() || !m.dialogs.empty()) return;
+    std::string clean;
+    for (const char c : utf8)
+        if (static_cast<uint8_t>(c) >= 0x20 && c != 0x7F) clean += c;
+    if (clean.empty()) return;
+    std::string value = m.edited_text();
+    m.caret = std::min(m.caret, value.size());
+    value.insert(m.caret, clean);
+    m.caret += clean.size();
+    m.set_edited_text(value);
+}
+
+void BoxView::key(const KeyInput& k) {
+    Impl& m = *impl_;
+    if (!m.launcher) return;
+    render();
+    if (!m.keys_used || m.pad_used != k.pad) m.dirty = true;
+    m.keys_used = true;
+    m.pad_used = k.pad;
+
+    if (!m.capture.empty()) {
+        int slot = 0;
+        const std::string id = control_of(m.capture, &slot);
+        const Control* c = m.launcher->model.find(id);
+        m.capture.clear();
+        m.dirty = true;
+        if (!c || k.key == Key::Escape || (k.pad && k.key != Key::Back)) return;
+        std::vector<std::string> keys = key_list(c->value, c->separator);
+        if (k.key == Key::Back || k.key == Key::Delete) {
+            if (slot < int(keys.size())) keys.erase(keys.begin() + slot);
+        } else {
+            std::string name = key_name(k);
+            if (!c->key_names.empty()) {
+                const auto found = std::find_if(c->key_names.begin(), c->key_names.end(),
+                                                [&](const std::string& n) { return iequals(n, name); });
+                name = found == c->key_names.end() ? std::string() : *found;
+            }
+            if (name.empty()) {
+                m.say(m.tr("This key cannot be used."), true);
+                return;
+            }
+            if (slot < int(keys.size()))
+                keys[slot] = name;
+            else
+                keys.push_back(name);
+        }
+        std::string value;
+        for (const std::string& key : keys) value += (value.empty() ? "" : c->separator) + key;
+        m.set_value(id, value);
+        return;
+    }
+
+    if (!m.edit.empty() && m.dialogs.empty()) {
+        std::string value = m.edited_text();
+        m.caret = std::min(m.caret, value.size());
+        m.dirty = true;
+        switch (k.key) {
+            case Key::Left:
+                m.caret = before(value, m.caret);
+                return;
+            case Key::Right:
+                m.caret = after(value, m.caret);
+                return;
+            case Key::Home:
+                m.caret = 0;
+                return;
+            case Key::End:
+                m.caret = value.size();
+                return;
+            case Key::Back: {
+                const size_t from = before(value, m.caret);
+                value.erase(from, m.caret - from);
+                m.caret = from;
+                m.set_edited_text(value);
+                return;
+            }
+            case Key::Delete:
+                value.erase(m.caret, after(value, m.caret) - m.caret);
+                m.set_edited_text(value);
+                return;
+            case Key::Paste:
+                if (m.host.clipboard) text(m.host.clipboard());
+                return;
+            case Key::Space:  // arrives as text
+                return;
+            case Key::Enter:
+                if (m.edit == "own") {
+                    const Control* c = m.launcher->model.find(m.open);
+                    std::string typed = trim(m.own);
+                    int w = 0, h = 0;
+                    if (c && c->size_pair && !parse_size(typed, &w, &h)) {
+                        m.say(m.tr("Type it like 1600 x 1000."), true);
+                        return;
+                    }
+                    if (c && c->size_pair) typed = std::to_string(w) + "x" + std::to_string(h);
+                    m.end_edit();
+                    const std::string control = m.open;
+                    m.open.clear();
+                    m.focus = "c:" + control;
+                    if (!typed.empty()) m.set_value(control, typed);
+                    return;
+                }
+                m.end_edit();
+                return;
+            case Key::Escape:
+                if (m.edit == "search") m.search.clear();
+                m.end_edit();
+                if (!m.open.empty()) break;  // and close the list
+                return;
+            default:
+                if (k.key == Key::Up || k.key == Key::Down || k.key == Key::Tab) {
+                    m.end_edit();
+                    break;
+                }
+                if (k.key != Key::PageUp && k.key != Key::PageDown && k.key != Key::Play) return;
+                m.end_edit();
+        }
+    }
+
+    const Item* current = m.item(m.focus);
+    switch (k.key) {
+        case Key::Up:
+            if (current && current->id.rfind("mod:", 0) == 0 && k.shift) {
+                const int n = std::stoi(current->id.substr(4));
+                m.activate("up:" + std::to_string(n));
+                return;
+            }
+            m.navigate(0, -1);
+            return;
+        case Key::Down:
+            if (current && current->id.rfind("mod:", 0) == 0 && k.shift) {
+                const int n = std::stoi(current->id.substr(4));
+                m.activate("down:" + std::to_string(n));
+                return;
+            }
+            // From the search field into what it found, not to the foot below it.
+            if (current && current->id == "search") {
+                for (const Item& i : m.items)
+                    if (i.scroll == 1 && i.focusable && i.id != "search") {
+                        m.focus = i.id;
+                        m.ensure_visible = m.dirty = true;
+                        return;
+                    }
+            }
+            m.navigate(0, 1);
+            return;
+        case Key::Left:
+        case Key::Right: {
+            const int step = k.key == Key::Left ? -1 : 1;
+            if (current && current->adjust && current->layer == m.top_layer()) {
+                if (!current->enabled) {
+                    if (!current->why.empty()) m.say(current->why, true);
+                    return;
+                }
+                const auto adjust = current->adjust;
+                adjust(step);
+                m.dirty = true;
+                return;
+            }
+            m.navigate(step, 0);
+            return;
+        }
+        case Key::Tab: {
+            std::vector<std::string> ids = items();
+            if (ids.empty()) return;
+            const auto at = std::find(ids.begin(), ids.end(), m.focus);
+            const int n = int(ids.size());
+            const int i = at == ids.end() ? 0 : int(at - ids.begin()) + (k.shift ? -1 : 1);
+            m.focus = ids[(i + n) % n];
+            m.ensure_visible = m.dirty = true;
+            return;
+        }
+        case Key::Enter:
+        case Key::Space:
+            if (k.key == Key::Space && current && current->typing) return;  // the character would follow
+            if (!current || current->layer != m.top_layer())
+                m.focus_first();
+            else
+                m.activate(m.focus);
+            return;
+        case Key::Escape:
+            if (!m.dialogs.empty()) {
+                const Dialog d = m.dialogs.front();
+                if (d.question) m.answer = d.fallback;
+                m.dialogs.pop_front();
+                m.focus = m.dialogs.empty() ? d.back : "dlg:0";
+                m.dirty = true;
+            } else if (!m.open.empty()) {
+                m.focus = "c:" + m.open;
+                m.open.clear();
+                m.dirty = true;
+            } else if (m.page_view) {
+                const std::string from = m.page;
+                m.go(false, "");
+                m.focus = "page:" + from;
+            } else {
+                m.exit();
+            }
+            return;
+        case Key::PageUp:
+        case Key::PageDown: {
+            if (!m.dialogs.empty()) return;
+            const std::vector<PageRef> pages = m.pages();
+            if (pages.empty()) return;
+            const int n = int(pages.size()), step = k.key == Key::PageDown ? 1 : -1;
+            int i = step > 0 ? 0 : n - 1;
+            if (m.page_view)
+                for (int p = 0; p < n; ++p)
+                    if (pages[p].id == m.page) i = (p + step + n) % n;
+            m.go(true, pages[i].id);
+            m.focus_first();
+            return;
+        }
+        case Key::Play:
+            if (m.dialogs.empty()) m.play();
+            return;
+        case Key::Search:
+            if (!m.dialogs.empty()) return;
+            if (!m.page_view) {
+                const std::vector<PageRef> pages = m.pages();
+                if (pages.empty()) return;
+                m.go(true, pages[0].id);
+            }
+            m.focus = "search";
+            render();
+            m.start_edit("search");
+            return;
+        case Key::Paste:
+        default:
+            return;
+    }
+}
+
+void BoxView::request_close() {
+    Impl& m = *impl_;
+    if (!m.launcher) {
+        m.closing = true;
+        return;
+    }
+    if (m.busy()) {
+        m.job->cancel = true;
+        m.say(m.tr("Wait until this is done."), true);
+        return;
+    }
+    if (!m.dialogs.empty()) return;  // answer first
+    m.exit();
+}
+
+bool BoxView::closing() const {
+    return impl_->closing;
+}
+
+std::string BoxView::focused() const {
+    return impl_->focus;
+}
+
+bool BoxView::focus(const std::string& id) {
+    render();
+    if (!impl_->item(id)) return false;
+    impl_->focus = id;
+    impl_->keys_used = impl_->ensure_visible = impl_->dirty = true;
+    render();
+    return true;
+}
+
+std::vector<std::string> BoxView::items() const {
+    std::vector<std::string> out;
+    for (const Item& i : impl_->items)
+        if (i.focusable && i.layer == impl_->top_layer()) out.push_back(i.id);
+    return out;
+}
+
+std::optional<Rect> BoxView::item_box(const std::string& id) const {
+    const Item* i = impl_->item(id);
+    if (!i) return std::nullopt;
+    return i->box;
+}
+
+// ---- View ----
+// A job calls message, ask, show and refresh from its thread: those wait for the next tick of the window.
+
+void BoxView::refresh() {
+    Impl& m = *impl_;
+    if (std::this_thread::get_id() != m.ui_thread) return;  // the job redraws every tick anyway
+    m.dirty = true;
+}
+
+void BoxView::show(const std::string& page, const std::string& control) {
+    Impl& m = *impl_;
+    if (std::this_thread::get_id() != m.ui_thread) {
+        std::lock_guard<std::mutex> guard(m.inbox_lock);
+        m.inbox.push_back([this, page, control] { show(page, control); });
+        return;
+    }
+    if (!m.launcher) return;
+    m.go(!page.empty(), page);
+    if (!control.empty()) {
+        m.focus = "c:" + control;
+        const Control* c = m.launcher->model.find(control);
+        if (c && c->kind == Kind::Keys) m.focus += "#0";
+        if (control == "mods") m.focus = "mod:" + std::to_string(m.selected_mod);
+    } else if (!page.empty()) {
+        render();
+        m.focus_first();
+    }
+    const std::string& select = m.launcher->switches().select;
+    if (!select.empty() && select.find_first_not_of("0123456789") == std::string::npos && select.size() < 6) {
+        m.selected_mod = std::stoi(select);
+        if (page == "mods") m.focus = "mod:" + select;
+    }
+    m.ensure_visible = m.dirty = true;
+}
+
+void BoxView::message(Severity severity, const std::string& text) {
+    Impl& m = *impl_;
+    if (std::this_thread::get_id() != m.ui_thread) {
+        std::lock_guard<std::mutex> guard(m.inbox_lock);
+        m.inbox.push_back([this, severity, text] { message(severity, text); });
+        return;
+    }
+    if (severity == Severity::Error) {
+        const std::string back = m.dialogs.empty() ? m.focus : m.dialogs.back().back;
+        m.dialogs.push_back({m.tr("Problem"), text, {m.tr("Close")}, true, false, 0, back});
+        m.focus = "dlg:0";
+        m.open.clear();
+        m.end_edit();
+        m.dirty = true;
+    } else {
+        m.say(text, severity == Severity::Warning);
+    }
+}
+
+int BoxView::ask(const std::string& question, const std::vector<std::string>& answers, int fallback) {
+    Impl& m = *impl_;
+    if (std::this_thread::get_id() != m.ui_thread) {
+        std::unique_lock<std::mutex> guard(m.inbox_lock);
+        m.worker_answer = -1;
+        m.inbox.push_back([this, question, answers, fallback] {
+            const int a = ask(question, answers, fallback);
+            {
+                std::lock_guard<std::mutex> answer_guard(impl_->inbox_lock);
+                impl_->worker_answer = a;
+            }
+            impl_->answered.notify_all();
+        });
+        m.answered.wait(guard, [&m] { return m.worker_answer >= 0; });
+        return m.worker_answer > int(answers.size()) ? fallback : m.worker_answer;
+    }
+    if (!m.host.pump) return fallback;
+    m.open.clear();
+    m.end_edit();
+    m.capture.clear();
+    const std::string from = m.focus;
+    m.dialogs.push_front({question, "", answers, false, true, fallback, from});
+    m.focus = "dlg:0";
+    m.answer = -1;
+    m.dirty = true;
+    while (m.answer < 0 && m.host.pump()) {
+    }
+    const int result = m.answer < 0 ? fallback : m.answer;
+    if (m.answer < 0) m.dialogs.pop_front();
+    m.answer = -1;
+    m.focus = from;
+    m.dirty = true;
+    return result;
+}
+
+std::string BoxView::pick(PathKind kind, const std::string& title, const std::string& filter,
+                          const std::string& start) {
+    return impl_->host.pick ? impl_->host.pick(kind, title, filter, start) : std::string();
+}
+
+bool BoxView::screenshot(const std::string& file) {
+    Impl& m = *impl_;
+    if (!m.launcher) return false;
+    const bool motion = m.motion;
+    m.motion = false;
+    m.dirty = true;
+    const Canvas& c = render();
+    m.motion = motion;
+    if (write_file(file, encode_png(c.picture()))) return true;
+    re::log_line("%s: could not write %s", m.launcher->info.id.c_str(), file.c_str());
+    return false;
+}
+
+void BoxView::close() {
+    impl_->closing = true;
+}
+
+// ---- run ----
+
+int run(Launcher& launcher, BoxView& view, std::vector<std::string> args) {
+    int width = 0, height = 0;
+    float scale = 0;
+    for (size_t i = 0; i + 1 < args.size();) {
+        if (args[i] == "-size" && parse_size(args[i + 1], &width, &height)) {
+            args.erase(args.begin() + i, args.begin() + i + 2);
+        } else if (args[i] == "-scale") {
+            scale = std::strtof(args[i + 1].c_str(), nullptr);
+            args.erase(args.begin() + i, args.begin() + i + 2);
+        } else {
+            ++i;
+        }
+    }
+    view.attach(launcher);
+    launcher.start(executable_dir(), args);
+    if (scale <= 0) scale = 1;
+    const int w = width > 0 ? std::max(int(kMinWidth), width) : 1180;
+    const int h = height > 0 ? std::max(int(kMinHeight), height) : 740;
+    view.resize(int(w * scale + 0.5f), int(h * scale + 0.5f), scale);
+    if (launcher.background()) view.set_motion(false);
+    if (const std::optional<int> code = launcher.run_switches()) return *code;
+    return run_window(launcher, view, width, height);
+}
+
+int run(Launcher& launcher, BoxView& view, int argc, char** argv) {
+    return run(launcher, view, process_arguments(argc, argv));
+}
+
+}  // namespace re::launcher::ui
