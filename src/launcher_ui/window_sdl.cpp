@@ -21,7 +21,7 @@ struct State {
     float per_point = 1;  // pixels per point of the screen
     bool quit = false;
     Uint32 last_tick = 0;
-    std::vector<SDL_GameController*> pads;
+    std::vector<SDL_GameController*> pads{};
     int stick_x = 0, stick_y = 0;
     bool slow = false;
 };
