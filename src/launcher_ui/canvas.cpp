@@ -111,7 +111,12 @@ Font& font(Face face) {
     static const bool loaded = [] {
         const unsigned char* data[6] = {anvil_font_regular, anvil_font_semibold,    anvil_font_bold,
                                         anvil_font_black,   anvil_font_narrow_bold, anvil_font_narrow_extrabold};
-        for (int i = 0; i < 6; ++i) fonts[i].load(data[i]);
+        for (int i = 0; i < 6; ++i) {
+            fonts[i].load(data[i]);
+            // All of ASCII at once: else a text that changes between two runs (a path, a counter) grows the cache late,
+            // which the leak check of a game counts.
+            for (uint32_t code = 32; code < 127; ++code) fonts[i].glyph(code);
+        }
         return true;
     }();
     (void)loaded;
