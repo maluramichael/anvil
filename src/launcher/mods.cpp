@@ -151,7 +151,7 @@ std::vector<ModConflict> Mods::file_conflicts() const {
     return out;
 }
 
-InstallResult Mods::install(const std::string& zip_path, bool overwrite) {
+InstallResult Mods::install(const std::string& zip_path, bool overwrite, Progress* progress) {
     InstallResult res;
     Zip zip;
     if (!zip.open(zip_path, &res.error)) return res;
@@ -203,8 +203,19 @@ InstallResult Mods::install(const std::string& zip_path, bool overwrite) {
     }
     std::string data;
     // Unpack and check everything once, then write: a broken archive leaves nothing behind.
-    for (const auto& item : items)
+    const double steps = 2.0 * static_cast<double>(items.size());
+    size_t step = 0;
+    const auto report = [&](const std::string& name) {
+        if (progress) progress->report(static_cast<double>(++step) / steps, name);
+    };
+    for (const auto& item : items) {
+        if (progress && progress->cancelled()) {
+            res.error = "Cancelled. Nothing was installed.";
+            return res;
+        }
         if (!zip.read(*item.first, &data, &res.error)) return res;
+        report(item.second);
+    }
     for (const auto& item : items) {
         if (!zip.read(*item.first, &data, &res.error)) return res;
         if (!write_file(join_path(target, item.second), data)) {
@@ -212,6 +223,7 @@ InstallResult Mods::install(const std::string& zip_path, bool overwrite) {
             return res;
         }
         ++res.files;
+        report(item.second);
     }
 
     const int at = index_of(res.folder);

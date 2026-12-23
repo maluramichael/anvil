@@ -67,14 +67,6 @@ struct FolderState {
     std::string text;
 };
 
-// Long actions (a button with long_running) report here; the view runs them on a worker thread.
-class Progress {
-public:
-    virtual ~Progress() = default;
-    virtual void report(double /*fraction*/, const std::string& /*text*/) {}
-    virtual bool cancelled() { return false; }
-};
-
 // What the window has to do. Everything else is in the model.
 class View {
 public:
@@ -136,8 +128,8 @@ public:
     void press(const std::string& id, Progress& progress);      // a button
     virtual bool save();
     virtual bool play(const std::vector<std::string>& extra = {});
-    virtual bool may_close();  // asks about unsaved changes
-    bool install_mod(const std::string& zip);
+    virtual bool may_close();                                                // asks about unsaved changes
+    bool install_mod(const std::string& zip, Progress* progress = nullptr);  // progress: from a worker thread
     void reset_defaults(const std::string& page = "*");
 
     Status status();  // the line under the Play button

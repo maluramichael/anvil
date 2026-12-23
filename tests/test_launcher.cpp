@@ -425,6 +425,19 @@ RE_TEST(launcher_mods) {
     check(!result.ok && result.exists, "an existing folder needs a yes");
     check(mods.install(good, true).ok, "overwrite");
 
+    struct Stop : Progress {
+        double last = 0;
+        bool stop = false;
+        void report(double fraction, const std::string&) override { last = fraction; }
+        bool cancelled() override { return stop; }
+    } progress;
+    check(mods.install(good, true, &progress).ok && progress.last == 1, "install reports up to 1");
+    progress.stop = true;
+    const std::string cancelled = join_path(zips, "cancelled.zip");
+    write(cancelled, make_zip({{"a.txt", "1", "", 0}}));
+    check(!mods.install(cancelled, false, &progress).ok && !dir_exists(join_path(dir, "cancelled")),
+          "a cancelled install writes nothing");
+
     const std::string bad = join_path(zips, "bad.zip");
     write(bad, make_zip({{"ok.txt", "1", "", 0}, {"../out.txt", "2", "", 0}}));
     check(!mods.install(bad, false).ok && !dir_exists(join_path(dir, "bad")), "one unsafe name rejects everything");

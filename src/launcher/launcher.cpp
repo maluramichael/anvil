@@ -481,15 +481,15 @@ bool Launcher::may_close() {
     return answer == 1 || (answer == 0 && save());
 }
 
-bool Launcher::install_mod(const std::string& zip) {
+bool Launcher::install_mod(const std::string& zip, Progress* progress) {
     if (!use_mods_ || mods.dir().empty()) {
         notify(Severity::Error, tr("Unknown switch: %1", {"-install"}));
         return false;
     }
-    InstallResult result = mods.install(zip, false);
+    InstallResult result = mods.install(zip, false, progress);
     if (result.exists && choose(tr("The mod folder \"%1\" already exists. Overwrite?", {result.folder}),
                                 {tr("Overwrite"), tr("Cancel")}, 1) == 0)
-        result = mods.install(zip, true);
+        result = mods.install(zip, true, progress);
     if (!result.ok) {
         notify(Severity::Error, tr("The mod could not be installed: %1", {result.error}));
         return false;
