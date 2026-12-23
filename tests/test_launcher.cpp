@@ -289,6 +289,23 @@ RE_TEST(launcher_ini_keeps_foreign_lines) {
          "only the changed and new lines differ");
 }
 
+RE_TEST(launcher_ini_keeps_utf16) {
+    // What WritePrivateProfileStringW writes: "[a]\r\nx=Müller 𝄞\r\n" in UTF-16 LE with its mark.
+    const char16_t text[] = u"\uFEFF[a]\r\nx=M\u00FCller \U0001D11E\r\n";
+    std::string file;
+    for (const char16_t c : text)
+        if (c) file += {static_cast<char>(c & 0xFF), static_cast<char>(c >> 8)};
+    IniFile ini(true);  // the mark wins over the code page
+    ini.parse(file);
+    same(ini.text(), file, "unchanged text stays byte for byte");
+    same(ini.get("a", "x").value_or("?"), "M\xC3\xBCller \xF0\x9D\x84\x9E", "the value comes as UTF-8");
+    check(ini.set("a", "y", "\xC3\xA4"), "set");
+    IniFile again;
+    again.parse(ini.text());
+    check(ini.text().compare(0, 2, "\xFF\xFE") == 0, "still UTF-16");
+    same(again.get("a", "y").value_or("?"), "\xC3\xA4", "the new line is UTF-16 too");
+}
+
 RE_TEST(launcher_model) {
     Model m;
     declare_controls(m);

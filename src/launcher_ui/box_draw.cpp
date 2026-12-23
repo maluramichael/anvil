@@ -1062,6 +1062,7 @@ struct Pass {
             const Mod& mod = list[n];
             const bool bad = !mod.problem.empty() || !mod.exists;
             std::string line = bad ? l.texts(mod.problem) : mod.info.description;
+            if (!bad && !mod.has_manifest) line = m.tr("No mod.ini in this folder");
             if (!bad) {
                 int lost = 0;
                 std::string winner;
@@ -1095,7 +1096,11 @@ struct Pass {
             const TextStyle name = style(Face::NarrowExtraBold, 18), version = style(Face::Regular, 13);
             const std::string shown = c.fit(mod.info.name, name, tw - 50);
             text(tx, at + 9, shown, name, enabled ? kInk : kOff);
-            text(tx + c.text_width(shown, name) + 8, at + 11, mod.info.version, version, kGrey);
+            std::string meta = mod.info.version;
+            for (const std::string& more : {mod.info.author, std::string(mod.info.script.empty() ? "" : "Lua")})
+                if (!more.empty()) meta += (meta.empty() ? "" : " - ") + more;
+            const float mx = tx + c.text_width(shown, name) + 8;
+            text(mx, at + 11, c.fit(meta, version, tx + tw - mx), version, kGrey);
             const TextStyle detail = style(bad ? Face::Bold : Face::Regular, 14);
             text(tx, at + 33, c.fit(line, detail, tw), detail, bad ? kRed : kGrey);
             if (st.focus) ring(toggle);
@@ -1150,6 +1155,20 @@ struct Pass {
             }
             at += h;
             c.rect({x, at - 1.5f, w, 1.5f}, 0x22000000u);
+        }
+        // Which files the upper of two ticked mods takes from the lower one.
+        constexpr size_t kShownConflicts = 6;
+        if (why.empty() && !conflicts.empty()) {
+            at += 6;
+            for (size_t n = 0; n < conflicts.size() && n < kShownConflicts; ++n) {
+                const ModConflict& k = conflicts[n];
+                at += paragraph(x, at, w, m.tr("%1: %2 wins over %3", {k.what, k.winner, k.loser}),
+                                style(Face::Regular, 13), kInk, true, 17);
+            }
+            if (conflicts.size() > kShownConflicts)
+                at += paragraph(x, at, w, m.tr("... and %1 more", {std::to_string(conflicts.size() - kShownConflicts)}),
+                                style(Face::Regular, 13), kGrey, true, 17);
+            at += 6;
         }
         const std::string note = !why.empty() ? why : l.texts(control.help);
         if (!note.empty()) at += paragraph(x, at, w, note, style(Face::Regular, 13), kGrey, true, 17);

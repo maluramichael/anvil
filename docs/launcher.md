@@ -87,7 +87,7 @@ has no control.
   hand `IniFile::text()` to the engine's own reader and writer, then `IniFile::parse` the result.
 - **Ini**: only changed values are written into a freshly read file, so comments, foreign keys, order, line ends
   and BOM stay, and what the game wrote meanwhile stays too. UTF-8, or the ANSI code page per file
-  (`IniSpec::ansi`). Written to a temporary file and renamed. If the program folder cannot be written, the file
+  (`IniSpec::ansi`); a UTF-16 LE file with its mark (what the Windows profile functions write) stays UTF-16. Written to a temporary file and renamed. If the program folder cannot be written, the file
   goes to the user folder.
 - **Game folder**: `-data`, else the stored folder, else `folder_candidates()` and the launcher's folder, the first
   that passes `check_folder()`. A found folder is remembered with the first save, a `-data` folder is not.
@@ -96,7 +96,8 @@ has no control.
   reported with the system's reason. In background mode Play waits (5 minutes at most) and returns the engine's
   exit code.
 - **Mods**: folders with `mod.ini`, order and on/off in `load_order.txt` (top line wins, `# folder` is off).
-  Missing folders and mods that need a newer engine or script API are marked. File conflicts by default.
+  Missing folders and mods that need a newer engine or script API are marked. File conflicts by default. The list
+  shows version, author and "Lua" for a mod with a script, and below it what the upper of two mods replaces.
 - **Zip install**: every name is checked before anything is written (no absolute paths, `..`, drive letters,
   device names), symlinks are skipped, every CRC is checked first, existing mods are only replaced after a yes.
   `install_mod(zip, &progress)` reports per file and can be cancelled before anything is written.
