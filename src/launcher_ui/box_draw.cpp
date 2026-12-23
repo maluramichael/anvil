@@ -548,8 +548,8 @@ struct Pass {
         const std::string error = why.empty() ? error_of(control) : std::string();
         // A path takes the whole row: beside its label and the Browse button next to nothing of it would be left.
         const bool full = control.kind == Kind::Check || control.kind == Kind::Button ||
-                          control.kind == Kind::Message || control.kind == Kind::Progress || control.kind == Kind::Path ||
-                          m.custom.count(control.id) > 0;
+                          control.kind == Kind::Message || control.kind == Kind::Progress ||
+                          control.kind == Kind::Path || m.custom.count(control.id) > 0;
         const float split = control.kind == Kind::Slider ? 0.7f / 2.2f : 1 / 2.15f;
         const float label_w = full ? w : (w - 12) * split, field_x = full ? x : x + label_w + 12,
                     field_w = full ? w : w - label_w - 12;
@@ -645,7 +645,23 @@ struct Pass {
     void box(const Rect& r, float open) {
         const float sw = compact ? 24.0f : 50.0f;
         const Rect front{r.x + sw, r.y, r.w - sw, r.h};
-        c.rect(front.moved(16, 16), 0x55000000u);
+        // Seen from the lower left: the spine and the bottom run back from the front, the shadow has the shape of all
+        // three.
+        const float drop = sw * std::tan(14 * 3.14159265f / 180);
+        const float low = front.bottom() + drop, back = front.right() - sw;
+        c.save();
+        c.transform(Matrix::translate(16, 16));
+        c.polygon({{front.x, r.y},
+                   {front.right(), r.y},
+                   {front.right(), front.bottom()},
+                   {back, low},
+                   {r.x, low},
+                   {r.x, r.y + drop}},
+                  0x55000000u);
+        c.restore();
+        // the bottom, a little lighter than the spine, so that it shows on a dark table too
+        c.polygon({{front.x, front.bottom()}, {front.right(), front.bottom()}, {back, low}, {r.x, low}},
+                  mix(t.dark, t.light, 0.16f));
 
         // the spine, slanted
         const std::string name = t.name.empty() ? l.info.title : t.name;
@@ -775,7 +791,8 @@ struct Pass {
         const float line_w = w - px - art_w - gutter - 6;
         size_t line_rows = 1;
         if (!compact)
-            for (const PageRef& p : pages) line_rows = std::max(line_rows, std::min<size_t>(2, c.wrap(p.line, line, line_w).size()));
+            for (const PageRef& p : pages)
+                line_rows = std::max(line_rows, std::min<size_t>(2, c.wrap(p.line, line, line_w).size()));
         const float text_h = name.size * 1.1f + line.size * 1.2f * float(line_rows);
         float h = py * 2 + std::max(art, text_h);
         if (!compact) h = std::max(h, 84.0f);
@@ -805,7 +822,8 @@ struct Pass {
             std::vector<std::string> rows_of_sub;
             if (!sub.empty()) rows_of_sub = c.wrap(sub, line, tw);
             if (rows_of_sub.size() > line_rows) {  // the last row says that there is more
-                for (size_t i = line_rows; i < rows_of_sub.size(); ++i) rows_of_sub[line_rows - 1] += " " + rows_of_sub[i];
+                for (size_t i = line_rows; i < rows_of_sub.size(); ++i)
+                    rows_of_sub[line_rows - 1] += " " + rows_of_sub[i];
                 rows_of_sub.resize(line_rows);
             }
             const float top = r.cy() - (name.size * 1.1f + line.size * 1.2f * float(rows_of_sub.size())) / 2;

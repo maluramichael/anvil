@@ -49,7 +49,7 @@ re::launcher::ui::Theme theme() {
 
 | Field | What it is |
 |---|---|
-| `title` | front of the box; also works cropped to portrait (`title_focus_x/y`), nothing important bottom right |
+| `title` | front of the box, a screenshot of the game, no drawing; also works cropped to portrait (`title_focus_x/y`), nothing important bottom right |
 | `lettering` | the game's name with transparent background; without it the name is set in type |
 | `icon` | spine and window |
 | colours | see `theme.h`; `theme_problems()` names pairs that are too hard to read, test it |
