@@ -141,6 +141,8 @@ private:
     int clip_x0_ = 0, clip_y0_ = 0, clip_x1_ = 0, clip_y1_ = 0;
     std::vector<State> stack_;
     std::vector<float> cells_;
+    // Scratch of fill(), a member so that nothing stays behind a canvas (the leak check of a game counts that).
+    Path device_path_;
 };
 
 // PNG with 8 bits per channel (grey, RGB, palette, with or without alpha), not interlaced. false for anything else.

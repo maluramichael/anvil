@@ -315,8 +315,7 @@ void Canvas::blend(uint32_t& to, Color c, int alpha) const {
 void Canvas::fill(const Path& path, Color c) {
     const int alpha = int(c >> 24);
     if (alpha == 0 || pixels_.empty()) return;
-    static thread_local std::vector<Contour> device_path;
-    device_path.clear();
+    device_path_.clear();
     float min_x = 1e9f, min_y = 1e9f, max_x = -1e9f, max_y = -1e9f;
     for (const Contour& contour : path) {
         if (contour.size() < 3) continue;
@@ -328,7 +327,7 @@ void Canvas::fill(const Path& path, Color c) {
             max_x = std::max(max_x, q.x), max_y = std::max(max_y, q.y);
             d.push_back(q);
         }
-        device_path.push_back(std::move(d));
+        device_path_.push_back(std::move(d));
     }
     const int x0 = std::max(clip_x0_, int(std::floor(min_x))), x1 = std::min(clip_x1_, int(std::ceil(max_x)));
     const int y0 = std::max(clip_y0_, int(std::floor(min_y))), y1 = std::min(clip_y1_, int(std::ceil(max_y)));
@@ -385,7 +384,7 @@ void Canvas::fill(const Path& path, Color c) {
             }
         }
     };
-    for (const Contour& d : device_path)
+    for (const Contour& d : device_path_)
         for (size_t i = 0; i < d.size(); ++i) edge(d[i], d[(i + 1) % d.size()]);
 
     for (int row = 0; row < h; ++row) {
