@@ -398,6 +398,12 @@ std::string pick_file(HWND owner, PathKind kind, const std::string& title, const
     ofn.lpstrInitialDir = from.empty() ? nullptr : from.c_str();
     ofn.Flags =
         OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (kind == PathKind::OpenFile ? OFN_FILEMUSTEXIST : OFN_OVERWRITEPROMPT);
+    // The first pattern of the filter is the ending of a name typed without one.
+    const size_t dot = filter.find("|*.");
+    const std::wstring ending = dot == std::string::npos
+                                    ? std::wstring()
+                                    : wide(filter.substr(dot + 3, filter.find_first_of(";|", dot + 3) - dot - 3));
+    if (!ending.empty() && ending != L"*") ofn.lpstrDefExt = ending.c_str();
     const BOOL ok = kind == PathKind::OpenFile ? GetOpenFileNameW(&ofn) : GetSaveFileNameW(&ofn);
     return ok ? narrow(path) : std::string();
 }
