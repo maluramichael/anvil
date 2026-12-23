@@ -545,8 +545,9 @@ struct Pass {
         const std::string why = l.model.disabled_reason(control);
         const bool enabled = why.empty() && !control.read_only && !m.busy_blocks(control.id);
         const std::string error = why.empty() ? error_of(control) : std::string();
+        // A path takes the whole row: beside its label and the Browse button next to nothing of it would be left.
         const bool full = control.kind == Kind::Check || control.kind == Kind::Button ||
-                          control.kind == Kind::Message || control.kind == Kind::Progress ||
+                          control.kind == Kind::Message || control.kind == Kind::Progress || control.kind == Kind::Path ||
                           m.custom.count(control.id) > 0;
         const float split = control.kind == Kind::Slider ? 0.7f / 2.2f : 1 / 2.15f;
         const float label_w = full ? w : (w - 12) * split, field_x = full ? x : x + label_w + 12,
@@ -764,7 +765,17 @@ struct Pass {
         const TextStyle name =
             style(Face::NarrowExtraBold, few ? (compact ? 20.0f : 27.0f) : (compact ? 16.0f : 21.0f));
         const TextStyle line = style(Face::Regular, few ? (compact ? 12.0f : 16.0f) : (compact ? 12.0f : 13.5f));
-        const float text_h = name.size * 1.1f + line.size * 1.2f;
+        // A name is never cut off: the longest one decides how large the pictures are, all of them alike.
+        float longest = 0;
+        for (const PageRef& p : pages) longest = std::max(longest, c.text_width(p.title, name));
+        const float gutter = few ? 22.0f : 14.0f;
+        const float art_w = std::max(24.0f, std::min(art, w - px - gutter - 8 - longest));
+        // The line below the name takes a second row where one is not enough.
+        const float line_w = w - px - art_w - gutter - 6;
+        size_t line_rows = 1;
+        if (!compact)
+            for (const PageRef& p : pages) line_rows = std::max(line_rows, std::min<size_t>(2, c.wrap(p.line, line, line_w).size()));
+        const float text_h = name.size * 1.1f + line.size * 1.2f * float(line_rows);
         float h = py * 2 + std::max(art, text_h);
         if (!compact) h = std::max(h, 84.0f);
         // Many pages in a low window: the cards move closer.
@@ -785,15 +796,22 @@ struct Pass {
                     c.transform(Matrix::translate(-3 * lift, -5 * lift) *
                                 Matrix::around(r.cx(), r.cy(), Matrix::rotate(-1.2f * lift)));
             c.rect(r, kPaper);
-            const float a = std::min(art, h - 4);
+            const float a = std::min(art_w, h - 4);
             piece_art(p.id, r.x + px, r.cy() - a / 2, a);
-            const float tx = r.x + px + a + (few ? 22.0f : 14.0f), tw = r.right() - tx - 6;
+            const float tx = r.x + px + a + gutter, tw = r.right() - tx - 6;
             const std::string sub =
                 p.id == "mods" && !p.line.empty() ? m.tr("%1 switched on", {std::to_string(enabled_mods())}) : p.line;
-            const float top = r.cy() - (sub.empty() ? name.size * 1.1f : text_h) / 2;
+            std::vector<std::string> rows_of_sub;
+            if (!sub.empty()) rows_of_sub = c.wrap(sub, line, tw);
+            if (rows_of_sub.size() > line_rows) {  // the last row says that there is more
+                for (size_t i = line_rows; i < rows_of_sub.size(); ++i) rows_of_sub[line_rows - 1] += " " + rows_of_sub[i];
+                rows_of_sub.resize(line_rows);
+            }
+            const float top = r.cy() - (name.size * 1.1f + line.size * 1.2f * float(rows_of_sub.size())) / 2;
             c.text_at(tx, top + name.size * 0.9f, c.fit(p.title, name, tw), name, kInk);
-            if (!sub.empty())
-                c.text_at(tx, top + name.size * 1.1f + line.size * 0.95f, c.fit(sub, line, tw), line, kInk);
+            for (size_t i = 0; i < rows_of_sub.size(); ++i)
+                c.text_at(tx, top + name.size * 1.1f + line.size * (0.95f + 1.2f * float(i)),
+                          c.fit(rows_of_sub[i], line, tw), line, kInk);
             c.restore();
             if (st.focus) c.frame(r.grown(8), 5, m.table_focus());
             BoxView::Impl* im = &m;
