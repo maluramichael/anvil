@@ -3,6 +3,7 @@
 // The design language "Big Box": layout and every control with its states. All numbers are units of the design
 // (pixels at 96 dpi), the canvas transform scales them. A render pass draws and collects the items that react.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 
