@@ -116,6 +116,8 @@ its own button (now "Stop") reacts.
 
 ## What the view does by itself
 
+- Under the pieces it says whether the game is there. What `check_folder` says beyond the plain "Ready to play."
+  (the version found, a warning about an unknown one) stands there too.
 - Layout for large windows and for up to 820 wide, down to 640x480; high DPI; motion off in unattended runs, when the
   system asks for it and on slow machines.
 - Keyboard: arrows, Tab, Enter, Space, Esc, PgUp/PgDn (pages), Ctrl+F (search all pages), Ctrl+Enter (Play),

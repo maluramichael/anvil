@@ -35,13 +35,14 @@ const char* const kEngineFile = "lantern-engine.exe";
 struct Game : lantern::Lantern {
     using Lantern::Lantern;
     std::string missing;
+    FolderState found{true, Severity::Ok, "Ready to play."};
     std::vector<std::string> started;
     std::atomic<bool> reported{false};
 
 protected:
     FolderState check_folder(const std::string&) override {
         if (!missing.empty()) return {false, Severity::Error, missing};
-        return {true, Severity::Ok, "Ready to play."};
+        return found;
     }
     void pressed(const std::string& id, Progress& progress) override {
         if (id != "ping") return Lantern::pressed(id, progress);
@@ -228,6 +229,21 @@ Picture around(Rig& rig, const std::string& item, float l = 8, float t = 8, floa
 }
 
 // ---- every control and state ----
+
+// "Ready to play." says nothing the box does not; a version found or a warning about the folder is shown.
+RE_TEST(launcher_ui_shows_what_the_game_says_about_its_folder) {
+    const auto picture = [](Severity severity, const std::string& text) {
+        Rig rig;
+        rig.game->found = {true, severity, text};
+        rig.game->recheck();
+        rig.view.refresh();
+        const Canvas& canvas = rig.view.render();
+        return canvas.picture().argb;
+    };
+    const std::vector<uint32_t> ready = picture(Severity::Ok, "Ready to play.");
+    check(picture(Severity::Ok, "Found Lantern Harbor 1.01.") != ready, "the version found");
+    check(picture(Severity::Warning, "An unknown version.") != ready, "the warning");
+}
 
 RE_TEST(launcher_ui_check) {
     Rig rig;

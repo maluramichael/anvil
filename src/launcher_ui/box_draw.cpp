@@ -829,6 +829,15 @@ struct Pass {
                                                        : m.tr("%1 found", {l.info.title});
         if (paint) text(r.x + px, y, c.fit(title, head, w), head, kInk);
         y += Canvas::line_height(head) + (compact ? 4.0f : 8.0f);
+        // What the game says about its folder beyond "ready": the version found, or that it is an unknown one.
+        const FolderState& folder_note = l.folder_state();
+        const bool plain_ready = folder_note.text == "Ready to play." || folder_note.text == l.tr("Ready to play.");
+        if (why.empty() && !folder_note.text.empty() && !plain_ready) {
+            const bool warns = folder_note.severity == Severity::Warning;
+            const TextStyle plain = style(Face::Regular, warns ? body() : 13);
+            y += paragraph(r.x + px, y, w, folder_note.text, plain, warns ? kInk : kGrey, paint) +
+                 (compact ? 4.0f : 8.0f);
+        }
         if (!why.empty()) {
             const TextStyle plain = style(Face::Regular, body());
             const float h = paragraph(r.x + px, y, w, why, plain, kInk, paint);
