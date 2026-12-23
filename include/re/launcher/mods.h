@@ -28,6 +28,7 @@ struct Mod {
     std::string problem;  // why the engine would skip it (or its script), "" if fine
 };
 
+// loser empty: not a file conflict but a note about the mods, shown as "what" alone.
 struct ModConflict {
     std::string what, winner, loser;  // winner and loser are mod names
 };

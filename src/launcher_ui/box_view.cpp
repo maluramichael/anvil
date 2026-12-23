@@ -105,6 +105,7 @@ void add_german(Texts& texts) {
         {"Defaults", "Vorgaben"},
         {"Install a mod (.zip)", "Mod installieren (.zip)"},
         {"Open the mods folder", "Mod-Ordner öffnen"},
+        {"Refresh", "Neu einlesen"},
         {"Checking %1", "%1 wird geprüft"},
         {"Command line", "Befehlszeile"},
         {"This key cannot be used.", "Diese Taste geht nicht."},

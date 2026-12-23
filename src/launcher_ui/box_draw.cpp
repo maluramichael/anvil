@@ -1114,8 +1114,19 @@ struct Pass {
             const TextStyle name = style(Face::NarrowExtraBold, 18), version = style(Face::Regular, 13);
             const std::string shown = c.fit(mod.info.name, name, tw - 50);
             text(tx, at + 9, shown, name, enabled ? kInk : kOff);
+            // The folder only if it says more than the name does ("brighter-lamps" for "Brighter Lamps" does not).
+            const auto plain = [](const std::string& s) {
+                std::string out;
+                for (const char ch : lower(s))
+                    if (std::isalnum(static_cast<unsigned char>(ch))) out += ch;
+                return out;
+            };
             std::string meta = mod.info.version;
-            for (const std::string& more : {mod.info.author, std::string(mod.info.script.empty() ? "" : "Lua")})
+            const std::string lua = mod.info.api.empty() ? "Lua" : "Lua " + mod.info.api;
+            for (const std::string& more :
+                 {mod.info.author, plain(mod.folder) == plain(mod.info.name) ? std::string() : mod.folder,
+                  mod.info.min_engine.empty() ? std::string() : "engine " + mod.info.min_engine + "+",
+                  mod.info.script.empty() ? std::string() : lua})
                 if (!more.empty()) meta += (meta.empty() ? "" : " - ") + more;
             const float mx = tx + c.text_width(shown, name) + 8;
             text(mx, at + 11, c.fit(meta, version, tx + tw - mx), version, kGrey);
@@ -1180,8 +1191,9 @@ struct Pass {
             at += 6;
             for (size_t n = 0; n < conflicts.size() && n < kShownConflicts; ++n) {
                 const ModConflict& k = conflicts[n];
-                at += paragraph(x, at, w, m.tr("%1: %2 wins over %3", {k.what, k.winner, k.loser}),
-                                style(Face::Regular, 13), kInk, true, 17);
+                const std::string text =
+                    k.loser.empty() ? k.what : m.tr("%1: %2 wins over %3", {k.what, k.winner, k.loser});
+                at += paragraph(x, at, w, text, style(Face::Regular, 13), kInk, true, 17);
             }
             if (conflicts.size() > kShownConflicts)
                 at += paragraph(x, at, w, m.tr("... and %1 more", {std::to_string(conflicts.size() - kShownConflicts)}),
@@ -1200,9 +1212,13 @@ struct Pass {
         if (running) {
             job_progress(x + button_width(install) + 16, at, x + w);
         } else {
-            button("modsdir", x + button_width(install) + 12, at, m.tr("Open the mods folder"), true, false, [im] {
+            const std::string open = m.tr("Open the mods folder");
+            const float open_x = x + button_width(install) + 12;
+            button("modsdir", open_x, at, open, true, false, [im] {
                 if (!im->launcher->background()) open_path(im->launcher->mods.dir());
             });
+            button("modsrefresh", open_x + button_width(open) + 12, at, m.tr("Refresh"), !m.busy(), false,
+                   [im] { im->launcher->reload(); });
         }
         return at + h + 26 - y;
     }

@@ -97,7 +97,8 @@ has no control.
   exit code.
 - **Mods**: folders with `mod.ini`, order and on/off in `load_order.txt` (top line wins, `# folder` is off).
   Missing folders and mods that need a newer engine or script API are marked. File conflicts by default. The list
-  shows version, author and "Lua" for a mod with a script, and below it what the upper of two mods replaces.
+  shows version, author, folder, needed engine and Lua API, and below it what the upper of two mods replaces
+  (a `ModConflict` without a loser is a note shown as it is). "Refresh" reads the mods folder again.
 - **Zip install**: every name is checked before anything is written (no absolute paths, `..`, drive letters,
   device names), symlinks are skipped, every CRC is checked first, existing mods are only replaced after a yes.
   `install_mod(zip, &progress)` reports per file and can be cancelled before anything is written.
