@@ -339,6 +339,14 @@ bool Launcher::apply_set(const std::string& name, const std::string& value) {
     return false;
 }
 
+void Launcher::reload() {
+    load_inis(true);
+    recheck();
+    rescan_mods();
+    loaded();
+    view_.refresh();
+}
+
 void Launcher::start(const std::string& launcher_dir, const std::vector<std::string>& args) {
     dir_ = launcher_dir;
     switches_ = parse_switches(args);

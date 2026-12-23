@@ -584,6 +584,10 @@ RE_TEST(launcher_ini_flags) {
         FlagGame g(test_info(), view);
         g.start(dir, {"-background"});
         check(g.folder() == game, "the launcher's own file is read unattended: " + g.folder());
+        write(join_path(dir, "own.ini"), own + "; changed\n");
+        g.reload();
+        check(g.folder() == game, "reload keeps the folder");
+        write(join_path(dir, "own.ini"), own);
         check(g.model.value("name").empty(), "the settings of the person are not");
         check(g.set("name", "mine") && g.save(), "save");
         same(read(join_path(dir, "own.ini")), own, "and it is never written unattended");
