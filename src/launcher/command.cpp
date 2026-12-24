@@ -2,7 +2,8 @@
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #include "re/launcher/command.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 std::string quote_argument(const std::string& arg) {
     if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
@@ -73,4 +74,5 @@ std::vector<std::string> split_command_line(const std::string& line) {
     return out;
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

@@ -33,7 +33,7 @@ option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS
 
 if(ANVIL_IS_ROOT)
   if(NOT CMAKE_CXX_STANDARD)
-    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD 14)  # the oldest one supported; -DCMAKE_CXX_STANDARD=17 uses std:: directly
   endif()
   include(CTest)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,9 +63,12 @@ function(anvil_warnings target)
   endif()
 endfunction()
 
-add_library(re_common STATIC src/log.cpp src/mod_manifest.cpp src/video_recorder.cpp src/viewport.cpp)
+add_library(re_common STATIC src/filesystem.cpp src/log.cpp src/mod_manifest.cpp src/video_recorder.cpp src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
+# optional, string_view and filesystem for C++14 (re/optional.h, re/string_view.h, re/filesystem.h). System headers: their
+# warnings are not ours.
+target_include_directories(re_common SYSTEM PUBLIC third_party/backports)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv
 anvil_warnings(re_common)
 
@@ -142,6 +145,9 @@ function(re_test_main target name data_file)
   target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include)
   target_compile_definitions(${target} PRIVATE RE_TEST_NAME="${name}" RE_TEST_DATA_FILE="${data_file}"
     _CRT_SECURE_NO_WARNINGS)
+  if(MSVC AND CMAKE_CXX_STANDARD LESS 17)
+    target_compile_options(${target} PRIVATE /wd4100)  # RE_MAYBE_UNUSED (re/cpp17.h) is empty there
+  endif()
   if(ARGC GREATER 3)
     target_compile_definitions(${target} PRIVATE RE_TEST_DATA_DIR="${ARGV3}")
   endif()

@@ -36,7 +36,8 @@
 #define RE_TEST_DATA_DIR ".local/game"
 #endif
 
-namespace re::test {
+namespace re {
+namespace test {
 namespace {
 int g_failures = 0;
 std::map<std::string, std::pair<long long, long long>> g_progress;
@@ -156,7 +157,8 @@ void progress(const std::string& key, long long done, long long total) {
     std::printf("     Fortschritt %s: %lld von %lld\n", key.c_str(), done, total);
 }
 
-}  // namespace re::test
+}  // namespace test
+}  // namespace re
 
 int main(int argc, char** argv) {
     re::limit_memory(RE_TEST_NAME "_TEST_MEM_MB");

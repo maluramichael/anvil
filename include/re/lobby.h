@@ -35,7 +35,8 @@
 #include <unordered_map>
 #include <vector>
 
-namespace re::lobby {
+namespace re {
+namespace lobby {
 
 struct Config {
     double expiry = 30.0;           // Sekunden ohne Lebenszeichen, dann fällt die Sitzung aus der Liste
@@ -264,4 +265,5 @@ private:
     Stats stats_;
 };
 
-}  // namespace re::lobby
+}  // namespace lobby
+}  // namespace re

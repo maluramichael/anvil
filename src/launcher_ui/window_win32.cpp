@@ -29,7 +29,9 @@
 #define WM_MOUSEWHEEL 0x020A
 #endif
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 namespace {
 
 constexpr float kMinW = 640, kMinH = 480;
@@ -522,4 +524,6 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
     return 0;
 }
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

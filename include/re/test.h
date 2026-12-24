@@ -6,10 +6,12 @@
 // als "skipped" gemeldet, nicht als bestanden. RE_TEST_NEEDS(name, "pfad") für andere Voraussetzungen (z. B. lokale
 // Aufnahmen des Originals): übersprungen, wenn Datei oder Ordner fehlen. main() liefert src/test_main.cpp.
 #pragma once
+#include "re/cpp17.h"
 #include <string>
 #include <vector>
 
-namespace re::test {
+namespace re {
+namespace test {
 
 using TestFn = void (*)(const std::string& game_dir);
 
@@ -37,12 +39,13 @@ void check(bool ok, const std::string& what);
 // die Zahl selbst nachgewiesen hat.
 void progress(const std::string& key, long long done, long long total);
 
-}  // namespace re::test
+}  // namespace test
+}  // namespace re
 
 #define RE_TEST_CASE_(name, needs_data, needs_path)                                                  \
     static void name(const std::string& game_dir);                                                   \
     static const ::re::test::Registrar name##_registrar(#name, &(name), (needs_data), (needs_path)); \
-    static void name([[maybe_unused]] const std::string& game_dir)
+    static void name(RE_MAYBE_UNUSED const std::string& game_dir)
 
 #define RE_TEST(name) RE_TEST_CASE_(name, false, nullptr)
 #define RE_TEST_DATA(name) RE_TEST_CASE_(name, true, nullptr)

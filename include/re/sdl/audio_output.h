@@ -12,7 +12,8 @@
 #include <functional>
 #include <thread>
 
-namespace re::sdl {
+namespace re {
+namespace sdl {
 
 class AudioOutput {
 public:
@@ -52,4 +53,5 @@ private:
     std::atomic<uint64_t> frames_written_{0};
 };
 
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re

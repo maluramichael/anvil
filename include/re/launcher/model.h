@@ -13,7 +13,8 @@
 #include <utility>
 #include <vector>
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 class Model;
 
@@ -181,4 +182,5 @@ bool parse_size(const std::string& text, int* width, int* height);
 // The names of a Keys value without empty ones and "None".
 std::vector<std::string> key_list(const std::string& value, const std::string& separator);
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

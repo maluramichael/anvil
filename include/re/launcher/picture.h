@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 // Top row first, pixels 0xAARRGGBB, width * height of them. Empty: there is no picture.
 struct Picture {
@@ -17,4 +18,5 @@ struct Picture {
     }
 };
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

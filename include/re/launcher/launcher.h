@@ -19,7 +19,7 @@
 #pragma once
 #include <functional>
 #include <map>
-#include <optional>
+#include "re/optional.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,7 +30,8 @@
 #include "re/launcher/picture.h"
 #include "re/launcher/system.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 struct Info {
     std::string id;                    // "re-gruntz": log, user folder
@@ -119,7 +120,7 @@ public:
     // Declares, reads the ini files, finds and checks the game folder and applies the switches.
     void start(const std::string& launcher_dir, const std::vector<std::string>& args);
     // Does what -play, -save, -shot and -install ask for. A value: end with this exit code, no window needed.
-    std::optional<int> run_switches();
+    re::optional<int> run_switches();
 
     // ---- events of the view ----
     bool set(const std::string& id, const std::string& value);  // the user changed a control
@@ -167,7 +168,7 @@ protected:
     virtual std::vector<std::string> folder_candidates() { return {}; }
     virtual std::string find_folder(const std::string& stored);
     virtual FolderState check_folder(const std::string& folder);
-    virtual std::optional<std::string> read_value(const Control& c, const IniFile& ini, const IniRef& ref);
+    virtual re::optional<std::string> read_value(const Control& c, const IniFile& ini, const IniRef& ref);
     virtual bool write_value(const Control& c, IniFile& ini, const std::string& ini_id);
     virtual void loaded() {}                            // after start and reload: fill lists, import old settings
     virtual void changed(const std::string& /*id*/) {}  // a value changed
@@ -212,4 +213,5 @@ private:
     int engine_exit_code_ = 0;
 };
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

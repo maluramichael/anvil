@@ -25,7 +25,8 @@
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 namespace {
 
 #ifdef _WIN32
@@ -595,4 +596,5 @@ std::string steam_game(const std::string& folder_name) {
     return std::string();
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

@@ -7,7 +7,8 @@
 #include <string>
 #include <vector>
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 struct ZipEntry {
     std::string name;  // UTF-8, '/' separated
@@ -38,4 +39,5 @@ bool safe_zip_path(const std::string& name, std::string* clean);
 bool inflate_raw(const uint8_t* in, size_t in_size, size_t out_size, std::string* out);
 uint32_t crc32(const std::string& data);
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

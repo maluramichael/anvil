@@ -13,7 +13,7 @@
 #pragma once
 #include <functional>
 #include <memory>
-#include <optional>
+#include "re/optional.h"
 #include <string>
 #include <vector>
 
@@ -21,7 +21,9 @@
 #include "re/launcher/launcher.h"
 #include "re/launcher/theme.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 
 // Commands of keyboard and controller. Play is Ctrl+Enter and Start, Search is Ctrl+F, Back is Backspace.
 enum class Key {
@@ -76,9 +78,9 @@ public:
     virtual ~CustomControl() = default;
     virtual float height(Painter& painter, float width) = 0;
     virtual void draw(Painter& painter, const Rect& area, const Control& control, const ControlState& state) = 0;
-    virtual std::optional<std::string> key(const Control&, Key) { return std::nullopt; }  // Left, Right, Enter, Space
-    virtual std::optional<std::string> click(const Control&, Point /*at*/, const Rect& /*area*/) {
-        return std::nullopt;
+    virtual re::optional<std::string> key(const Control&, Key) { return re::nullopt; }  // Left, Right, Enter, Space
+    virtual re::optional<std::string> click(const Control&, Point /*at*/, const Rect& /*area*/) {
+        return re::nullopt;
     }
 };
 
@@ -123,7 +125,7 @@ public:
     std::string focused() const;  // "play", "page:sound", "c:volume", "mod:1", "dlg:0" ...
     bool focus(const std::string& item);
     std::vector<std::string> items() const;                       // what can take the focus now
-    std::optional<Rect> item_box(const std::string& item) const;  // in real pixels
+    re::optional<Rect> item_box(const std::string& item) const;  // in real pixels
 
     // ---- View ----
     void refresh() override;
@@ -154,4 +156,6 @@ int run(Launcher& launcher, BoxView& view, int argc, char** argv);
 // The window of the platform (window_win32.cpp or window_sdl.cpp): 0 after a normal end.
 int run_window(Launcher& launcher, BoxView& view, int width, int height);
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

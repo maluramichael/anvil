@@ -28,11 +28,13 @@ using re::test::check;
 
 // Wheel and text events go straight into the window: sdl2-compat (SDL2 on top of SDL3, what Homebrew installs as sdl2)
 // does not carry preciseY and the text through SDL_PushEvent. Events from a real device are not affected.
-namespace re::sdl {
+namespace re {
+namespace sdl {
 struct WindowTestAccess {
     static void handle(Window& w, const SDL_Event& e) { w.handle_event(&e); }
 };
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re
 
 namespace {
 

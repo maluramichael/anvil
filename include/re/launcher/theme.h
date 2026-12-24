@@ -9,7 +9,9 @@
 
 #include "re/launcher/canvas.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 
 struct Theme {
     Color dark = rgb(0x17202B);     // spine, dark parts of the object pictures
@@ -35,4 +37,6 @@ struct Theme {
 // Pairs of the theme that are too hard to read: text needs 4.5 to 1, Play and the focus ring on the table 3 to 1.
 std::vector<std::string> theme_problems(const Theme& theme);
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

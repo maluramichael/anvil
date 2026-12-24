@@ -18,7 +18,8 @@
 
 #include "re/lobby_server.h"
 
-namespace re::lobby {
+namespace re {
+namespace lobby {
 
 namespace {
 
@@ -668,4 +669,5 @@ bool http_exchange(uint32_t ip, uint16_t port, const std::string& request, std::
     return ok;
 }
 
-}  // namespace re::lobby
+}  // namespace lobby
+}  // namespace re

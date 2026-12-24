@@ -12,4 +12,10 @@ third_party/archivo/OFL.txt. anvil::launcher_ui embeds them: whoever links it sh
 
 third_party/stb/stb_truetype.h is stb_truetype by Sean Barrett (https://github.com/nothings/stb), public domain.
 
+third_party/backports holds what C++14 lacks; from C++17 on nothing of it is used:
+nonstd/optional.hpp (optional-lite 3.6.0) and nonstd/string_view.hpp (string-view-lite 1.8.2) by Martin Moene, Boost
+Software License 1.0 (nonstd/LICENSE), and ghc/ (ghc::filesystem 1.5.16) by Steffen Schümann, MIT license (ghc/LICENSE);
+one change there, marked "anvil:": the directory iterators clear an old std::error_code, as std::filesystem does.
+Whoever ships a C++14 build names ghc::filesystem in their own NOTICE.
+
 SDL2 (zlib license) is used by anvil::sdl when ANVIL_SDL is on. It is not part of this repository.

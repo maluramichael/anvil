@@ -40,9 +40,11 @@
 #include <utility>
 #include <vector>
 
+#include "re/cpp17.h"
 #include "re/lobby.h"
 
-namespace re::lobby {
+namespace re {
+namespace lobby {
 
 struct ServerSpec {
     const char* program;       // Name im Protokoll und in -help, z. B. "nfsu-lobby"
@@ -95,13 +97,17 @@ public:
 
 private:
     intptr_t handle_ = -1;
-    [[maybe_unused]] bool wsa_ = false;  // nur unter Windows (WSAStartup)
+    RE_MAYBE_UNUSED bool wsa_ = false;  // nur unter Windows (WSAStartup)
 };
 
 namespace detail {
-inline volatile std::sig_atomic_t g_stop = 0;  // NOLINT: Signalbehandler
+// One flag for the whole program: a static inside an inline function, inline variables need C++17.
+inline volatile std::sig_atomic_t& stop_flag() {
+    static volatile std::sig_atomic_t flag = 0;
+    return flag;
+}
 inline void on_signal(int) {
-    g_stop = 1;
+    stop_flag() = 1;
 }
 inline double clock_seconds() {
     using namespace std::chrono;
@@ -192,7 +198,7 @@ private:
     bool accept_one(double now);  // false: nobody waits; without a free slot the connection is closed at once
     void serve_connections(double now, const Handler& handler);
     intptr_t listener_ = -1;
-    [[maybe_unused]] bool wsa_ = false;  // nur unter Windows (WSAStartup)
+    RE_MAYBE_UNUSED bool wsa_ = false;  // nur unter Windows (WSAStartup)
     std::vector<Conn> conns_;
 };
 
@@ -311,7 +317,7 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
         std::fprintf(stderr, "%s: %s\n", spec.program, err.c_str());
         return 1;
     }
-    detail::g_stop = 0;
+    detail::stop_flag() = 0;
     std::signal(SIGINT, detail::on_signal);
     std::signal(SIGTERM, detail::on_signal);
     log_line(std::string(spec.program) + " hört auf UDP " + ip_text(o.bind_ip) + ":" +
@@ -336,7 +342,7 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
     rt.start = start;
     // Mit HTTP öfter aufwachen, damit Anfragen nicht bis zu 250 ms warten.
     const int wait_ms = o.http ? 40 : 250;
-    while (!detail::g_stop) {
+    while (!detail::stop_flag()) {
         uint32_t ip = 0;
         uint16_t port = 0;
         const bool got = sock.receive(&ip, &port, &in.data, wait_ms);
@@ -380,4 +386,5 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
     return 0;
 }
 
-}  // namespace re::lobby
+}  // namespace lobby
+}  // namespace re

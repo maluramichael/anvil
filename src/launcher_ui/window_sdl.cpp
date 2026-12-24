@@ -12,7 +12,9 @@
 #include "re/log.h"
 #include "re/sdl/window.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 namespace {
 
 struct State {
@@ -357,4 +359,6 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
     return 0;
 }
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

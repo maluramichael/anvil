@@ -33,7 +33,9 @@ extern const unsigned char anvil_font_black[];
 extern const unsigned char anvil_font_narrow_bold[];
 extern const unsigned char anvil_font_narrow_extrabold[];
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 namespace {
 
 constexpr float kPi = 3.14159265358979f;
@@ -619,4 +621,6 @@ void append_utf8(std::string* s, uint32_t code) {
     }
 }
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

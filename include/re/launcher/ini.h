@@ -5,11 +5,12 @@
 // section header belong to section "", so plain "key = value" files work too. A UTF-16 LE file with its byte order
 // mark (what the Windows profile functions write) is read and written back as UTF-16.
 #pragma once
-#include <optional>
+#include "re/optional.h"
 #include <string>
 #include <vector>
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 class IniFile {
 public:
@@ -23,7 +24,7 @@ public:
     std::string text() const;
 
     // The value in UTF-8 without surrounding quotes; the first match counts.
-    std::optional<std::string> get(const std::string& section, const std::string& key) const;
+    re::optional<std::string> get(const std::string& section, const std::string& key) const;
     // false: the value has a character the code page of the file lacks. Line breaks are dropped.
     bool set(const std::string& section, const std::string& key, const std::string& value);
 
@@ -32,7 +33,7 @@ private:
         size_t line;
         size_t value;  // position behind '=' and the spaces after it
     };
-    std::optional<Found> find(const std::string& section, const std::string& key) const;
+    re::optional<Found> find(const std::string& section, const std::string& key) const;
 
     std::vector<std::string> lines_;  // raw bytes without line end
     std::string eol_;
@@ -41,4 +42,5 @@ private:
     bool utf16_ = false;  // lines_ hold UTF-8, the file is UTF-16 LE
 };
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

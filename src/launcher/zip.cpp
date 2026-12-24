@@ -7,7 +7,8 @@
 
 #include "re/launcher/system.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 namespace {
 
 constexpr uint32_t kMaxEntry = 512u * 1024 * 1024;
@@ -340,4 +341,5 @@ bool Zip::read(const ZipEntry& e, std::string* out, std::string* error) const {
     return true;
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

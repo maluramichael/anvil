@@ -7,7 +7,8 @@
 #include "re/launcher/command.h"
 #include "re/log.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 namespace {
 
 #ifdef _WIN32
@@ -127,7 +128,7 @@ bool Launcher::ini_allowed(size_t index) const {
     return !switches_.background || (index == 0 && !switches_.ini.empty());
 }
 
-std::optional<std::string> Launcher::read_value(const Control&, const IniFile& ini, const IniRef& ref) {
+re::optional<std::string> Launcher::read_value(const Control&, const IniFile& ini, const IniRef& ref) {
     return ini.get(ref.section, ref.key);
 }
 
@@ -158,11 +159,11 @@ void Launcher::load_inis(bool keep_changed) {
     for (Control& c : model.controls()) {
         if (c.ini.empty() || (keep_changed && c.id == "game_dir")) continue;  // the folder is already decided
         const bool keep = keep_changed && c.changed();
-        std::optional<std::string> stored;
+        re::optional<std::string> stored;
         const auto file = files.find(c.ini[0].ini);
         if (file != files.end()) stored = read_value(c, file->second, c.ini[0]);
         if (c.size_pair) {
-            std::optional<std::string> height;
+            re::optional<std::string> height;
             const auto second = files.find(c.ini[1].ini);
             if (second != files.end()) height = read_value(c, second->second, c.ini[1]);
             if (stored && height)
@@ -381,7 +382,7 @@ void Launcher::start(const std::string& launcher_dir, const std::vector<std::str
         if (!apply_set(pair.first, pair.second)) switches_.errors.push_back(tr("Unknown setting: %1", {pair.first}));
 }
 
-std::optional<int> Launcher::run_switches() {
+re::optional<int> Launcher::run_switches() {
     if (!switches_.errors.empty()) {
         for (const std::string& e : switches_.errors) notify(Severity::Error, e);
         return 2;
@@ -403,9 +404,9 @@ std::optional<int> Launcher::run_switches() {
         if (!play()) return folder_state_.ok ? 1 : 3;
         return engine_exit_code_;
     }
-    if (switches_.quit && switches_.quit_after > 0) return std::nullopt;  // the view closes itself
+    if (switches_.quit && switches_.quit_after > 0) return re::nullopt;  // the view closes itself
     if (switches_.background || switches_.quit) return 0;
-    return std::nullopt;
+    return re::nullopt;
 }
 
 // ---- events ----
@@ -548,4 +549,5 @@ std::string Launcher::command_preview() {
     return quote_argument(file_name(exe)) + (args.empty() ? "" : " " + args);
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

@@ -9,7 +9,9 @@
 #include "re/launcher/command.h"
 #include "re/log.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 namespace {
 
 constexpr double kNoteSeconds = 4;
@@ -906,9 +908,9 @@ std::vector<std::string> BoxView::items() const {
     return out;
 }
 
-std::optional<Rect> BoxView::item_box(const std::string& id) const {
+re::optional<Rect> BoxView::item_box(const std::string& id) const {
     const Item* i = impl_->item(id);
-    if (!i) return std::nullopt;
+    if (!i) return re::nullopt;
     return i->box;
 }
 
@@ -1045,7 +1047,7 @@ int run(Launcher& launcher, BoxView& view, std::vector<std::string> args) {
     const int h = height > 0 ? std::max(int(kMinHeight), height) : 740;
     view.resize(int(w * scale + 0.5f), int(h * scale + 0.5f), scale);
     if (launcher.background()) view.set_motion(false);
-    if (const std::optional<int> code = launcher.run_switches()) return *code;
+    if (const re::optional<int> code = launcher.run_switches()) return *code;
     return run_window(launcher, view, width, height);
 }
 
@@ -1053,4 +1055,6 @@ int run(Launcher& launcher, BoxView& view, int argc, char** argv) {
     return run(launcher, view, process_arguments(argc, argv));
 }
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

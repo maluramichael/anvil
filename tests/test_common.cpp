@@ -7,6 +7,10 @@
 #include <cstdlib>
 #include <string>
 
+#include "re/cpp17.h"
+#include "re/filesystem.h"
+#include "re/optional.h"
+#include "re/string_view.h"
 #include "re/background.h"
 #include "re/input_log.h"
 #include "re/log.h"
@@ -160,3 +164,34 @@ RE_TEST(own_temp_dir) {
     check(dir.size() > 10 && dir.substr(dir.size() - 10) == "/test-temp", "getenv(TMPDIR): " + dir);
 }
 #endif
+
+// re/optional.h, re/string_view.h, re/filesystem.h and re/cpp17.h: the same behaviour with std and with the backports.
+RE_TEST(cpp17_types) {
+    re::optional<std::string> o;
+    check(!o && o.value_or("none") == "none", "empty optional");
+    o = std::string("text");
+    check(o && *o == "text" && o != re::nullopt, "optional with a value");
+    const re::string_view v = "key=value";
+    check(v.substr(0, v.find('=')) == "key" && std::string(v.substr(4)) == "value", "string_view");
+    const int raw[] = {1, 2, 3};
+    check(re::size(raw) == 3 && re::data(raw) == raw && re::clamp(7, 0, 5) == 5 && re::clamp(-1, 0, 5) == 0,
+          "size, data, clamp");
+}
+
+RE_TEST(cpp17_filesystem) {
+    namespace fs = re::fs;
+    std::error_code ec;
+    const fs::path root = fs::temp_directory_path(ec) / "anvil-fs-test";
+    fs::remove_all(root, ec);
+    check(fs::create_directories(root / "a" / "b", ec) && !ec, "create_directories");
+    check(!fs::is_directory(root / "missing", ec) && ec, "a missing folder sets the error");
+    int seen = 0;
+    for (fs::directory_iterator it(root, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) ++seen;
+    check(seen == 1 && !ec, "directory_iterator clears the old error");
+    ec = std::make_error_code(std::errc::io_error);
+    seen = 0;
+    for (fs::recursive_directory_iterator it(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        ++seen;
+    check(seen == 2 && !ec, "recursive_directory_iterator clears the old error");
+    check(fs::remove_all(root, ec) == 3 && !fs::exists(root, ec), "remove_all");
+}

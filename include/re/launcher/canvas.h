@@ -12,7 +12,9 @@
 
 #include "re/launcher/picture.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 
 using Color = uint32_t;  // 0xAARRGGBB, straight alpha
 
@@ -153,4 +155,6 @@ std::string encode_png(const Picture& picture);
 uint32_t next_utf8(const std::string& s, size_t* at);
 void append_utf8(std::string* s, uint32_t code);
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

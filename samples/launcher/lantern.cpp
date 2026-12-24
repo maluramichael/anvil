@@ -43,7 +43,7 @@ public:
         }
     }
 
-    std::optional<std::string> key(const Control& control, ui::Key key) override {
+    re::optional<std::string> key(const Control& control, ui::Key key) override {
         int at = 0;
         for (size_t i = 0; i < control.choices.size(); ++i)
             if (control.choices[i].value == control.value) at = int(i);
@@ -54,10 +54,10 @@ public:
         return control.choices[at].value;
     }
 
-    std::optional<std::string> click(const Control& control, ui::Point at, const ui::Rect& area) override {
+    re::optional<std::string> click(const Control& control, ui::Point at, const ui::Rect& area) override {
         for (int i = 0; i < 3 && i < int(control.choices.size()); ++i)
             if (std::abs(at.x - swatch(area, i)) <= 16) return control.choices[i].value;
-        return std::nullopt;
+        return re::nullopt;
     }
 
 private:

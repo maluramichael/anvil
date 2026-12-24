@@ -19,7 +19,8 @@ enum class WindowMode { Windowed, Borderless, Exclusive };
 
 }  // namespace re
 
-namespace re::sdl {
+namespace re {
+namespace sdl {
 
 // One notch of the mouse wheel in take_wheel() (the value of WHEEL_DELTA on Windows).
 constexpr int kWheelNotch = 120;
@@ -219,4 +220,5 @@ private:
     bool clipped_ = false;
 };
 
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re

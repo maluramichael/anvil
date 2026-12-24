@@ -8,7 +8,8 @@
 
 #include "re/mod_manifest.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 // Long actions (a button with long_running, a mod install) report here; the view runs them on a worker thread.
 class Progress {
@@ -74,4 +75,5 @@ private:
     std::string saved_;
 };
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

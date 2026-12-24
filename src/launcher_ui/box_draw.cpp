@@ -10,7 +10,9 @@
 #include "box_impl.h"
 #include "re/launcher/command.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 namespace {
 
 constexpr float kPi = 3.14159265358979f;
@@ -506,7 +508,7 @@ struct Pass {
         BoxView::Impl* im = &m;
         const std::string cid = control.id;
         const Rect area = r, device = c.device(r);
-        const auto apply = [im, cid](const std::optional<std::string>& value) {
+        const auto apply = [im, cid](const re::optional<std::string>& value) {
             if (value) im->set_value(cid, *value);
         };
         Item& i = add(id, r, [im, cid, own, area, device, apply] {
@@ -1537,4 +1539,6 @@ void BoxView::Impl::draw() {
     p.dialog();
 }
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

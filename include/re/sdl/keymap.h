@@ -4,8 +4,10 @@
 // keys (re/vk.h). Letters and digits are their ASCII codes. 0: key without a counterpart (ignore it).
 #pragma once
 
-namespace re::sdl {
+namespace re {
+namespace sdl {
 
 int vk_from_key(int sdl_keycode);
 
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re

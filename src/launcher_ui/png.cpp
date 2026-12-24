@@ -9,7 +9,9 @@
 #include "re/launcher/system.h"
 #include "re/launcher/zip.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 namespace {
 
 constexpr uint32_t kMaxSide = 16384;
@@ -236,4 +238,6 @@ std::string encode_png(const Picture& picture) {
     return out;
 }
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

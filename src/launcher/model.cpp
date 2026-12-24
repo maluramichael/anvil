@@ -9,7 +9,8 @@
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 namespace {
 
 std::string translate(const Translate& tr, const std::string& text, const std::vector<std::string>& parts) {
@@ -423,4 +424,5 @@ std::vector<std::string> Model::uncovered_keys(
     return out;
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

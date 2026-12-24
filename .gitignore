@@ -1,5 +1,6 @@
 build/
 build-*/
+build1?/
 .local/
 .vs/
 *.log

@@ -12,7 +12,9 @@
 
 #include "re/launcher/box_view.h"
 
-namespace re::launcher::ui {
+namespace re {
+namespace launcher {
+namespace ui {
 
 // Fixed colours of the design.
 constexpr Color kInk = rgb(0x1C1D22);
@@ -162,4 +164,6 @@ struct BoxView::Impl {
     void draw();
 };
 
-}  // namespace re::launcher::ui
+}  // namespace ui
+}  // namespace launcher
+}  // namespace re

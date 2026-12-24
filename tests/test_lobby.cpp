@@ -188,7 +188,7 @@ RE_TEST(lobby_server_answers_health_over_udp) {
     lb::Options probe = lb::parse_options(spec, {"-bind", "127.0.0.1", "-port", "47913"});
     int healthy = 1;
     for (int i = 0; i < 10 && healthy != 0; ++i) healthy = lb::health_check<Toy>(probe);
-    lb::detail::g_stop = 1;  // -quit 30 ist nur der Rückhalt, falls etwas hängt
+    lb::detail::stop_flag() = 1;  // -quit 30 ist nur der Rückhalt, falls etwas hängt
     server.join();
     check(healthy == 0 && served == 0, "-health bekommt die Liste vom laufenden Server, -quit beendet ihn mit 0");
     probe.port = 47914;
@@ -425,7 +425,7 @@ RE_TEST(lobby_http_serves_over_tcp_and_survives_bad_clients) {
     check(has(r, " 200 "), "GET /health nach abgebrochenen Verbindungen: 200, Antwort: \"" + r + "\"");
     idle.join();
     check(hung.empty(), "hängende Verbindung bekommt nichts und wird nach 2 s geschlossen");
-    lb::detail::g_stop = 1;  // -quit 40 ist nur der Rückhalt, falls etwas hängt
+    lb::detail::stop_flag() = 1;  // -quit 40 ist nur der Rückhalt, falls etwas hängt
     server.join();
     check(served == 0, "-quit beendet den Server mit 0");
 }

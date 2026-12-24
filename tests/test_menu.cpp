@@ -3,9 +3,9 @@
 // Entwicklerreiter, Nie-öffnen, Zeichnen über Rückrufe. Aus re-evermore tests/test_menu.cpp, ohne Spielteile.
 #include <cstdint>
 #include <map>
-#include <optional>
+#include "re/optional.h"
 #include <string>
-#include <string_view>
+#include "re/string_view.h"
 #include <vector>
 
 #include "re/menu.h"
@@ -33,7 +33,7 @@ std::vector<m::Entry> entries() {
 m::Hooks hooks() {
     m::Hooks h;
     h.key_name = [](int vk) { return vk == kF10 ? std::string("F10") : vk == kF11 ? "F11" : std::to_string(vk); };
-    h.key_code = [](std::string_view n) { return n == "F10" ? kF10 : n == "F11" ? kF11 : -1; };
+    h.key_code = [](re::string_view n) { return n == "F10" ? kF10 : n == "F11" ? kF11 : -1; };
     return h;
 }
 
@@ -42,9 +42,9 @@ struct MemoryIni {
     std::map<std::string, std::string> v;
     m::Store store() {
         m::Store s;
-        s.read = [this](const char* sec, const char* key) -> std::optional<std::string> {
+        s.read = [this](const char* sec, const char* key) -> re::optional<std::string> {
             const auto it = v.find(std::string(sec) + "/" + key);
-            return it == v.end() ? std::nullopt : std::optional<std::string>(it->second);
+            return it == v.end() ? re::nullopt : re::optional<std::string>(it->second);
         };
         s.write = [this](const char* sec, const char* key, const std::string& val) {
             v[std::string(sec) + "/" + key] = val;
@@ -198,7 +198,7 @@ RE_TEST(menu_types_numbers_and_clamps) {
 
 RE_TEST(menu_layout_and_hit_share_the_drawing_geometry) {
     m::Hooks h = hooks();
-    h.hint = [](std::string_view id) { return std::string(id) == "scaling" ? "hint" : ""; };
+    h.hint = [](re::string_view id) { return std::string(id) == "scaling" ? "hint" : ""; };
     m::Menu menu(rows_entries(), h);
     m::Canvas c = measure();
     std::vector<m::Rect> texts;

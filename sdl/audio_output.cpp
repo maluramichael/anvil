@@ -15,7 +15,8 @@
 #include "re/background.h"
 #include "re/log.h"
 
-namespace re::sdl {
+namespace re {
+namespace sdl {
 namespace {
 constexpr int kDeviceFrames = 1024;  // about 23 ms at 44.1 kHz
 }  // namespace
@@ -100,4 +101,5 @@ void AudioOutput::silent_loop() {
     }
 }
 
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re

@@ -10,7 +10,8 @@
 #include "re/lobby.h"
 #include "re/lobby_server.h"
 
-namespace re::lobby_test {
+namespace re {
+namespace lobby_test {
 namespace lb = re::lobby;
 
 // Kopf: "TOYL", Version, Typ, Nonce (u32 little-endian). Zahlen little-endian.
@@ -129,4 +130,5 @@ using ToyBare = ToyT<false>;
 static_assert(lb::detail::has_describe<Toy>::value && !lb::detail::has_describe<ToyBare>::value,
               "describe ist optional und wird erkannt");
 
-}  // namespace re::lobby_test
+}  // namespace lobby_test
+}  // namespace re

@@ -6,7 +6,8 @@
 Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
 recording, video recording through ffmpeg, an in-game menu skeleton, an SDL2 window and audio layer, a launcher core and
 its view, a Lua host for mods, and a lobby server core.
-C++17, Apache-2.0.
+C++14 or newer, Apache-2.0. `re::optional`, `re::string_view` and `re::fs` are the types of `std` from C++17 on and
+backports before that.
 
 It is built for the rebuilds of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
 Win32) working, and builds the same code on Linux and macOS.
@@ -70,4 +71,5 @@ Namespace `re`, headers `re/...`. No API above Windows XP is imported on Windows
 ## License
 
 Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 (MIT), `third_party/archivo` the Archivo fonts
-(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain).
+(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain), `third_party/backports` optional-lite, string-view-lite (Boost 1.0) and
+ghc::filesystem (MIT).

@@ -3,7 +3,8 @@
 // The core's own messages. The key is the English text, so a missing translation is still readable.
 #include "re/launcher/launcher.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 Texts::Texts() {
     static const char* const kGerman[][2] = {
@@ -56,4 +57,5 @@ std::string Texts::operator()(const std::string& english) const {
     return found == lang->second.end() ? english : found->second;
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

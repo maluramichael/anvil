@@ -6,7 +6,8 @@
 
 #include "re/launcher/system.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 namespace {
 
 #ifdef _WIN32
@@ -118,7 +119,7 @@ bool IniFile::save(const std::string& path) const {
     return write_file(path, text());
 }
 
-std::optional<IniFile::Found> IniFile::find(const std::string& section, const std::string& key) const {
+re::optional<IniFile::Found> IniFile::find(const std::string& section, const std::string& key) const {
     std::string current, name;
     for (size_t i = 0; i < lines_.size(); ++i) {
         const std::string& line = lines_[i];
@@ -135,12 +136,12 @@ std::optional<IniFile::Found> IniFile::find(const std::string& section, const st
         if (value == std::string::npos) value = line.size();
         return Found{i, value};
     }
-    return std::nullopt;
+    return re::nullopt;
 }
 
-std::optional<std::string> IniFile::get(const std::string& section, const std::string& key) const {
+re::optional<std::string> IniFile::get(const std::string& section, const std::string& key) const {
     const auto found = find(section, key);
-    if (!found) return std::nullopt;
+    if (!found) return re::nullopt;
     std::string v = trim(lines_[found->line].substr(found->value));
     if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
     return ansi_ && !bom_ ? from_ansi(v) : v;
@@ -191,4 +192,5 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
     return true;
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

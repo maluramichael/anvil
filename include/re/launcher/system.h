@@ -8,7 +8,8 @@
 #include <string>
 #include <vector>
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 std::string trim(const std::string& s);
 std::string lower(std::string s);  // ASCII only
@@ -78,4 +79,5 @@ std::string steam_game(const std::string& folder_name);  // <library>/steamapps/
 // The "path" lines of Steam's libraryfolders.vdf.
 std::vector<std::string> parse_steam_libraries(const std::string& vdf);
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

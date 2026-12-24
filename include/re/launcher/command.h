@@ -5,10 +5,12 @@
 #include <string>
 #include <vector>
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 
 std::string quote_argument(const std::string& arg);
 std::string join_command_line(const std::vector<std::string>& args);
 std::vector<std::string> split_command_line(const std::string& line);  // arguments only, no program name
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re

@@ -6,7 +6,8 @@
 
 #include "re/vk.h"
 
-namespace re::sdl {
+namespace re {
+namespace sdl {
 
 int vk_from_key(int key) {
     if (key >= SDLK_a && key <= SDLK_z) return 'A' + (key - SDLK_a);
@@ -53,4 +54,5 @@ int vk_from_key(int key) {
     }
 }
 
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re

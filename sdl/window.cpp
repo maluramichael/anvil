@@ -16,7 +16,8 @@
 #include "re/sdl/keymap.h"
 #include "re/viewport.h"
 
-namespace re::sdl {
+namespace re {
+namespace sdl {
 namespace {
 
 constexpr size_t kMaxText = 256;  // bytes of typed text kept for take_text
@@ -452,4 +453,5 @@ void Window::update_clip() {
     clip_rect_ = {0, 0, width_, height_};
 }
 
-}  // namespace re::sdl
+}  // namespace sdl
+}  // namespace re

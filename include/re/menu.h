@@ -5,16 +5,18 @@
 // Pixeln mit einem Maßstab. Keine Spiellogik, keine Fensterfunktionen: jedes Spiel liefert seine Einträge,
 // Beschriftungen (Sprache), Tastennamen und die Ini.
 #pragma once
+#include "re/cpp17.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <optional>
+#include "re/optional.h"
 #include <string>
-#include <string_view>
+#include "re/string_view.h"
 #include <utility>
 #include <vector>
 
-namespace re::menu {
+namespace re {
+namespace menu {
 
 enum class Kind { Toggle, Choice, Number, Key, Action };
 
@@ -37,18 +39,18 @@ struct Entry {
 
 // Ini des Spiels. Unbekannte Schlüssel müssen beim Schreiben erhalten bleiben.
 struct Store {
-    std::function<std::optional<std::string>(const char* section, const char* key)> read;
+    std::function<re::optional<std::string>(const char* section, const char* key)> read;
     std::function<void(const char* section, const char* key, const std::string& value)> write;
 };
 
 struct Hooks {
-    std::function<std::string(std::string_view id)> label;  // Sprache; leer: id selbst
+    std::function<std::string(re::string_view id)> label;  // Sprache; leer: id selbst
     std::function<std::string(int vk)> key_name;            // Tastencode zu Name; leer: Zahl
-    std::function<int(std::string_view name)> key_code;     // Name zu Tastencode, -1 unbekannt
+    std::function<int(re::string_view name)> key_code;     // Name zu Tastencode, -1 unbekannt
     std::function<void(const char* id)> act;                // Action-Zeile ausgelöst
     // Der Spieler hat einen Wert geändert (nav, capture, commit), nie bei set und load.
     std::function<void(const char* id, int value)> changed;
-    std::function<std::string(std::string_view id)> hint;  // Zeile unter der gewählten Zeile; leer: keine
+    std::function<std::string(re::string_view id)> hint;  // Zeile unter der gewählten Zeile; leer: keine
 };
 
 struct Canvas {
@@ -146,7 +148,8 @@ public:
     // Gesperrte Zeilen sind grau, werden übersprungen und lassen sich nicht ändern.
     void set_enabled(const char* id, bool on) {
         const Entry* before = current();
-        if (const int i = find(id); i >= 0) enabled_[static_cast<std::size_t>(i)] = on;
+        const int i = find(id);
+        if (i >= 0) enabled_[static_cast<std::size_t>(i)] = on;
         reclamp(before);
     }
     bool enabled(const Entry& e) const { return enabled_[index(e)]; }
@@ -190,7 +193,7 @@ public:
         if (typed_.empty() || !e) return false;
         const std::string t = std::exchange(typed_, {});
         if (t == "-") return false;
-        const long long v = std::clamp<long long>(std::stoll(t), e->min, e->max);
+        const long long v = re::clamp<long long>(std::stoll(t), e->min, e->max);
         change(*e, static_cast<int>(v));
         return true;
     }
@@ -263,7 +266,8 @@ public:
     bool capture(int vk) {
         if (!capturing_) return false;
         capturing_ = false;
-        if (const Entry* e = current(); e && enabled(*e)) change(*e, vk);
+        const Entry* e = current();
+        if (e && enabled(*e)) change(*e, vk);
         return true;
     }
 
@@ -272,7 +276,7 @@ public:
         for (std::size_t i = 0; i < entries_.size(); ++i) {
             const Entry& e = entries_[i];
             if (!e.section || !e.key) continue;
-            const std::optional<std::string> v = s.read(e.section, e.key);
+            const re::optional<std::string> v = s.read(e.section, e.key);
             values_[i] = v ? parse(e, *v) : e.def;
             dirty_[i] = false;
         }
@@ -292,7 +296,7 @@ public:
             case Kind::Toggle:
                 return label(v ? "on" : "off");
             case Kind::Choice:
-                return e.names ? label(e.names[std::clamp(v, 0, e.max)]) : std::to_string(v);
+                return e.names ? label(e.names[re::clamp(v, 0, e.max)]) : std::to_string(v);
             case Kind::Number:
                 return !typed_.empty() && &e == current() ? typed_ + "_" : std::to_string(v);
             case Kind::Key:
@@ -361,9 +365,9 @@ public:
             const int vx = s.value_x ? s.value_x : l.window.w - s.pad - c.text_width(v);
             c.text(l.window.x + vx, y, v, color);
         }
-        if (const Entry* e = current(); e && hooks_.hint)
-            if (const std::string h = hooks_.hint(e->id); !h.empty())
-                c.text(l.hint.x + s.pad, l.hint.y, h, 0xFF808080u);
+        const Entry* selected = current();
+        const std::string hint = selected && hooks_.hint ? hooks_.hint(selected->id) : std::string();
+        if (!hint.empty()) c.text(l.hint.x + s.pad, l.hint.y, hint, 0xFF808080u);
     }
     void draw(const Canvas& c, int w, int h, int scale = 1) const { draw(c, style(c, w, h, scale)); }
 
@@ -412,10 +416,10 @@ private:
     bool visible(const Entry& e) const { return developer_ || !e.developer; }
     int find(const char* id) const {
         for (std::size_t i = 0; i < entries_.size(); ++i)
-            if (std::string_view(entries_[i].id) == id) return static_cast<int>(i);
+            if (re::string_view(entries_[i].id) == id) return static_cast<int>(i);
         return -1;
     }
-    std::string label(std::string_view id) const { return hooks_.label ? hooks_.label(id) : std::string(id); }
+    std::string label(re::string_view id) const { return hooks_.label ? hooks_.label(id) : std::string(id); }
     std::string key_name(int vk) const { return hooks_.key_name ? hooks_.key_name(vk) : std::to_string(vk); }
     void clamp() {
         tab_ = std::min(tab_, std::max(0, static_cast<int>(tabs().size()) - 1));
@@ -427,9 +431,9 @@ private:
             case Kind::Toggle:
                 return v ? 1 : 0;
             case Kind::Choice:
-                return std::clamp(v, 0, e.max);
+                return re::clamp(v, 0, e.max);
             case Kind::Number:
-                return std::clamp(v, e.min, e.max);
+                return re::clamp(v, e.min, e.max);
             default:
                 return v;
         }
@@ -475,11 +479,12 @@ private:
         }
     }
     std::string text(const Entry& e, int v) const {
-        if (e.kind == Kind::Choice && e.names) return e.names[std::clamp(v, 0, e.max)];
+        if (e.kind == Kind::Choice && e.names) return e.names[re::clamp(v, 0, e.max)];
         if (e.kind == Kind::Toggle && e.names) return e.names[v ? 1 : 0];
         if (e.kind == Kind::Key) return key_name(v);
         return std::to_string(v);
     }
 };
 
-}  // namespace re::menu
+}  // namespace menu
+}  // namespace re

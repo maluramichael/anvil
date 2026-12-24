@@ -119,7 +119,7 @@ struct Rig {
 
     Rect box(const std::string& item) {
         view.render();
-        const std::optional<Rect> r = view.item_box(item);
+        const re::optional<Rect> r = view.item_box(item);
         check(r.has_value(), "no item " + item);
         return r.value_or(Rect{});
     }

@@ -28,11 +28,15 @@ jobs:
           - name: clang
             cc: clang++
             flags: ""
+          - name: gcc, C++17
+            cc: g++
+            flags: ""
+            std: 17
     name: linux (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ffmpeg xvfb libgl1-mesa-dri
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DCMAKE_CXX_STANDARD=${{ matrix.std || 14 }} -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
       - run: cmake --build build -j4
       # The SDL dummy drivers: the tests need neither a screen nor a sound card. Only the OpenGL tests use the virtual
       # screen (Mesa draws in software), ANVIL_TEST_GL makes a missing OpenGL a failure.
@@ -73,6 +77,7 @@ jobs:
         include:
           - name: Win32 v143
             toolset: ""
+            std: 17
           - name: Win32 v141_xp (Windows XP)
             toolset: v141_xp
     name: windows (${{ matrix.name }})
@@ -96,6 +101,6 @@ jobs:
         shell: pwsh
         run: |
           $toolset = if ("${{ matrix.toolset }}") { @("-T", "${{ matrix.toolset }}") } else { @() }
-          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 @toolset
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 "-DCMAKE_CXX_STANDARD=${{ matrix.std || 14 }}" @toolset
       - run: cmake --build build --config Release -- /m:4
       - run: ctest --test-dir build -C Release --output-on-failure --timeout 300

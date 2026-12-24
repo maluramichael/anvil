@@ -8,7 +8,8 @@
 #include "re/launcher/system.h"
 #include "re/launcher/zip.h"
 
-namespace re::launcher {
+namespace re {
+namespace launcher {
 namespace {
 
 constexpr const char* kLoadOrder = "load_order.txt";
@@ -240,4 +241,5 @@ InstallResult Mods::install(const std::string& zip_path, bool overwrite, Progres
     return res;
 }
 
-}  // namespace re::launcher
+}  // namespace launcher
+}  // namespace re
