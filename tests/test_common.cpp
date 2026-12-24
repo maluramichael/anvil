@@ -1,6 +1,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifdef __linux__
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -10,6 +15,7 @@
 #include "re/background.h"
 #include "re/input_log.h"
 #include "re/log.h"
+#include "re/mem_limit.h"
 #include "re/scale.h"
 #include "re/test.h"
 #include "re/timeline.h"
@@ -159,4 +165,33 @@ RE_TEST(own_temp_dir) {
     const std::string dir = env ? env : "";
     check(dir.size() > 10 && dir.substr(dir.size() - 10) == "/test-temp", "getenv(TMPDIR): " + dir);
 }
+#endif
+
+// The limit counts memory in use, not address space: a large reservation works, an allocation over the limit fails.
+// In a child process, the limit cannot be taken back. Under sanitizers limit_memory does nothing.
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define ANVIL_TEST_SANITIZED 1
+#endif
+#endif
+#ifndef ANVIL_TEST_SANITIZED
+RE_TEST(mem_limit_counts_memory_not_address_space) {
+    const pid_t pid = fork();
+    if (pid == 0) {
+        setenv("ANVIL_MEM_PROBE_MB", "2048", 1);
+        re::limit_memory("ANVIL_MEM_PROBE_MB");
+        void* reserved = mmap(nullptr, std::size_t{16} << 30, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        void* volatile small = std::malloc(std::size_t{64} << 20);
+        void* volatile large = std::malloc(std::size_t{3} << 30);  // untouched, uses no memory
+        _exit((reserved == MAP_FAILED ? 1 : 0) | (small ? 0 : 2) | (large ? 4 : 0));
+    }
+    int status = 0;
+    const bool ended = pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status);
+    const int code = ended ? WEXITSTATUS(status) : -1;
+    re::test::check(ended && !(code & 1), "mem limit: 16 GB can be reserved without use");
+    re::test::check(ended && !(code & 2), "mem limit: an allocation under the limit works");
+    re::test::check(ended && !(code & 4), "mem limit: an allocation over the limit fails");
+}
+#endif
 #endif

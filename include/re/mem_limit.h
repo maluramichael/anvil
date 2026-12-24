@@ -8,8 +8,11 @@
 // Wer die Grenze prüft (QueryInformationJobObject): Windows rundet auf ganze Seiten ab, also
 // `got <= want && want - got < 4096`, nicht Gleichheit (gruntz 8095c16).
 //
-// Linux: setrlimit(RLIMIT_AS), nur ohne Sanitizer (ASan reserviert Adressraum in Terabyte). macOS: ohne Wirkung, die
-// Grenze ist dort nicht verlässlich (RLIMIT_AS wird ignoriert).
+// Linux: setrlimit(RLIMIT_DATA), counts private writable memory (heap and mmap, Linux 4.7 or newer), like the commit
+// limit of the job object; reservations (PROT_NONE) and shared mappings are free. Not RLIMIT_AS: that limits the address
+// space, and a process with an OpenGL context (Mesa) reserves gigabytes of it and segfaults without a message (NFS-6182).
+// With software OpenGL (llvmpipe) textures are process memory and count. Not under sanitizers (their shadow memory
+// counts as data). macOS: no effect, the limit is not reliable there.
 #pragma once
 #ifdef _WIN32
 #include <windows.h>
@@ -56,11 +59,11 @@ inline void limit_memory(const char* env_name, unsigned long long default_mb = 4
     if (value && *value) mb = std::strtoull(value, nullptr, 10);
     if (mb == 0) return;
     rlimit lim;
-    if (getrlimit(RLIMIT_AS, &lim) != 0) return;
+    if (getrlimit(RLIMIT_DATA, &lim) != 0) return;
     const unsigned long long bytes = mb * 1024 * 1024;
     if (lim.rlim_max != RLIM_INFINITY && bytes > lim.rlim_max) return;
     lim.rlim_cur = static_cast<rlim_t>(bytes);
-    if (setrlimit(RLIMIT_AS, &lim) != 0) std::printf("Hinweis: Speichergrenze nicht gesetzt\n");
+    if (setrlimit(RLIMIT_DATA, &lim) != 0) std::printf("Hinweis: Speichergrenze nicht gesetzt\n");
 #undef RE_MEM_LIMIT_OK
 #else
     (void)env_name;

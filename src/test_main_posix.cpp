@@ -4,7 +4,7 @@
 // <spiel>_test [spielordner] [filter]: führt alle registrierten Fälle aus (optional nur Namen mit filter). Ohne Filter
 // schreibt der Lauf test-results.json neben die Datei. Hängt ein Fall länger als <SPIEL>_TEST_TIMEOUT_S Sekunden
 // (Vorgabe 1800, 0 aus), endet der Prozess mit 124. Läuft immer im Hintergrundmodus. Speichergrenze: Linux
-// RLIMIT_AS (<SPIEL>_TEST_MEM_MB, Vorgabe 4096, nicht unter Sanitizern), macOS keine (re/mem_limit.h). Ohne die
+// RLIMIT_DATA (<SPIEL>_TEST_MEM_MB, Vorgabe 4096, nicht unter Sanitizern), macOS keine (re/mem_limit.h). Ohne die
 // Fehlerdialoge und den Debug-Heap der Windows-CRT; Lecks findet dort der AddressSanitizer.
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
