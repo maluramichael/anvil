@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "re/ci_path.h"
 #include "re/leak_check.h"
 #include "re/mem_limit.h"
 #include "re/test.h"
@@ -167,7 +168,7 @@ int main(int argc, char** argv) {
     using namespace re::test;
     const std::string game = argc > 1 ? argv[1] : RE_TEST_DATA_DIR;
     const std::string filter = argc > 2 ? argv[2] : "";
-    const bool have_data = is_file(game + "/" RE_TEST_DATA_FILE);
+    const bool have_data = is_file(re::ci_path(game + "/" RE_TEST_DATA_FILE));
     if (!have_data) std::printf("Keine Spieldaten in %s: Fälle mit Spieldaten werden übersprungen\n", game.c_str());
     // Vor einem vollen Lauf das alte Ergebnis löschen: nach einem Absturz darf kein alter Stand aufgezeichnet werden.
     if (filter.empty()) std::remove(results_path().c_str());

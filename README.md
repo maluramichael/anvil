@@ -13,7 +13,7 @@ Win32) working, and builds the same code on Linux and macOS.
 
 | Target | What it is |
 |---|---|
-| `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h` |
+| `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h`, `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games, "Big Box": the launcher is the box the game came in. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |

@@ -2,14 +2,14 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.8.13)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.8.14)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
 #
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
 #   anvil::core    log, scale, viewport, vk, background, timeline, input_log, menu, test framework headers, mem_limit,
-#                  leak_check, video_recorder
+#                  leak_check, video_recorder, ci_path (file names in any upper and lower case on Linux)
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
 #                  (re/launcher/*.h, docs/launcher.md), only built when linked
 #   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
@@ -19,7 +19,7 @@
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.8.13 LANGUAGES CXX)
+project(anvil VERSION 0.8.14 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)

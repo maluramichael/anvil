@@ -1,6 +1,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 #ifdef __linux__
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -13,6 +16,7 @@
 #include <string>
 
 #include "re/background.h"
+#include "re/ci_path.h"
 #include "re/input_log.h"
 #include "re/log.h"
 #include "re/mem_limit.h"
@@ -48,6 +52,21 @@ RE_TEST(scale_mouse_back) {
     check(std::fabs(f.to_virtual_x(f.x + 100 * f.scale) - 100) < 0.01f, "x zurück");
     check(std::fabs(f.to_virtual_y(f.y + 50 * f.scale) - 50) < 0.01f, "y zurück");
     check(f.x == std::floor(f.x) && f.y == std::floor(f.y), "Ursprung auf ganzen Pixeln");
+}
+
+RE_TEST(ci_path_finds_any_case) {
+#ifdef _WIN32
+    check(re::ci_path("Data\\Some.TXT") == "Data\\Some.TXT", "Windows: unchanged");
+#else
+    const std::string base = std::getenv("TMPDIR");  // <exe folder>/test-temp, set by the test frame
+    ::mkdir((base + "/Ci").c_str(), 0777);
+    ::mkdir((base + "/Ci/DATA").c_str(), 0777);
+    if (FILE* f = std::fopen((base + "/Ci/DATA/frogPond.rbx").c_str(), "wb")) std::fclose(f);
+    check(re::ci_path(base + "/ci/Data/FrogPond.RBX") == base + "/Ci/DATA/frogPond.rbx", "every component");
+    check(re::ci_path(base + "\\CI\\data") == base + "/Ci/DATA", "backslashes and a folder");
+    check(re::ci_path(base + "/ci/data/New/Save.dat") == base + "/Ci/DATA/New/Save.dat", "missing rest as given");
+    check(re::ci_path("") == "", "empty");
+#endif
 }
 
 RE_TEST(background_set_by_test_main) {
