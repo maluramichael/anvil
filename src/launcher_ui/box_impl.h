@@ -152,7 +152,7 @@ struct BoxView::Impl {
     void set_edited_text(const std::string& value);
     void press_button(const std::string& control);
     void install_mod();
-    void start_job(const std::string& control, std::function<void(Job&)> work);
+    void start_job(const std::string& control, const std::function<void(Job&)>& work);
     void finish_job();
     void browse(const std::string& control);
     void to_problem();

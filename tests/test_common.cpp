@@ -58,7 +58,9 @@ RE_TEST(ci_path_finds_any_case) {
 #ifdef _WIN32
     check(re::ci_path("Data\\Some.TXT") == "Data\\Some.TXT", "Windows: unchanged");
 #else
-    const std::string base = std::getenv("TMPDIR");  // <exe folder>/test-temp, set by the test frame
+    const char* temp = std::getenv("TMPDIR");  // <exe folder>/test-temp, set by the test frame
+    if (!temp) return check(false, "TMPDIR is set");
+    const std::string base = temp;
     ::mkdir((base + "/Ci").c_str(), 0777);
     ::mkdir((base + "/Ci/DATA").c_str(), 0777);
     if (FILE* f = std::fopen((base + "/Ci/DATA/frogPond.rbx").c_str(), "wb")) std::fclose(f);
@@ -207,7 +209,8 @@ RE_TEST(mem_limit_counts_memory_not_address_space) {
     if (pid == 0) {
         setenv("ANVIL_MEM_PROBE_MB", "2048", 1);
         re::limit_memory("ANVIL_MEM_PROBE_MB");
-        void* reserved = mmap(nullptr, std::size_t{16} << 30, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        void* reserved =
+            mmap(nullptr, std::size_t{16} << 30, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         void* volatile small = std::malloc(std::size_t{64} << 20);
         void* volatile large = std::malloc(std::size_t{3} << 30);  // untouched, uses no memory
         _exit((reserved == MAP_FAILED ? 1 : 0) | (small ? 0 : 2) | (large ? 4 : 0));

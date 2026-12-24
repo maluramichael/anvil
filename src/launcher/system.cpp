@@ -465,6 +465,7 @@ RunResult run(const Run& r) {
         std::vector<std::string> all = r.args;
         all.insert(all.begin(), r.exe);
         std::vector<char*> argv;
+        argv.reserve(all.size() + 1);
         for (std::string& a : all) argv.push_back(&a[0]);
         argv.push_back(nullptr);
         if (r.capture) {

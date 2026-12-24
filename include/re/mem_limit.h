@@ -9,10 +9,10 @@
 // `got <= want && want - got < 4096`, nicht Gleichheit (gruntz 8095c16).
 //
 // Linux: setrlimit(RLIMIT_DATA), counts private writable memory (heap and mmap, Linux 4.7 or newer), like the commit
-// limit of the job object; reservations (PROT_NONE) and shared mappings are free. Not RLIMIT_AS: that limits the address
-// space, and a process with an OpenGL context (Mesa) reserves gigabytes of it and segfaults without a message (NFS-6182).
-// With software OpenGL (llvmpipe) textures are process memory and count. Not under sanitizers (their shadow memory
-// counts as data). macOS: no effect, the limit is not reliable there.
+// limit of the job object; reservations (PROT_NONE) and shared mappings are free. Not RLIMIT_AS: that limits the
+// address space, and a process with an OpenGL context (Mesa) reserves gigabytes of it and segfaults without a message
+// (NFS-6182). With software OpenGL (llvmpipe) textures are process memory and count. Not under sanitizers (their shadow
+// memory counts as data). macOS: no effect, the limit is not reliable there.
 #pragma once
 #ifdef _WIN32
 #include <windows.h>

@@ -180,7 +180,7 @@ const std::vector<Mod>& BoxView::Impl::mods() const {
 
 std::string BoxView::Impl::blocker() {
     if (busy()) return tr("Wait until this is done.");
-    const std::string blocked = launcher->play_problem();
+    std::string blocked = launcher->play_problem();
     if (!blocked.empty()) return blocked;
     const std::vector<Problem> problems = launcher->problems(false);
     return problems.empty() ? std::string() : problems[0].text;
@@ -407,7 +407,7 @@ void BoxView::Impl::install_mod() {
     });
 }
 
-void BoxView::Impl::start_job(const std::string& control, std::function<void(Job&)> work) {
+void BoxView::Impl::start_job(const std::string& control, const std::function<void(Job&)>& work) {
     mods_snapshot = launcher->mods.list();
     note.clear();
     job = std::make_unique<Job>();

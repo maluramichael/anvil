@@ -801,7 +801,8 @@ struct Pass {
         if (rows > 0) h = std::max(art + 4, std::min(h, (area.h - gap * float(rows - 1)) / float(rows)));
         for (size_t n = 0; n < pages.size(); ++n) {
             const PageRef& p = pages[n];
-            const Rect r{area.x + float(n % columns) * (w + gap), area.y + float(n / columns) * (h + gap), w, h};
+            const size_t row = n / columns;
+            const Rect r{area.x + float(n % columns) * (w + gap), area.y + float(row) * (h + gap), w, h};
             const std::string id = "page:" + p.id;
             const State st = state(id);
             const float lift = m.anim(id, st.hover && !st.press ? 1.0f : 0.0f);

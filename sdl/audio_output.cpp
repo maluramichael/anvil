@@ -92,7 +92,7 @@ void AudioOutput::silent_loop() {
             scratch.assign(frames * 2, 0);
             try {
                 render_(scratch.data(), frames);
-            } catch (...) {
+            } catch (...) {  // NOLINT(bugprone-empty-catch): silence is better than the end of the game
             }
             done = due;
         }

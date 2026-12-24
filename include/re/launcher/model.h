@@ -71,11 +71,11 @@ struct Control {
     double min = 0, max = 0, step = 0;  // Slider, Number: a range if max > min
     bool whole = false;                 // no fraction
     PathKind path_kind = PathKind::Folder;
-    std::string filter;                  // "SNES ROM|*.sfc;*.smc"
-    std::string separator = ",";         // Keys
-    size_t max_keys = 0;                 // Keys: 0 no limit
-    bool mouse = false;                  // Keys: also takes mouse buttons ("MouseLeft", "MouseRight", "MouseMiddle")
-    bool chords = false;  // Keys: Shift and Ctrl wait for the key that comes with them (KeyInput::shift, ctrl)
+    std::string filter;           // "SNES ROM|*.sfc;*.smc"
+    std::string separator = ",";  // Keys
+    size_t max_keys = 0;          // Keys: 0 no limit
+    bool mouse = false;           // Keys: also takes mouse buttons ("MouseLeft", "MouseRight", "MouseMiddle")
+    bool chords = false;          // Keys: Shift and Ctrl wait for the key that comes with them (KeyInput::shift, ctrl)
     std::vector<std::string> key_names;  // Keys: allowed names, empty: any
     size_t max_length = 0;               // Text: bytes, 0 no limit
     std::string forbidden;               // Text: characters that may not occur

@@ -1,0 +1,24 @@
+# Checks that find bugs, no style: the list of the games (re-playbook/templates/.clang-tidy). Off here too: roundings and
+# float loops (the launcher draws with both) and the order of fields. The lint job in .github/workflows/ci.yml runs it.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-branch-clone,
+  -bugprone-dynamic-static-initializers,
+  -bugprone-exception-escape,
+  -bugprone-incorrect-roundings,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.FloatLoopCounter,
+  -clang-analyzer-valist.*,
+  -performance-enum-size,
+  -performance-no-int-to-ptr,
+  -performance-inefficient-string-concatenation,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: '*'
+HeaderFilterRegex: "(include/re|src|sdl|tests)/"
+ExcludeHeaderFilterRegex: '[\\/]third_party[\\/]'
