@@ -334,7 +334,8 @@ int l_random(lua_State* L) {
     uint64_t r = h->next_random();
     if (range >= 0xFFFFFFFFull) r = (r << 32) | h->next_random();
     const uint64_t v = range == UINT64_MAX ? r : r % (range + 1);
-    lua_pushinteger(L, static_cast<lua_Integer>(static_cast<uint64_t>(low) + v));
+    const uint64_t drawn = static_cast<uint64_t>(low) + v;  // wraps around for a negative low
+    lua_pushinteger(L, static_cast<lua_Integer>(drawn));
     return 1;
 }
 
