@@ -62,9 +62,16 @@ RE_TEST(ci_path_finds_any_case) {
     ::mkdir((base + "/Ci").c_str(), 0777);
     ::mkdir((base + "/Ci/DATA").c_str(), 0777);
     if (FILE* f = std::fopen((base + "/Ci/DATA/frogPond.rbx").c_str(), "wb")) std::fclose(f);
-    check(re::ci_path(base + "/ci/Data/FrogPond.RBX") == base + "/Ci/DATA/frogPond.rbx", "every component");
-    check(re::ci_path(base + "\\CI\\data") == base + "/Ci/DATA", "backslashes and a folder");
-    check(re::ci_path(base + "/ci/data/New/Save.dat") == base + "/Ci/DATA/New/Save.dat", "missing rest as given");
+    // The usual file system of macOS ignores case itself: every spelling opens, so the path keeps the given one.
+    struct stat st;
+    const bool any_case = ::stat((base + "/ci/data").c_str(), &st) == 0;
+    const auto expect = [&](const std::string& path, const char* given, const char* on_disk, const char* what) {
+        check(re::ci_path(base + path) == base + (any_case ? given : on_disk), what);
+    };
+    expect("/ci/Data/FrogPond.RBX", "/ci/Data/FrogPond.RBX", "/Ci/DATA/frogPond.rbx", "every component");
+    expect("\\CI\\data", "/CI/data", "/Ci/DATA", "backslashes and a folder");
+    expect("/ci/data/New/Save.dat", "/ci/data/New/Save.dat", "/Ci/DATA/New/Save.dat", "missing rest as given");
+    check(::stat(re::ci_path(base + "/ci/Data/FrogPond.RBX").c_str(), &st) == 0, "the found file opens");
     check(re::ci_path("") == "", "empty");
 #endif
 }
