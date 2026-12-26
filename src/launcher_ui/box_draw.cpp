@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// The design language "Big Box": layout and every control with its states. All numbers are units of the design
-// (pixels at 96 dpi), the canvas transform scales them. A render pass draws and collects the items that react.
+// The design language of the launcher (title picture and spine): layout and every control with its states. All numbers
+// are units of the design (pixels at 96 dpi), the canvas transform scales them. A render pass draws and collects the
+// items that react.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -73,6 +74,8 @@ struct Pass {
     int layer = 0, scroll = 0;
 
     Rect anchor{};  // the choice whose list is open
+    // Where a message goes: a free part of the foot, or with its lower edge at notice_above.h.
+    Rect notice_row{}, notice_above{};
     std::map<std::string, std::string> key_errors{};
 
     float body() const { return compact ? 13.5f : 15; }
@@ -642,86 +645,138 @@ struct Pass {
         return m.picture.empty() ? t.title : m.picture;
     }
 
-    void box(const Rect& r, float open) {
-        const float sw = compact ? 24.0f : 50.0f;
-        const Rect front{r.x + sw, r.y, r.w - sw, r.h};
-        // Seen from the lower left: the spine and the bottom run back from the front, the shadow has the shape of all
-        // three.
-        const float drop = sw * std::tan(14 * 3.14159265f / 180);
-        const float low = front.bottom() + drop, back = front.right() - sw;
-        c.save();
-        c.transform(Matrix::translate(16, 16));
-        c.polygon({{front.x, r.y},
-                   {front.right(), r.y},
-                   {front.right(), front.bottom()},
-                   {back, low},
-                   {r.x, low},
-                   {r.x, r.y + drop}},
-                  0x55000000u);
-        c.restore();
-        // the bottom, a little lighter than the spine, so that it shows on a dark table too
-        c.polygon({{front.x, front.bottom()}, {front.right(), front.bottom()}, {back, low}, {r.x, low}},
-                  mix(t.dark, t.light, 0.16f));
+    // The title picture very small, so that drawn large it is soft: the ground of the spine.
+    const Picture& soft_picture() {
+        const Picture& from = title_picture();
+        if (m.soft_of == from.argb.data() || from.empty()) return m.soft;
+        m.soft_of = from.argb.data();
+        constexpr int kWide = 12;
+        const int tall = std::max(1, std::min(from.height, kWide * from.height / from.width));
+        m.soft = {kWide, tall, std::vector<uint32_t>(static_cast<size_t>(kWide) * tall)};
+        for (int y = 0; y < tall; ++y)
+            for (int x = 0; x < kWide; ++x) {
+                const int x0 = x * from.width / kWide, x1 = std::max(x0 + 1, (x + 1) * from.width / kWide);
+                const int y0 = y * from.height / tall, y1 = std::max(y0 + 1, (y + 1) * from.height / tall);
+                uint64_t sum[3] = {}, count = 0;
+                for (int sy = y0; sy < y1; ++sy)
+                    for (int sx = x0; sx < x1; ++sx, ++count)
+                        for (int k = 0; k < 3; ++k)
+                            sum[k] += from.argb[static_cast<size_t>(sy) * from.width + sx] >> (8 * k) & 255;
+                uint32_t mean = 0xFF000000u;
+                for (int k = 0; k < 3; ++k) mean |= static_cast<uint32_t>(sum[k] / count) << (8 * k);
+                m.soft.argb[static_cast<size_t>(y) * kWide + x] = mean;
+            }
+        return m.soft;
+    }
 
-        // the spine, slanted
-        const std::string name = t.name.empty() ? l.info.title : t.name;
-        c.save();
-        c.transform(Matrix::around(front.x, r.y, Matrix::skew_y(-14)));
-        c.rect({r.x, r.y, sw, r.h}, t.dark);
-        const float icon = compact ? 18.0f : 32.0f;
-        float y = r.y + (compact ? 8.0f : 18.0f);
-        if (!t.icon.empty()) {
-            c.image(t.icon, {r.x + (sw - icon) / 2, y, icon, icon});
-            y += icon + 16;
-        }
-        const TextStyle spine = style(Face::NarrowExtraBold, compact ? 15.0f : 24.0f, 0.01f);
-        c.transform(Matrix::translate(r.x + sw / 2 - spine.size * 0.35f, y) * Matrix::rotate(90));
-        c.text_at(0, 0, c.fit(name, spine, r.bottom() - y - 12), spine, t.light);
-        c.restore();
+    void re_badge(const Rect& r, float size) {
+        const TextStyle mark = style(Face::NarrowExtraBold, size);
+        c.round_rect(r, 5, rgb(0xC41E24));
+        centred(r.moved(0, -1), "re", mark, kPaper);
+    }
 
-        c.save();
-        c.clip(front);
+    std::string game_name() const { return t.name.empty() ? l.info.title : t.name; }
+
+    // The name of the game in type, as large as w allows.
+    void set_name(float x, float y, float w, float size) {
+        TextStyle face = style(Face::Black, size, -0.03f);
+        face.size = std::min(face.size, face.size * w / std::max(1.0f, c.text_width(game_name(), face)));
+        c.text(x + 3, y + 3, game_name(), face, t.dark);
+        c.text(x, y, game_name(), face, t.hot);
+    }
+
+    // The main view: the title picture without a frame, from edge to edge of the window.
+    void title_side(const Rect& r) {
         const Picture& title = title_picture();
+        c.save();
+        c.clip(r);
         if (title.empty())
-            c.rect(front, t.main);
+            c.rect(r, t.main);
         else
-            c.cover(title, front, t.title_focus_x, t.title_focus_y);
-        // lettering at the top
-        const float lx = front.x + front.w * 0.05f, ly = front.y + front.h * 0.03f;
-        const float lw = lerp(std::min(front.w * 0.74f, 430.0f), front.w * 0.88f, open);
-        if (!t.lettering.empty()) {
-            c.image(t.lettering, {lx, ly, lw, lw * float(t.lettering.height) / float(t.lettering.width)});
+            c.cover(title, r, t.title_focus_x, t.title_focus_y);
+        const float lx = r.x + r.w * 0.04f, ly = r.y + r.h * 0.04f, lw = r.w * 0.92f;
+        if (t.lettering.empty()) {
+            set_name(lx, ly, lw, compact ? 52.0f : 88.0f);
         } else {
-            TextStyle face = style(Face::Black, 64, -0.03f);
-            face.size = std::min(face.size, face.size * lw / std::max(1.0f, c.text_width(name, face)));
-            c.text(lx + 3, ly + 3, name, face, t.dark);
-            c.text(lx, ly, name, face, t.hot);
+            // Wide lettering fills the width, a stacked one stops at a third of the height.
+            const float ratio = float(t.lettering.height) / float(t.lettering.width);
+            const float w = std::min(lw, r.h * 0.33f / ratio);
+            c.image(t.lettering, {r.cx() - w / 2, ly, w, w * ratio});
         }
-        // the strip at the foot
-        const float sh = compact ? 28.0f : 44.0f;
-        const Rect strip{front.x, front.bottom() - sh, front.w, sh};
-        c.rect(strip, t.light);
-        const bool shut = open > 0.5f;
-        const TextStyle mark = style(Face::NarrowExtraBold, compact ? 14.0f : shut ? 15.0f : 19.0f);
-        const float mw = c.text_width("re", mark) + 18, mh = mark.size * 1.35f + 2;
-        const float mx = shut ? strip.cx() - mw / 2 : strip.x + 16;
-        c.round_rect({mx, strip.cy() - mh / 2, mw, mh}, 5, rgb(0xC41E24));
-        centred({mx, strip.cy() - mh / 2 - 1, mw, mh}, "re", mark, kPaper);
-        if (!shut) {
-            const TextStyle ver = style(Face::NarrowBold, compact ? 12.0f : 15.0f);
-            const std::string version = t.version.empty() ? "Launcher " + l.info.version : t.version;
-            text(mx + mw + 12, strip.cy() - Canvas::line_height(ver) / 2,
-                 c.fit(version, ver, strip.right() - mx - mw - (compact ? 60.0f : 150.0f)), ver, kInk);
+        // The lines of the foot stay readable on any picture.
+        constexpr int kSteps = 12;
+        const float shade = compact ? 48.0f : 90.0f;
+        for (int i = 0; i < kSteps; ++i)
+            c.rect({r.x, r.bottom() - shade * float(kSteps - i) / kSteps, r.w, shade / kSteps + 0.5f},
+                   with_alpha(0, 150 * (i + 1) / kSteps));
+        const Rect badge = compact ? Rect{r.x + 12, r.bottom() - 34, 28, 22} : Rect{r.x + 22, r.bottom() - 48, 36, 28};
+        re_badge(badge, compact ? 14.0f : 19.0f);
+        const TextStyle ver = style(Face::NarrowBold, compact ? 12.0f : 15.0f);
+        const std::string version = t.version.empty() ? "Launcher " + l.info.version : t.version;
+        text(badge.right() + 11, badge.cy() - Canvas::line_height(ver) / 2,
+             c.fit(version, ver, r.w - badge.w - (compact ? 150.0f : 270.0f)), ver, kPaper);
+        c.restore();
+    }
+
+    // The page view: the spine of the game's case. A click on it goes back.
+    void spine(const Rect& r) {
+        c.rect(r.moved(10, 14), 0x55000000u);
+        c.rect(r, rgb(0x0C0D0F));
+        const Rect paper{r.x + 5, r.y, r.w - 10, r.h};
+        const Picture& ground = soft_picture();
+        if (title_picture().empty())
+            c.rect(paper, t.dark);
+        else
+            c.cover(ground, paper, t.title_focus_x, t.title_focus_y);
+        const State st = state("spine");
+        c.rect(paper, with_alpha(0, st.hover ? 70 : 110));
+
+        // The name reads from the top down, in the part above the badge.
+        const float foot = 56, long_side = r.h - foot - 28, across = paper.w - 8;
+        c.save();
+        c.clip(paper);
+        c.transform(Matrix::translate(r.cx(), r.y + 28 + long_side / 2) * Matrix::rotate(90));
+        const Picture& name = t.spine.empty() ? t.lettering : t.spine;
+        if (!name.empty()) {
+            const float k = std::min(across / float(name.height), long_side / float(name.width));
+            const float w = float(name.width) * k, h = float(name.height) * k;
+            c.image(name, {-w / 2, -h / 2, w, h});
+        } else {
+            TextStyle face = style(Face::NarrowExtraBold, 40, 0.01f);
+            const float wide = c.text_width(game_name(), face);
+            face.size = std::min(face.size, face.size * long_side / std::max(1.0f, wide));
+            c.text_at(-c.text_width(game_name(), face) / 2, face.size * 0.35f, game_name(), face, kPaper);
         }
         c.restore();
+        re_badge({r.cx() - 17, r.bottom() - 40, 34, 26}, 16);
 
-        // Play, at the bottom right of the front, over its edge
-        const float closed_d = compact ? 122.0f : 210.0f, open_d = 124.0f;
-        const float d = lerp(closed_d, compact ? closed_d : open_d, open);
-        const float cx = lerp(front.right() + (compact ? 14.0f : 30.0f) - closed_d / 2, front.cx(), open);
-        const float cy = front.bottom() - lerp(14, compact ? 14.0f : 62.0f, open) - d / 2;
-        play_star(cx, cy, d, lerp(compact ? 33.0f : 56.0f, compact ? 33.0f : 34.0f, open),
-                  !compact && open < 0.5f ? 22.0f : 14.0f);
+        // The plastic: light along the left edge, dark where the front and the back fold away.
+        c.rect({r.x + 1, r.y, 1.5f, r.h}, with_alpha(kPaper, 60));
+        c.rect({r.right() - 2.5f, r.y, 1.5f, r.h}, with_alpha(kPaper, 30));
+        c.rect({paper.x, r.y, 1.5f, r.h}, 0x88000000u);
+        c.rect({paper.right() - 1.5f, r.y, 1.5f, r.h}, 0x88000000u);
+        c.rect({r.x + r.w * 0.17f, r.y, r.w * 0.07f, r.h}, with_alpha(kPaper, 26));
+        BoxView::Impl* im = &m;
+        add("spine", r, [im] { im->leave_page(); }).focusable = false;
+    }
+
+    // Between the two: the picture slides together into the spine.
+    void side(float open) {
+        const float w = m.width * (compact ? 0.50f : 0.53f);
+        const Rect full{0, 0, w, m.height}, shut{kSpineX, kSpineY, kSpineWidth, m.height - kSpineY * 2};
+        if (open >= 1) {
+            spine(shut);
+        } else {
+            title_side({lerp(full.x, shut.x, open), lerp(full.y, shut.y, open), lerp(full.w, shut.w, open),
+                        lerp(full.h, shut.h, open)});
+        }
+    }
+
+    // Play sits on the edge of the picture, in a page view on the corner of the sheet. Drawn after both.
+    void play_on_top(float open) {
+        if (compact) return play_star(m.width * 0.50f - 47, m.height - 79, 122, 33, 14);
+        play_star(lerp(m.width * 0.53f - 78, m.width - 80, open), lerp(m.height - 150, m.height - 68, open),
+                  lerp(210, 104, open), lerp(56, 28, open), lerp(22, 11, open));
     }
 
     // ---- main view ----
@@ -974,9 +1029,11 @@ struct Pass {
         });
         button("exit", area.x + button_width(save) + 12, exit_y, m.tr("Exit"), true, true, [im] { im->exit(); });
         const float left = area.x + button_width(save) + 12 + button_width(m.tr("Exit")) + 12;
+        notice_row = {left, exit_y, area.right() - left, button_height()};
+        notice_above = {area.x, 0, area.w, exit_y - 10};
         const auto list = hint_list({"move", "choose", "play"});
         const Color color = m.dark_table() ? t.light : t.dark;
-        if (hints(list, 0, 0, color, false, false) <= area.right() - left)
+        if (notice_text().empty() && hints(list, 0, 0, color, false, false) <= area.right() - left)
             hints(list, area.right(), exit_y + (button_height() - 17.5f) / 2, color, true, true);
     }
 
@@ -1243,6 +1300,17 @@ struct Pass {
         return at + h + 26 - y;
     }
 
+    // Where a message goes on a page: between Back and Save, or above the foot and left of Play.
+    void lay_out_foot(const Rect& sheet, float foot_h, float x, float w) {
+        const float fy = sheet.bottom() - foot_h;
+        const float left = x + button_width(m.tr("Back")) + 20;
+        float right = compact ? x + w - button_width(m.tr("Play")) - 12 : std::min(x + w, m.width - kPlayRoom);
+        right -= button_width(m.tr("Save")) + 20;
+        notice_row = {left, fy + (foot_h - button_height()) / 2, right - left, button_height()};
+        const float edge = compact ? sheet.right() - 6 : m.width - kPlayRoom;
+        notice_above = {sheet.x + 6, 0, edge - sheet.x - 6, fy - 6};
+    }
+
     void page_view(const Rect& leaf, const std::vector<PageRef>& pages) {
         const float tab_h = compact ? 28.0f : 38.0f;
         const Rect sheet{leaf.x, leaf.y + tab_h, leaf.w, leaf.h - tab_h};
@@ -1259,6 +1327,7 @@ struct Pass {
         const Rect view{sheet.x, sheet.y, sheet.w, sheet.h - foot_h};
         const float px = compact ? 16.0f : 30.0f, py = compact ? 12.0f : 22.0f;
         const float x = sheet.x + px, w = sheet.w - px * 2;
+        lay_out_foot(sheet, foot_h, x, w);
 
         c.save();
         c.clip(view);
@@ -1306,7 +1375,8 @@ struct Pass {
                 y += button_height();
             }
         }
-        m.scroll_max = std::max(0.0f, y + py - start - view.h);
+        // The star of Play covers a corner of the sheet: the last row can be scrolled clear of it.
+        m.scroll_max = std::max(0.0f, y + py + (compact ? 0.0f : 26.0f) + notice_cover() - start - view.h);
         if (offset > m.scroll_max) m.scrolls[m.page] = m.scroll_max, m.dirty = m.animating = true;
         if (m.scroll_max > 0) {
             const float total = view.h + m.scroll_max, thumb = std::max(30.0f, view.h * view.h / total);
@@ -1321,12 +1391,8 @@ struct Pass {
         c.rect({sheet.x, fy, sheet.w, 1.5f}, 0x33000000u);
         const float by = fy + (foot_h - button_height()) / 2;
         BoxView::Impl* im = &m;
-        const std::string shut = m.tr("Close the box"), save = m.tr("Save"), play = m.tr("Play");
-        button("close", x, by, shut, true, false, [im] {
-            const std::string from = im->page;
-            im->go(false, "");
-            im->focus = "page:" + from;
-        });
+        const std::string shut = m.tr("Back"), save = m.tr("Save"), play = m.tr("Play");
+        button("close", x, by, shut, true, false, [im] { im->leave_page(); });
         float right = x + w;
         if (compact) {
             const float pw = button_width(play);
@@ -1338,6 +1404,8 @@ struct Pass {
             if (state("play").focus) ring({right, by, pw, button_height()});
             add("play", {right, by, pw, button_height()}, [im] { im->play(); });
             right -= 12;
+        } else {
+            right = std::min(right, m.width - kPlayRoom);  // the star lies on this corner
         }
         right -= button_width(save);
         button("save", right, by, save, !m.busy(), false, [im] {
@@ -1345,7 +1413,7 @@ struct Pass {
             if (im->launcher->save()) im->say(im->tr("Saved."), false);
         });
         const float room_left = x + button_width(shut) + 20, room = right - 20 - room_left;
-        const auto list = hint_list({"change", "page", "close"});
+        const auto list = hint_list({"change", "page", "back"});
         const float needed = hints(list, 0, 0, kInk, false, false);
         if (needed <= room && notice_text().empty())
             hints(list, room_left + (room - needed) / 2, fy + (foot_h - 17.5f) / 2, kInk, false, true);
@@ -1359,35 +1427,68 @@ struct Pass {
         return m.page_view && !m.busy() ? m.blocker() : std::string();
     }
 
+    struct NoticeLayout {
+        Rect box;
+        std::string title;
+        std::vector<std::string> lines;
+        float title_w = 0, px = 18, py = 0;
+        bool in_row = false;
+    };
+
+    // In the foot between the buttons, where the hints are. A longer one stands above the foot: it never lies on a
+    // button or on Play.
+    NoticeLayout notice_layout(const std::string& now) {
+        NoticeLayout n;
+        n.title = m.note.empty()
+                      ? (l.folder_state().ok && !l.problems(false).empty() ? m.tr("Check this") : m.tr("Not ready"))
+                  : m.note_bad ? m.tr("Problem")
+                               : m.tr("Done");
+        const TextStyle bold = style(Face::Black, body()), plain = style(Face::Regular, body());
+        const float line = Canvas::line_height(plain);
+        n.title_w = c.text_width(n.title, bold) + 8;
+        const float whole = c.text_width(now, plain) + n.title_w + n.px * 2 + 1;
+        if (whole <= notice_row.w && now.find('\n') == std::string::npos) {
+            n.in_row = true;
+            n.lines = {now};
+            n.py = (notice_row.h - line) / 2;
+            n.box = {m.page_view ? notice_row.cx() - whole / 2 : notice_row.right() - whole, notice_row.y, whole,
+                     notice_row.h};
+            return n;
+        }
+        n.py = 8;
+        const float widest = m.page_view && !compact ? std::min(560.0f, notice_above.w) : notice_above.w;
+        n.lines = c.wrap(now, plain, widest - n.px * 2 - n.title_w);
+        float text_w = 0;
+        for (const std::string& s : n.lines) text_w = std::max(text_w, c.text_width(s, plain));
+        const float w = std::min(widest, text_w + n.title_w + n.px * 2), h = line * float(n.lines.size()) + n.py * 2;
+        n.box = {notice_above.right() - w, notice_above.h - h, w, h};
+        return n;
+    }
+
+    // What a message above the foot hides of the page, so that the page can be scrolled clear of it.
+    float notice_cover() {
+        const std::string now = notice_text();
+        if (now.empty() || notice_above.w <= 0) return 0;
+        const NoticeLayout n = notice_layout(now);
+        return n.in_row ? 0 : n.box.h + 6;
+    }
+
     void notice() {
         const std::string now = notice_text();
         const float shown = m.anim("notice", now.empty() ? 0.0f : 1.0f, 0.16f);
         if (now.empty()) return;
-        const bool blocked = m.note.empty(), bad = blocked || m.note_bad;
-        const std::string title =
-            blocked      ? (l.folder_state().ok && !l.problems(false).empty() ? m.tr("Check this") : m.tr("Not ready"))
-            : m.note_bad ? m.tr("Problem")
-                         : m.tr("Done");
+        const NoticeLayout n = notice_layout(now);
+        const bool bad = m.note.empty() || m.note_bad;
         const TextStyle bold = style(Face::Black, body()), plain = style(Face::Regular, body());
-        const float px = m.page_view ? 18.0f : 20.0f, py = m.page_view ? 7.0f : 10.0f;
-        const float widest = m.page_view ? (compact ? m.width - 28 : 560.0f) : m.width * 0.8f;
-        const float title_w = c.text_width(title, bold) + 8;
-        const std::vector<std::string> lines = c.wrap(now, plain, widest - px * 2 - title_w);
-        float text_w = 0;
-        for (const std::string& s : lines) text_w = std::max(text_w, c.text_width(s, plain));
         const float line = Canvas::line_height(plain);
-        const float w = text_w + title_w + px * 2, h = line * float(lines.size()) + py * 2;
-        Rect r{(m.width - w) / 2, m.height - 22 - h, w, h};
-        if (m.page_view) r = {compact ? 14.0f : m.width - 140 - w, m.height - (compact ? 62.0f : 38.0f) - h, w, h};
-        if (m.page_view && compact) r.w = m.width - 28;
-        r.y += (1 - shown) * (m.height - r.y);
-        if (!m.page_view) c.rect(r.moved(7, 7), 0x44000000u);
+        const Rect r = n.box.moved(0, (1 - shown) * 12);
+        m.notice_box = c.device(r);
         c.rect(r, bad ? kRed : kPaper);
         c.frame(r, 3, kInk);
         const Color color = bad ? kPaper : kInk;
-        text(r.x + px, r.y + py, title, bold, color);
-        for (size_t i = 0; i < lines.size(); ++i)
-            text(r.x + px + title_w, r.y + py + line * float(i), lines[i], plain, color);
+        text(r.x + n.px, r.y + n.py, n.title, bold, color);
+        for (size_t i = 0; i < n.lines.size(); ++i)
+            text(r.x + n.px + n.title_w, r.y + n.py + line * float(i), n.lines[i], plain, color);
     }
 
     void list_popup() {
@@ -1507,6 +1608,7 @@ struct Pass {
 void BoxView::Impl::draw() {
     animating = false;
     items.clear();
+    notice_box = {};
     canvas.resize(canvas.width(), canvas.height());
     canvas.transform(Matrix::scale(scale, scale));
     const bool compact = width <= kSmallUpTo;
@@ -1520,19 +1622,21 @@ void BoxView::Impl::draw() {
     }
 
     canvas.clear(theme.table);
-    const float side = compact ? 12.0f : 40.0f, right = compact ? 16.0f : 46.0f, top = compact ? 14.0f : 38.0f;
-    const Rect area{side, top, width - side - right, height - top * 2};
+    const float right = compact ? 16.0f : 46.0f, top = compact ? 14.0f : 38.0f;
+    const float opened = anim("side", page_view ? 1.0f : 0.0f, 0.22f);
+    // A small window has no room for the spine.
+    const bool alone = compact && page_view;
+    if (!alone) p.side(compact ? 0.0f : opened);
     const float gap = compact ? 22.0f : 44.0f;
-    const float opened = anim("box", page_view ? 1.0f : 0.0f, 0.22f);
-    float box_w = area.w * lerp(compact ? 0.50f : 0.53f, 0.21f, opened);
-    if (compact && page_view) box_w = 0;
-    if (box_w > 0) p.box({area.x, area.y, box_w, area.h}, opened);
-    const float x = box_w > 0 ? area.x + box_w + gap - (page_view && !compact ? 26.0f : 0) : area.x;
-    const Rect rest{x, area.y, area.right() - x, area.h};
+    const float main_x = width * (compact ? 0.50f : 0.53f) + gap;
+    const float page_x = compact ? 12.0f : kSpineX + kSpineWidth + 24;
+    const float x = alone ? page_x : compact ? main_x : lerp(main_x, page_x, opened);
+    const Rect rest{x, top, width - right - x, height - top * 2};
     if (page_view)
         p.page_view(rest, pages());
     else
         p.main_view(rest);
+    if (!alone) p.play_on_top(compact ? 0.0f : opened);
     p.list_popup();
     p.notice();
     p.dialog();

@@ -70,7 +70,7 @@ void add_german(Texts& texts) {
         {"Save", "Speichern"},
         {"Exit", "Beenden"},
         {"Close", "Schließen"},
-        {"Close the box", "Schachtel zu"},
+        {"Back", "Zurück"},
         {"Browse", "Wählen"},
         {"Game", "Spiel"},
         {"Settings", "Einstellungen"},
@@ -144,7 +144,7 @@ std::vector<std::string> theme_problems(const Theme& t) {
     need("light on dark (spine)", t.light, t.dark, 4.5);
     need("ink on light (strip)", kInk, t.light, 4.5);
     need("dark on hot (choice under the pointer)", t.dark, t.hot, 4.5);
-    need("ink on hot (buttons beside the box)", kInk, t.hot, 4.5);
+    need("ink on hot (buttons beside the picture)", kInk, t.hot, 4.5);
     need("on_play on play", t.on_play, t.play, 3);
     const bool dark = contrast(t.table, kPaper) > contrast(t.table, kInk);
     need("focus ring on the table", dark ? t.hot : kBlue, t.table, 3);
@@ -232,6 +232,12 @@ void BoxView::Impl::go(bool to_page, const std::string& page_id) {
     page_view = to_page;
     if (!page_id.empty()) page = page_id;
     dirty = true;
+}
+
+void BoxView::Impl::leave_page() {
+    const std::string from = page;
+    go(false, "");
+    focus = "page:" + from;
 }
 
 void BoxView::Impl::focus_first() {
@@ -826,9 +832,7 @@ void BoxView::key(const KeyInput& k) {
                 m.open.clear();
                 m.dirty = true;
             } else if (m.page_view) {
-                const std::string from = m.page;
-                m.go(false, "");
-                m.focus = "page:" + from;
+                m.leave_page();
             } else {
                 m.exit();
             }
@@ -910,6 +914,11 @@ std::optional<Rect> BoxView::item_box(const std::string& id) const {
     const Item* i = impl_->item(id);
     if (!i) return std::nullopt;
     return i->box;
+}
+
+std::optional<Rect> BoxView::notice_box() const {
+    if (impl_->notice_box.w <= 0) return std::nullopt;
+    return impl_->notice_box;
 }
 
 // ---- View ----

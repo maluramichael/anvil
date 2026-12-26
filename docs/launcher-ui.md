@@ -1,7 +1,7 @@
 # Launcher view (`anvil::launcher_ui`)
 
-The look and the window of the launcher, in the design language "Big Box": the launcher is the box the game came in.
-It draws the model of the [launcher core](launcher.md). A game gives a theme (data) and hooks (code) and draws nothing
+The look and the window of the launcher: on the main view a title picture from edge to edge on the left, on a page of
+settings only the spine of the game's case. A click on the spine, "Back" and Esc lead back. It draws the model of the [launcher core](launcher.md). A game gives a theme (data) and hooks (code) and draws nothing
 itself. Windows (XP and up) uses plain Win32, Linux and macOS use SDL (`-DANVIL_SDL=ON`).
 
 The sample `samples/launcher/` (the invented game "Lantern Harbor") uses every control once. Start a game's launcher as
@@ -15,6 +15,8 @@ a copy of it.
 add_executable(mygame-launcher WIN32 launcher/main.cpp launcher/mygame.cpp)
 target_link_libraries(mygame-launcher PRIVATE anvil::launcher_ui)
 anvil_embed(mygame-launcher mygame_title launcher/title.png)  # pictures live inside the exe
+anvil_embed(mygame-launcher mygame_lettering launcher/lettering.png)
+anvil_embed(mygame-launcher mygame_spine launcher/spine.png)
 anvil_embed(mygame-launcher mygame_icon launcher/icon.png)
 ```
 
@@ -33,7 +35,7 @@ anvil_embed(mygame-launcher mygame_icon launcher/icon.png)
 | `workshop` | Workshop | developer switches for one start, shows the command line |
 
 A page without a visible control disappears. A page with another id gets your title and stands before Mods. Controls of
-page `""` (the game folder first of all) appear below the pieces on the closed box.
+page `""` (the game folder first of all) appear below the pieces on the main view.
 
 **3. Give the theme.**
 
@@ -42,6 +44,8 @@ re::launcher::ui::Theme theme() {
     re::launcher::ui::Theme t;
     t.main = re::launcher::ui::rgb(0x2F7D6D);  // dark, light, on_main, hot, table, play, on_play
     re::launcher::ui::decode_png(mygame_title, mygame_title_size, &t.title);
+    re::launcher::ui::decode_png(mygame_lettering, mygame_lettering_size, &t.lettering);
+    re::launcher::ui::decode_png(mygame_spine, mygame_spine_size, &t.spine);
     re::launcher::ui::decode_png(mygame_icon, mygame_icon_size, &t.icon);
     return t;
 }
@@ -49,9 +53,10 @@ re::launcher::ui::Theme theme() {
 
 | Field | What it is |
 |---|---|
-| `title` | front of the box, a screenshot of the game, no drawing; also works cropped to portrait (`title_focus_x/y`), nothing important bottom right |
+| `title` | left side of the main view, portrait 0.85 wide per high, about 940x1110: a screenshot or a picture composed from the game's own art, without the name. Nothing important in the top fifth (lettering) and bottom right (Play); `title_focus_x/y` says what stays when cropped |
 | `lettering` | the game's name with transparent background; without it the name is set in type |
-| `icon` | spine and window |
+| `spine` | the name in one line for the spine, transparent, cropped tight; without it `lettering` is used |
+| `icon` | window |
 | colours | see `theme.h`; `theme_problems()` names pairs that are too hard to read, test it |
 | `name`, `version`, `folder_hint`, `piece_lines` | a few words |
 
@@ -121,6 +126,7 @@ its own button (now "Stop") reacts.
 
 - Under the pieces it says whether the game is there. What `check_folder` says beyond the plain "Ready to play."
   (the version found, a warning about an unknown one) stands there too.
+- A message stands in the foot between the buttons, a long one above the foot; it never covers a button.
 - Layout for large windows and for up to 820 wide, down to 640x480; high DPI; motion off in unattended runs, when the
   system asks for it and on slow machines.
 - Keyboard: arrows, Tab, Enter, Space, Esc, PgUp/PgDn (pages), Ctrl+F (search all pages), Ctrl+Enter (Play),

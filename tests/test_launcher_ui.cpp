@@ -230,7 +230,7 @@ Picture around(Rig& rig, const std::string& item, float l = 8, float t = 8, floa
 
 // ---- every control and state ----
 
-// "Ready to play." says nothing the box does not; a version found or a warning about the folder is shown.
+// "Ready to play." says nothing the view does not; a version found or a warning about the folder is shown.
 RE_TEST(launcher_ui_shows_what_the_game_says_about_its_folder) {
     const auto picture = [](Severity severity, const std::string& text) {
         Rig rig;
@@ -591,10 +591,45 @@ RE_TEST(launcher_ui_screens) {
     }
 }
 
+// A message lay on Save and under Play once: it keeps clear of every button, in both views and sizes.
+RE_TEST(launcher_ui_message_place) {
+    const std::string texts[] = {
+        "Saved.", "The setting \"Window size\" was not understood: type it like 1600 x 1000, with a cross between."};
+    for (const bool small : {false, true})
+        for (const char* page : {"", "game"})
+            for (const char* language : {"en", "de"})
+                for (const std::string& text : texts) {
+                    Rig rig(small ? 640 : 1180, small ? 480 : 740);
+                    rig.game->texts.language = language;
+                    rig.view.refresh();
+                    if (*page) rig.open(page);
+                    rig.view.message(text == texts[0] ? Severity::Ok : Severity::Warning, text);
+                    rig.view.render();
+                    const std::string where =
+                        std::string(small ? "small " : "large ") + page + " " + language + ": " + text.substr(0, 6);
+                    const std::optional<Rect> at = rig.view.notice_box();
+                    check(at.has_value(), "a message is shown, " + where);
+                    if (!at) continue;
+                    check(at->x >= 0 && at->right() <= float(small ? 640 : 1180) && at->y >= 0, "inside, " + where);
+                    for (const char* button : {"save", "play", "exit", "close"}) {
+                        const std::optional<Rect> r = rig.view.item_box(button);
+                        if (!r) continue;
+                        const Rect both = at->intersect(*r);
+                        check(both.w <= 0 || both.h <= 0, std::string("clear of ") + button + ", " + where);
+                    }
+                }
+}
+
 RE_TEST(launcher_ui_messages) {
     Rig rig(1180, 740, 0.5f);
     rig.view.message(Severity::Ok, "Saved.");
     screen(rig, "message");
+    {
+        Rig page(1180, 740, 0.5f);
+        page.open("game");
+        page.view.message(Severity::Ok, "Saved.");
+        screen(page, "message-page");
+    }
     rig.view.tick(5);
     rig.view.message(Severity::Error, "The game could not be started: access denied.");
     screen(rig, "dialog-problem");
@@ -670,8 +705,18 @@ RE_TEST(launcher_ui_walk) {
     const std::string on_third = rig.view.focused();
     check(rig.view.item_box(on_third).has_value(), "PgDn keeps a focus");
     rig.key(Key::Escape);
-    check(rig.view.item_box("save") && !rig.view.item_box("close"), "Esc closes the box");
+    check(rig.view.item_box("save") && !rig.view.item_box("close"), "Esc goes back to the main view");
     check(rig.view.focused().rfind("page:", 0) == 0, "back on the piece, is " + rig.view.focused());
+
+    // The spine beside a page goes back with a click, the keyboard has Esc and the button for it.
+    check(!rig.view.item_box("spine"), "no spine beside the picture");
+    rig.open("sound");
+    check(rig.view.item_box("spine").has_value(), "a page has the spine beside it");
+    const std::vector<std::string> on_page = rig.view.items();
+    check(std::find(on_page.begin(), on_page.end(), "spine") == on_page.end(), "the spine takes no focus");
+    check(rig.box("save").right() < rig.box("play").x, "Save stays clear of Play");
+    rig.click("spine");
+    check(rig.view.item_box("page:sound").has_value(), "a click on the spine goes back");
 
     // Every control of every page is reached with Tab, and the focus stays visible.
     for (const Page& page : rig.game->model.visible_pages()) {
@@ -719,7 +764,7 @@ RE_TEST(launcher_ui_play_and_close) {
     keys.key(Key::Play);
     check(!keys.game->started.empty(), "Ctrl+Enter and Start play too");
     keys.key(Key::Escape);
-    check(keys.view.closing(), "Esc on the closed box leaves");
+    check(keys.view.closing(), "Esc on the main view leaves");
 }
 
 RE_TEST(launcher_ui_switches) {

@@ -89,7 +89,7 @@ ui::Theme theme() {
     t.title = picture(lantern_title, lantern_title_size);
     t.lettering = picture(lantern_lettering, lantern_lettering_size);
     t.icon = picture(lantern_icon, lantern_icon_size);
-    t.title_focus_x = 0.35f;  // the lighthouse stays when the box is narrow
+    t.title_focus_x = 0.35f;  // the lighthouse stays when the picture is cropped
     t.folder_hint = "Choose the folder with lantern.dat in it.";
     return t;
 }

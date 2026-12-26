@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// The view of the launcher in the design language "Big Box": the launcher is the box the game came in. It draws the
-// model of re::launcher::Launcher; a game sets a theme and hooks and draws nothing by itself, unless it adds a control
-// of its own (CustomControl). See docs/launcher.md.
+// The view of the launcher: a title picture from edge to edge on the left, on a page of settings only the spine of the
+// game's case. It draws the model of re::launcher::Launcher; a game sets a theme and hooks and draws nothing by
+// itself, unless it adds a control of its own (CustomControl). See docs/launcher.md.
 //
 //   re::launcher::ui::BoxView view(my_theme());
 //   MyLauncher launcher(my_info(), view);
@@ -124,6 +124,7 @@ public:
     bool focus(const std::string& item);
     std::vector<std::string> items() const;                       // what can take the focus now
     std::optional<Rect> item_box(const std::string& item) const;  // in real pixels
+    std::optional<Rect> notice_box() const;                       // the message on the screen, in real pixels
 
     // ---- View ----
     void refresh() override;

@@ -23,6 +23,8 @@ constexpr Color kGrey = rgb(0x4F5058);
 constexpr Color kOff = rgb(0x75767C);
 
 constexpr float kMinWidth = 640, kMinHeight = 480, kSmallUpTo = 820;
+// The spine of the page view, and the room its Play star needs at the right edge of the window.
+constexpr float kSpineX = 40, kSpineY = 38, kSpineWidth = 72, kPlayRoom = 152;
 
 // One thing on the screen that reacts, rebuilt with every render().
 struct Item {
@@ -104,6 +106,7 @@ struct BoxView::Impl {
     int answer = -1;
     std::string note;
     bool note_bad = false;
+    Rect notice_box;  // where the message lies, real pixels; empty without one
     double note_left = 0;
     std::map<std::string, float> anims;
     bool animating = false;
@@ -121,7 +124,9 @@ struct BoxView::Impl {
     std::map<std::string, std::shared_ptr<CustomControl>> custom;
     std::vector<Item> items;
     std::string picture_folder = "\x01";
-    Picture picture;  // title picture from the player's data
+    Picture picture;                    // title picture from the player's data
+    Picture soft;                       // the shown title picture, blurred, for the spine
+    const uint32_t* soft_of = nullptr;  // the pixels it was made from
 
     Impl(BoxView& v, Theme t) : self(v), theme(std::move(t)) {}
 
@@ -140,6 +145,7 @@ struct BoxView::Impl {
     const Item* item(const std::string& id) const;
     void say(const std::string& text, bool bad);
     void go(bool to_page, const std::string& page_id);
+    void leave_page();  // back to the main view, the focus on the page's piece
     void focus_first();
     void navigate(int dx, int dy);
     void activate(const std::string& id);
