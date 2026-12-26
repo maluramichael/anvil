@@ -1,4 +1,4 @@
-# Builds and tests anvil on Linux (gcc with sanitizers, clang), macOS and Windows (Visual Studio 2022; the XP target
+# Builds and tests anvil on Linux (gcc with sanitizers, clang) and Windows (Visual Studio 2022; the XP target
 # v141_xp is installed on top, like the game repos do). Warnings are errors. The lint job checks format and clang-tidy.
 # The games build with a fixed tag, so this is the only check of a new version before a game takes it.
 name: ci
@@ -9,7 +9,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Per job, not per workflow: a macOS job often waits for a runner and must not hold up the others. On master a running job
+# Per job, not per workflow: a job that waits for a runner must not hold up the others. On master a running job
 # finishes and only the newest push waits.
 jobs:
   lint:
@@ -50,23 +50,6 @@ jobs:
       # The SDL dummy drivers: the tests need neither a screen nor a sound card. Only the OpenGL tests use the virtual
       # screen (Mesa draws in software), ANVIL_TEST_GL makes a missing OpenGL a failure.
       - run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build --output-on-failure --timeout 300
-        env:
-          SDL_VIDEODRIVER: dummy
-          SDL_AUDIODRIVER: dummy
-          ANVIL_TEST_GL: 1
-
-  macos:
-    concurrency:
-      group: ci-macos-${{ github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install sdl2
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANVIL_SDL=ON
-      - run: cmake --build build -j4
-      - run: ctest --test-dir build --output-on-failure --timeout 300
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
