@@ -32,7 +32,7 @@ anvil_embed(mygame-launcher mygame_icon launcher/icon.png)
 | `controls` | Controls | keys, mouse, controller |
 | `online` | Online | lobby, servers |
 | `mods` | Mods | `use_mods` and a `Kind::List` control with id `mods` |
-| `cheats` | Cheats | what helps testing or cheating and a player may want: teleporter, stronger car |
+| `cheats` | Cheats | only for a launcher whose game has no F10 menu yet. Otherwise one check "Cheats" on the page `game`, which shows the tab Cheats of the F10 menu |
 | `workshop` | Workshop | start switches, shows the command line. Not for a released launcher: developer switches (direct start, autopilot, screenshots) stay on the command line |
 
 A page without a visible control disappears. A page with another id gets your title and stands before Mods. Controls of
