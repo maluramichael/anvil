@@ -803,7 +803,8 @@ RE_TEST(launcher_ui_scrolls_without_drawing_each_event) {
     for (int i = 0; i < 50; ++i) {
         rig.view.wheel(320, 240, -0.1f);
         rig.view.pointer(Pointer::Move, 320, 240 + float(i % 2));
-        check(rig.view.item_box(last)->y == before.y, "neither wheel nor move draws, the next frame shows them all");
+        check(rig.view.item_box(last).value_or(Rect{}).y == before.y,
+              "neither wheel nor move draws, the next frame shows them all");
     }
     check(rig.view.dirty(), "a frame is asked for");
     check(rig.box(last).y < before.y - 50, "all events count");
