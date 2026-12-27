@@ -76,7 +76,7 @@ one-time switch and is never remembered.
 | more switches | `as_switch("", Form::Raw)` | split like a command line, then quoted again |
 
 `uncovered_switches()` and `uncovered_keys()` let a game's test fail when the engine gains a switch or ini key that
-has no control.
+has no control. The test names the developer switches that stay on the command line on purpose.
 
 ## Behaviour
 

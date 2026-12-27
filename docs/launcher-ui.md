@@ -32,7 +32,8 @@ anvil_embed(mygame-launcher mygame_icon launcher/icon.png)
 | `controls` | Controls | keys, mouse, controller |
 | `online` | Online | lobby, servers |
 | `mods` | Mods | `use_mods` and a `Kind::List` control with id `mods` |
-| `workshop` | Workshop | developer switches for one start, shows the command line |
+| `cheats` | Cheats | what helps testing or cheating and a player may want: teleporter, stronger car |
+| `workshop` | Workshop | start switches, shows the command line. Not for a released launcher: developer switches (direct start, autopilot, screenshots) stay on the command line |
 
 A page without a visible control disappears. A page with another id gets your title and stands before Mods. Controls of
 page `""` (the game folder first of all) appear below the pieces on the main view.
@@ -132,7 +133,8 @@ its own button (now "Stop") reacts.
 - Keyboard: arrows, Tab, Enter, Space, Esc, PgUp/PgDn (pages), Ctrl+F (search all pages), Ctrl+Enter (Play),
   Shift+Up/Down (move a mod), Backspace (clear a key).
 - Controller: D-pad or left stick, A, B, LB/RB, Start. The hints name the device used last.
-- Mouse: hover and pressed states, sliders and mods by drag, wheel.
+- Mouse: hover and pressed states, sliders, mods and the scroll bar by drag, wheel. Events only change the state, the
+  next frame shows them all: do not call `render()` per event in a window of your own.
 - Disabled controls take the focus and say why, a wrong value turns Play off and names it.
 - Questions, problems and messages of the core; German texts built in (game labels go into `texts`).
 - Switches: the core's, plus `-size WxH` and `-scale N`.

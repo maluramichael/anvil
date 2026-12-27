@@ -794,3 +794,72 @@ RE_TEST(launcher_ui_theme_and_png) {
 }
 
 }  // namespace
+
+RE_TEST(launcher_ui_scrolls_without_drawing_each_event) {
+    Rig rig(640, 300);
+    rig.open("workshop");
+    const std::string last = "defaults:workshop";
+    const Rect before = rig.box(last);
+    for (int i = 0; i < 50; ++i) {
+        rig.view.wheel(320, 240, -0.1f);
+        rig.view.pointer(Pointer::Move, 320, 240 + float(i % 2));
+        check(rig.view.item_box(last)->y == before.y, "neither wheel nor move draws, the next frame shows them all");
+    }
+    check(rig.view.dirty(), "a frame is asked for");
+    check(rig.box(last).y < before.y - 50, "all events count");
+}
+
+RE_TEST(launcher_ui_scroll_bar_is_dragged) {
+    Rig rig(640, 480);
+    rig.open("workshop");
+    const std::string last = "defaults:workshop";
+    const Rect bar = rig.box("scrollbar"), before = rig.box(last);
+    rig.view.pointer(Pointer::Down, bar.cx(), bar.y + 10);
+    check(rig.box(last).y == before.y, "holding the thumb does not move the page");
+    rig.view.pointer(Pointer::Move, bar.cx() - 100, bar.bottom() + 50);  // beside the bar, still held
+    check(rig.box(last).bottom() <= bar.bottom(), "dragged down to the end");
+    rig.view.pointer(Pointer::Move, bar.cx(), bar.y + 10);
+    check(rig.box(last).y == before.y, "and back to the top");
+    rig.view.pointer(Pointer::Up, bar.cx(), bar.y + 10);
+    rig.view.pointer(Pointer::Move, bar.cx(), bar.bottom());
+    check(rig.box(last).y == before.y, "released");
+    rig.view.pointer(Pointer::Down, bar.cx(), bar.bottom() - 2);
+    rig.view.pointer(Pointer::Up, bar.cx(), bar.bottom() - 2);
+    check(rig.box(last).bottom() <= bar.bottom(), "a press beside the thumb takes it there");
+}
+
+RE_TEST(launcher_ui_fast_paths_draw_the_same) {
+    const auto farthest = [](const Canvas& a, const Canvas& b) {
+        int most = 0;
+        for (int i = 0; i < a.width() * a.height() * 4; ++i)
+            most = std::max(most, std::abs(int((a.data()[i / 4] >> (i % 4 * 8)) & 0xFF) -
+                                           int((b.data()[i / 4] >> (i % 4 * 8)) & 0xFF)));
+        return most;
+    };
+    Canvas straight(60, 40), traced(60, 40);
+    for (Canvas* c : {&straight, &traced}) {
+        c->clear(rgb(0x204060));
+        c->transform(Matrix::scale(1.5f, 1.5f));
+    }
+    for (const Rect& r : {Rect{1, 1, 20.5f, 9.3f}, Rect{5.2f, 12.1f, 0.3f, 8}, Rect{30, 3, 20, 30}, Rect{-4, 20, 9, 2}})
+        for (const Color c : {rgb(0xFFD020), with_alpha(rgb(0xFF0000), 90)}) {
+            straight.rect(r, c);
+            traced.fill(rect_contour(r), c);
+        }
+    check(farthest(straight, traced) <= 1, "a box between the pixels looks like the traced one");
+
+    Picture p{16, 16, {}};
+    for (int i = 0; i < 256; ++i) p.argb.push_back(static_cast<uint32_t>(i) * 0x01030507u);
+    Canvas first(60, 40), third(60, 40);
+    first.clear(rgb(0x101010)), third.clear(rgb(0x101010));
+    first.image(p, {3.3f, 2.1f, 40, 30});
+    for (int i = 0; i < 3; ++i) third.clear(rgb(0x101010)), third.image(p, {3.3f, 2.1f, 40, 30});
+    check(farthest(first, third) == 0, "a kept picture is the same");
+    p.argb[0] = p.argb[1] = 0xFFFFFFFFu;  // another picture at the same address
+    first.clear(rgb(0x101010)), third.clear(rgb(0x101010));
+    Canvas fresh(60, 40);
+    fresh.clear(rgb(0x101010));
+    fresh.image(p, {3.3f, 2.1f, 40, 30});
+    third.image(p, {3.3f, 2.1f, 40, 30});
+    check(farthest(fresh, third) == 0, "a changed picture is not taken from the kept one");
+}

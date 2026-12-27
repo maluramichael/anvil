@@ -48,7 +48,7 @@ int rank(const std::string& page) {
     static const char* const kOrder[] = {"game", "settings", "picture", "sound", "controls", "online"};
     for (int i = 0; i < 6; ++i)
         if (page == kOrder[i]) return i;
-    return page == "mods" ? 8 : page == "workshop" ? 9 : 7;
+    return page == "mods" ? 8 : page == "cheats" ? 9 : page == "workshop" ? 10 : 7;
 }
 
 struct Known {
@@ -61,6 +61,7 @@ const Known kPages[] = {{"game", "Game", "How it plays"},
                         {"controls", "Controls", "Every key"},
                         {"online", "Online", "Play with others"},
                         {"mods", "Mods", "Load order"},
+                        {"cheats", "Cheats", "Testing and cheating"},
                         {"workshop", "Workshop", "Tests, for one start"}};
 
 void add_german(Texts& texts) {
@@ -87,6 +88,7 @@ void add_german(Texts& texts) {
         {"Every key", "Alle Tasten"},
         {"Play with others", "Mit anderen spielen"},
         {"%1 switched on", "%1 eingeschaltet"},
+        {"Testing and cheating", "Testen und Schummeln"},
         {"Tests, for one start", "Tests, für einen Start"},
         {"%1 found", "%1 gefunden"},
         {"The game is missing", "Das Spiel fehlt"},
@@ -459,6 +461,12 @@ void BoxView::Impl::drain_inbox() {
     for (const auto& w : work) w();
 }
 
+std::string BoxView::Impl::under(float x, float y) const {
+    for (auto i = items.rbegin(); i != items.rend(); ++i)
+        if (i->layer == top_layer() && i->box.contains(x, y) && i->clip.contains(x, y)) return i->id;
+    return std::string();
+}
+
 // ---- BoxView ----
 
 BoxView::BoxView(Theme theme) : impl_(std::make_unique<Impl>(*this, std::move(theme))) {
@@ -527,6 +535,11 @@ const Canvas& BoxView::render() {
             }
         }
     }
+    if (m.hover_again) {
+        m.hover_again = false;
+        const std::string id = m.under(m.mouse.x, m.mouse.y);
+        if (id != m.hover) m.hover = id, m.draw();
+    }
     m.dirty = m.animating;
     return m.canvas;
 }
@@ -560,15 +573,11 @@ void BoxView::set_motion(bool on) {
 void BoxView::pointer(Pointer type, float x, float y) {
     Impl& m = *impl_;
     if (!m.launcher) return;
-    render();
+    // A move goes by what was drawn last: it comes up to a thousand times a second and must not draw each time.
+    if (type != Pointer::Move && type != Pointer::Leave) render();
     m.mouse = {x, y};
-    const auto under = [&]() -> const Item* {
-        for (auto i = m.items.rbegin(); i != m.items.rend(); ++i)
-            if (i->layer == m.top_layer() && i->box.contains(x, y) && i->clip.contains(x, y)) return &*i;
-        return nullptr;
-    };
-    const Item* hit = type == Pointer::Leave ? nullptr : under();
-    const std::string id = hit ? hit->id : std::string();
+    const std::string id = type == Pointer::Leave ? std::string() : m.under(x, y);
+    const Item* hit = id.empty() ? nullptr : m.item(id);
     const Point logical{x / m.scale, y / m.scale};
     if (type != Pointer::Leave && m.keys_used) m.keys_used = false, m.dirty = true;
     if (id != m.hover) m.hover = id, m.dirty = true;
@@ -614,6 +623,7 @@ void BoxView::pointer(Pointer type, float x, float y) {
         const std::string down = m.pressed;
         m.pressed.clear();
         m.drag_mod = -1;
+        m.scroll_grab = -1;
         m.dirty = true;
         if (!down.empty() && down == id) m.activate(id);
     }
@@ -622,14 +632,19 @@ void BoxView::pointer(Pointer type, float x, float y) {
 void BoxView::wheel(float x, float y, float notches) {
     Impl& m = *impl_;
     if (!m.launcher) return;
-    render();
+    // One turn sends many events, a touchpad a flood of them. Drawing for each kept the window from ever showing one:
+    // the next frame shows them all at once.
+    if (m.laid_out != m.scrolled()) render();
     const bool list = !m.open.empty();
     if (!m.dialogs.empty() || (!list && !m.page_view)) return;
+    constexpr float kNotch = 90;  // about three rows
     const std::string key = list ? std::string() : m.page;
     const float max = list ? m.list_scroll_max : m.scroll_max;
-    m.scrolls[key] = std::max(0.0f, std::min(max, m.scrolls[key] - notches * 60));
+    m.scrolls[key] = std::max(0.0f, std::min(max, m.scrolls[key] - notches * kNotch));
+    m.mouse = {x, y};
+    m.keys_used = false;
+    m.hover_again = true;
     m.dirty = true;
-    pointer(Pointer::Move, x, y);
 }
 
 void BoxView::text(const std::string& utf8) {

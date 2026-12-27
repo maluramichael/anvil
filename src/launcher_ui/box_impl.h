@@ -94,7 +94,10 @@ struct BoxView::Impl {
     int selected_mod = 0, drag_mod = -1;
     std::map<std::string, float> scrolls;  // by page id, and "" for the open list
     float scroll_max = 0, list_scroll_max = 0;
-    bool keys_used = true;  // false: the mouse was used last, no ring and no hints
+    std::string laid_out;      // whose scroll_max that is: the open page or list of the last draw()
+    bool hover_again = false;  // the wheel moved the page under the mouse
+    float scroll_grab = -1;    // where the thumb of the scroll bar is held, from its top; -1: not held
+    bool keys_used = true;     // false: the mouse was used last, no ring and no hints
     bool pad_used = false;
     bool ensure_visible = false;
     bool dirty = true;
@@ -163,6 +166,8 @@ struct BoxView::Impl {
     void browse(const std::string& control);
     void to_problem();
     void drain_inbox();
+    std::string scrolled() const { return open.empty() ? "page " + page : "list " + open; }
+    std::string under(float x, float y) const;  // the item at a real pixel, as last drawn
 
     // ---- box_draw.cpp ----
     void draw();

@@ -810,7 +810,7 @@ struct Pass {
             r(13, 12, 24, 15, kPaper);
             r(29, 14, 5, 11, t.dark);
             r(10, 36, 34, 26, kPaper);
-        } else if (page == "workshop") {
+        } else if (page == "cheats" || page == "workshop") {
             const Contour slip{{10, 2},  {54, 2},  {54, 62}, {48, 57}, {42, 62},
                                {36, 57}, {30, 62}, {24, 57}, {18, 62}, {10, 57}};
             c.fill(slip, kPaper);
@@ -1311,10 +1311,34 @@ struct Pass {
         notice_above = {sheet.x + 6, 0, edge - sheet.x - 6, fy - 6};
     }
 
+    // At the right edge of the sheet. The thumb is dragged; a press beside it takes it to the mouse.
+    void scroll_bar(const Rect& view, float offset) {
+        const float wide = compact ? 14.0f : 18.0f, max = m.scroll_max;
+        const Rect track{view.right() - wide, view.y, wide, view.h};
+        const float thumb = std::max(40.0f, view.h * view.h / (view.h + max)), way = view.h - thumb;
+        const float top = view.y + way * std::min(1.0f, offset / max);
+        const State st = state("scrollbar");
+        const bool lit = st.hover || m.scroll_grab >= 0;
+        const float w = lit ? 10.0f : 6.0f;
+        if (lit) c.rect(track, 0x14000000u);
+        c.rect({track.right() - 4 - w, top + 3, w, thumb - 6}, m.scroll_grab >= 0 ? kInk : lit ? kGrey : 0x77000000u);
+        BoxView::Impl* im = &m;
+        Item& i = add("scrollbar", track);
+        i.focusable = false;
+        i.drag = [im, view, top, thumb, way, max](Point p) {
+            if (im->scroll_grab < 0) im->scroll_grab = p.y >= top && p.y < top + thumb ? p.y - top : thumb / 2;
+            if (way <= 0) return;
+            const float at = (p.y - im->scroll_grab - view.y) / way;
+            im->scrolls[im->page] = std::max(0.0f, std::min(1.0f, at)) * max;
+        };
+    }
+
     void page_view(const Rect& leaf, const std::vector<PageRef>& pages) {
         const float tab_h = compact ? 28.0f : 38.0f;
         const Rect sheet{leaf.x, leaf.y + tab_h, leaf.w, leaf.h - tab_h};
-        c.rect(sheet.moved(14, 14), 0x55000000u);
+        // The shadow without its part under the sheet: blending that in was half of a frame.
+        c.rect({sheet.right() - 1, sheet.y + 14, 15, sheet.h}, 0x55000000u);
+        c.rect({sheet.x + 14, sheet.bottom() - 1, sheet.w - 15, 15}, 0x55000000u);
         c.rect(sheet, kPaper);
         tabs(pages, {leaf.x, leaf.y, leaf.w, tab_h});
 
@@ -1378,13 +1402,9 @@ struct Pass {
         // The star of Play covers a corner of the sheet: the last row can be scrolled clear of it.
         m.scroll_max = std::max(0.0f, y + py + (compact ? 0.0f : 26.0f) + notice_cover() - start - view.h);
         if (offset > m.scroll_max) m.scrolls[m.page] = m.scroll_max, m.dirty = m.animating = true;
-        if (m.scroll_max > 0) {
-            const float total = view.h + m.scroll_max, thumb = std::max(30.0f, view.h * view.h / total);
-            c.rect({view.right() - 7, view.y + (view.h - thumb) * std::min(1.0f, offset / m.scroll_max), 4, thumb},
-                   0x44000000u);
-        }
         c.restore();
         scroll = 0;
+        if (m.scroll_max > 0) scroll_bar(view, offset);
 
         // the foot
         const float fy = sheet.bottom() - foot_h;
@@ -1621,6 +1641,7 @@ void BoxView::Impl::draw() {
         p.key_errors[b->id] = tr("%1 is also used by %2.", {k.key, launcher->name_beside(*a, *b)});
     }
 
+    laid_out = scrolled();
     canvas.clear(theme.table);
     const float right = compact ? 16.0f : 46.0f, top = compact ? 14.0f : 38.0f;
     const float opened = anim("side", page_view ? 1.0f : 0.0f, 0.22f);

@@ -143,6 +143,18 @@ private:
     std::vector<float> cells_;
     // Scratch of fill(), a member so that nothing stays behind a canvas (the leak check of a game counts that).
     Path device_path_;
+    // Scaled pictures, kept from the second frame on that draws them alike: the spine and the title picture stand still
+    // while a page scrolls, and scaling them was most of a frame.
+    struct Scaled {
+        const uint32_t* source = nullptr;
+        uint32_t stamp = 0;  // of some of its pixels, in case another picture gets the same address
+        float place[14] = {};
+        int box[4] = {};
+        std::vector<Color> pixels;  // empty until it is drawn a second time
+        unsigned used = 0;
+    };
+    std::vector<Scaled> scaled_;
+    unsigned scaled_clock_ = 0;
 };
 
 // PNG with 8 bits per channel (grey, RGB, palette, with or without alpha), not interlaced. false for anything else.

@@ -405,25 +405,36 @@ void Canvas::fill(const Path& path, Color c) {
 }
 
 void Canvas::rect(const Rect& r, Color c) {
-    // Straight boxes on whole pixels, the bulk of a screen, without the rasterizer.
-    if (matrix_.b == 0 && matrix_.c == 0 && matrix_.a > 0 && matrix_.d > 0) {
-        const Point p = matrix_.apply({r.x, r.y}), q = matrix_.apply({r.right(), r.bottom()});
-        const auto whole = [](float v) { return std::fabs(v - std::floor(v + 0.5f)) < 0.01f; };
-        if (whole(p.x) && whole(p.y) && whole(q.x) && whole(q.y)) {
-            const int x0 = std::max(clip_x0_, int(p.x + 0.5f)), x1 = std::min(clip_x1_, int(q.x + 0.5f));
-            const int y0 = std::max(clip_y0_, int(p.y + 0.5f)), y1 = std::min(clip_y1_, int(q.y + 0.5f));
-            const int alpha = int(c >> 24);
-            for (int y = y0; y < y1; ++y) {
-                uint32_t* row = pixels_.data() + static_cast<size_t>(y) * width_;
-                if (alpha >= 255)
-                    std::fill(row + x0, row + std::max(x0, x1), c);
-                else
-                    for (int x = x0; x < x1; ++x) blend(row[x], c, alpha);
-            }
-            return;
-        }
+    if (r.w <= 0 || r.h <= 0) return;
+    if (matrix_.b != 0 || matrix_.c != 0 || matrix_.a <= 0 || matrix_.d <= 0) return fill(rect_contour(r), c);
+    // Straight boxes, the bulk of a screen, without the rasterizer. At 125 or 150 % their edges lie between two pixels:
+    // only the outer rows and columns are covered in part.
+    const auto snap = [](float v) {
+        const float whole = std::floor(v + 0.5f);
+        return std::fabs(v - whole) < 0.01f ? whole : v;
+    };
+    const Point p = matrix_.apply({r.x, r.y}), q = matrix_.apply({r.right(), r.bottom()});
+    const float left = snap(p.x), top = snap(p.y), right = snap(q.x), bottom = snap(q.y);
+    const int x0 = std::max(clip_x0_, int(std::floor(left))), x1 = std::min(clip_x1_, int(std::ceil(right)));
+    const int y0 = std::max(clip_y0_, int(std::floor(top))), y1 = std::min(clip_y1_, int(std::ceil(bottom)));
+    const auto covered = [](int cell, float from, float to) {
+        return std::max(0.0f, std::min(float(cell + 1), to) - std::max(float(cell), from));
+    };
+    // The columns covered in full.
+    const int full0 = std::min(x1, std::max(x0, int(std::ceil(left))));
+    const int full1 = std::max(full0, std::min(x1, int(std::floor(right))));
+    const float alpha = float(c >> 24);
+    for (int y = y0; y < y1; ++y) {
+        uint32_t* row = pixels_.data() + static_cast<size_t>(y) * width_;
+        const float part = covered(y, top, bottom) * alpha;
+        const int inner = int(part + 0.5f);
+        for (int x = x0; x < full0; ++x) blend(row[x], c, int(part * covered(x, left, right) + 0.5f));
+        if (inner >= 255)
+            std::fill(row + full0, row + full1, c | 0xFF000000u);
+        else
+            for (int x = full0; x < full1; ++x) blend(row[x], c, inner);
+        for (int x = full1; x < x1; ++x) blend(row[x], c, int(part * covered(x, left, right) + 0.5f));
     }
-    if (r.w > 0 && r.h > 0) fill(rect_contour(r), c);
 }
 
 void Canvas::frame(const Rect& r, float width, Color c, float radius) {
@@ -453,6 +464,46 @@ void Canvas::image(const Picture& p, const Rect& dst, const Rect& source) {
     const Rect box = device(dst);
     const int x0 = std::max(clip_x0_, int(std::floor(box.x))), x1 = std::min(clip_x1_, int(std::ceil(box.right())));
     const int y0 = std::max(clip_y0_, int(std::floor(box.y))), y1 = std::min(clip_y1_, int(std::ceil(box.bottom())));
+    if (x1 <= x0 || y1 <= y0) return;
+
+    const size_t row_length = static_cast<size_t>(x1 - x0);
+    Scaled now;
+    now.source = p.argb.data();
+    for (size_t i = 0; i < p.argb.size(); i += p.argb.size() / 512 + 1) now.stamp = now.stamp * 16777619u ^ p.argb[i];
+    const float place[14] = {dst.x,    dst.y,     dst.w,     dst.h,     source.x,  source.y,  source.w,
+                             source.h, matrix_.a, matrix_.b, matrix_.c, matrix_.d, matrix_.e, matrix_.f};
+    std::copy(std::begin(place), std::end(place), now.place);
+    const int area[4] = {x0, y0, x1, y1};
+    std::copy(std::begin(area), std::end(area), now.box);
+    const auto known = std::find_if(scaled_.begin(), scaled_.end(), [&](const Scaled& s) {
+        return s.source == now.source && s.stamp == now.stamp &&
+               std::equal(std::begin(place), std::end(place), s.place) &&
+               std::equal(std::begin(area), std::end(area), s.box);
+    });
+    if (known != scaled_.end() && !known->pixels.empty()) {
+        known->used = ++scaled_clock_;
+        const Color* from = known->pixels.data();
+        for (int y = y0; y < y1; ++y) {
+            uint32_t* row = pixels_.data() + static_cast<size_t>(y) * width_;
+            for (int x = x0; x < x1; ++x, ++from) blend(row[x], *from, int(*from >> 24));
+        }
+        return;
+    }
+    std::vector<Color>* keep = nullptr;
+    if (known != scaled_.end()) {
+        known->used = ++scaled_clock_;
+        known->pixels.assign(row_length * static_cast<size_t>(y1 - y0), 0);
+        keep = &known->pixels;
+    } else {  // remember the place, the picture itself only if it comes back there
+        constexpr size_t kKept = 6;
+        now.used = ++scaled_clock_;
+        if (scaled_.size() < kKept)
+            scaled_.push_back(std::move(now));
+        else
+            *std::min_element(scaled_.begin(), scaled_.end(),
+                              [](const Scaled& a, const Scaled& b) { return a.used < b.used; }) = std::move(now);
+    }
+
     // Pixel of the canvas to pixel of the picture.
     const Matrix to_source = Matrix::translate(source.x, source.y) * Matrix::scale(source.w / dst.w, source.h / dst.h) *
                              Matrix::translate(-dst.x, -dst.y) * matrix_.inverse();
@@ -491,7 +542,10 @@ void Canvas::image(const Picture& p, const Rect& dst, const Rect& source) {
             if (sum[0] <= 0) continue;
             const Color c = rgb(uint32_t(sum[1] / sum[0] + 0.5f) << 16 | uint32_t(sum[2] / sum[0] + 0.5f) << 8 |
                                 uint32_t(sum[3] / sum[0] + 0.5f));
-            blend(row[x], c, int(sum[0] / float(samples * samples) + 0.5f));
+            const int alpha = std::min(255, int(sum[0] / float(samples * samples) + 0.5f));
+            if (keep)
+                (*keep)[static_cast<size_t>(y - y0) * row_length + static_cast<size_t>(x - x0)] = with_alpha(c, alpha);
+            blend(row[x], c, alpha);
         }
     }
 }
