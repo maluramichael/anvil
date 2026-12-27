@@ -6,7 +6,7 @@
 
 namespace re::launcher::ui {
 
-int run_window(Launcher& launcher, BoxView&, int, int) {
+int run_window(Launcher& launcher, BoxView&, WindowSize&) {
     re::log_line("%s: built without a window (ANVIL_SDL=OFF)", launcher.info.id.c_str());
     return 1;
 }

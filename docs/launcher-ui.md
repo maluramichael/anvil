@@ -137,13 +137,17 @@ its own button (now "Stop") reacts.
   next frame shows them all: do not call `render()` per event in a window of your own.
 - Disabled controls take the focus and say why, a wrong value turns Play off and names it.
 - Questions, problems and messages of the core; German texts built in (game labels go into `texts`).
+- The window opens as it was closed: size and maximized state are kept in `launcher-window.ini` in the user folder
+  (Windows `%APPDATA%\<Info::id>`), at any scaling of the screen. The game does nothing for it. A screen too small for
+  the size makes the window smaller and leaves the stored size alone. Unattended runs and runs with `-size` neither read
+  nor write it.
 - Switches: the core's, plus `-size WxH` and `-scale N`.
 
 ## Limits
 
 - No screen reader support and no on-screen keyboard.
 - The controller needs XInput on Windows.
-- One window, no multi monitor handling.
+- One window, no multi monitor handling: it opens in the middle of the main screen, its place is not kept.
 
 ## Licences
 

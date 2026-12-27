@@ -152,7 +152,18 @@ private:
 int run(Launcher& launcher, BoxView& view, std::vector<std::string> args);
 int run(Launcher& launcher, BoxView& view, int argc, char** argv);
 
-// The window of the platform (window_win32.cpp or window_sdl.cpp): 0 after a normal end.
-int run_window(Launcher& launcher, BoxView& view, int width, int height);
+// The size the person gave the window, in units of the design; 0 is the normal size. run() keeps it in the file
+// launcher-window.ini of the user folder (user_dir), so that the next start opens the same window. Unattended runs and
+// runs with -size neither read nor write it.
+struct WindowSize {
+    int width = 0, height = 0;
+    bool maximized = false;  // width and height are then the size the window goes back to
+};
+WindowSize load_window_size(const std::string& file);  // the normal size if there is no usable one
+bool save_window_size(const std::string& file, const WindowSize& size);
+
+// The window of the platform (window_win32.cpp or window_sdl.cpp): 0 after a normal end. It opens with `size` and
+// leaves there what the person made of it.
+int run_window(Launcher& launcher, BoxView& view, WindowSize& size);
 
 }  // namespace re::launcher::ui

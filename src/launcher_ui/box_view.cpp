@@ -1049,11 +1049,28 @@ void BoxView::close() {
 
 // ---- run ----
 
+WindowSize load_window_size(const std::string& file) {
+    IniFile ini;
+    WindowSize size;
+    if (!ini.load(file)) return size;
+    parse_size(ini.get("window", "size").value_or(""), &size.width, &size.height);
+    size.maximized = ini.get("window", "maximized").value_or("") == "1";
+    return size;
+}
+
+bool save_window_size(const std::string& file, const WindowSize& size) {
+    IniFile ini;
+    ini.load(file);
+    ini.set("window", "size", std::to_string(size.width) + "x" + std::to_string(size.height));
+    ini.set("window", "maximized", size.maximized ? "1" : "0");
+    return ini.save(file);
+}
+
 int run(Launcher& launcher, BoxView& view, std::vector<std::string> args) {
-    int width = 0, height = 0;
+    WindowSize size;
     float scale = 0;
     for (size_t i = 0; i + 1 < args.size();) {
-        if (args[i] == "-size" && parse_size(args[i + 1], &width, &height)) {
+        if (args[i] == "-size" && parse_size(args[i + 1], &size.width, &size.height)) {
             args.erase(args.begin() + i, args.begin() + i + 2);
         } else if (args[i] == "-scale") {
             scale = std::strtof(args[i + 1].c_str(), nullptr);
@@ -1065,12 +1082,21 @@ int run(Launcher& launcher, BoxView& view, std::vector<std::string> args) {
     view.attach(launcher);
     launcher.start(executable_dir(), args);
     if (scale <= 0) scale = 1;
-    const int w = width > 0 ? std::max(int(kMinWidth), width) : 1180;
-    const int h = height > 0 ? std::max(int(kMinHeight), height) : 740;
+    const bool remember = !launcher.background() && size.width == 0;
+    const std::string file = join_path(user_dir(launcher.info.id), "launcher-window.ini");
+    if (remember) size = load_window_size(file);
+    const int w = size.width > 0 ? std::max(int(kMinWidth), size.width) : 1180;
+    const int h = size.height > 0 ? std::max(int(kMinHeight), size.height) : 740;
     view.resize(int(w * scale + 0.5f), int(h * scale + 0.5f), scale);
     if (launcher.background()) view.set_motion(false);
     if (const std::optional<int> code = launcher.run_switches()) return *code;
-    return run_window(launcher, view, width, height);
+    const WindowSize before = size;
+    const int code = run_window(launcher, view, size);
+    const bool resized =
+        size.width != before.width || size.height != before.height || size.maximized != before.maximized;
+    if (remember && resized && !save_window_size(file, size))
+        re::log_line("%s: could not write %s", launcher.info.id.c_str(), file.c_str());
+    return code;
 }
 
 int run(Launcher& launcher, BoxView& view, int argc, char** argv) {

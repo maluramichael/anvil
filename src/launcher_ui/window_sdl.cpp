@@ -300,14 +300,26 @@ std::string pick_path(PathKind kind, const std::string& title, const std::string
     return result.started && result.exit_code == 0 ? trim(result.output) : std::string();
 }
 
+// A size from a larger screen is made smaller, so that Play stays on this one.
+void fit_screen(SDL_Window* window) {
+    SDL_Rect usable = {};
+    if (SDL_GetDisplayUsableBounds(std::max(0, SDL_GetWindowDisplayIndex(window)), &usable) != 0) return;
+    constexpr int kTitleBar = 40;  // in points, roughly: not every system reports the frame
+    int w = 0, h = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    if (w <= usable.w && h <= usable.h - kTitleBar) return;
+    SDL_SetWindowSize(window, std::min(w, usable.w), std::min(h, usable.h - kTitleBar));
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+}
+
 }  // namespace
 
-int run_window(Launcher& launcher, BoxView& view, int width, int height) {
+int run_window(Launcher& launcher, BoxView& view, WindowSize& size) {
     if (launcher.background()) set_env("ANVIL_BACKGROUND", "1");
     std::unique_ptr<re::sdl::Window> window;
     try {
-        window =
-            std::make_unique<re::sdl::Window>(launcher.info.title, width > 0 ? width : 1180, height > 0 ? height : 740);
+        window = std::make_unique<re::sdl::Window>(launcher.info.title, size.width > 0 ? size.width : 1180,
+                                                   size.height > 0 ? size.height : 740);
     } catch (const std::exception& e) {
         re::log_line("%s: %s", launcher.info.id.c_str(), e.what());
         return 1;
@@ -318,6 +330,10 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
     window->set_event_hook([&s](const void* e) { return event(s, *static_cast<const SDL_Event*>(e)); });
     auto* handle = static_cast<SDL_Window*>(window->native_handle());
     SDL_SetWindowMinimumSize(handle, 640, 480);
+    fit_screen(handle);
+    int opened_w = 0, opened_h = 0;
+    SDL_GetWindowSize(handle, &opened_w, &opened_h);
+    if (size.maximized) SDL_MaximizeWindow(handle);
     const Picture& icon = view.theme().icon;
     if (!icon.empty()) {
         SDL_Surface* surface =
@@ -352,6 +368,14 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
         if (quit_after > 0 && SDL_GetTicks() - started >= static_cast<Uint32>(quit_after) * 1000) break;
 
     view.set_host(Host{});
+    // SDL does not tell the size behind a maximized window: the stored one stays then. A window nobody touched keeps it
+    // too, also when the screen was too small for it.
+    const Uint32 flags = SDL_GetWindowFlags(handle);
+    size.maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+    int points_w = 0, points_h = 0;
+    SDL_GetWindowSize(handle, &points_w, &points_h);
+    if (!(flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) && (points_w != opened_w || points_h != opened_h))
+        size.width = points_w, size.height = points_h;
     for (SDL_GameController* pad : s.pads) SDL_GameControllerClose(pad);
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
     return 0;

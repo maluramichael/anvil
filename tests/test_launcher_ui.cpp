@@ -778,6 +778,20 @@ RE_TEST(launcher_ui_switches) {
     check(load_png(shot, &p) && p.width == 1180 && p.height == 740, "of the window's size");
 }
 
+RE_TEST(launcher_ui_window_size_is_kept) {
+    const std::string file = join_path(join_path(executable_dir(), "launcher ui test"), "launcher-window.ini");
+    check(write_file(file, "; mine\n[window]\nsize = nonsense\n"), "write");
+    WindowSize size = load_window_size(file);
+    check(size.width == 0 && size.height == 0 && !size.maximized, "nonsense: the normal size");
+    check(save_window_size(file, {1402, 873, true}), "save");
+    size = load_window_size(file);
+    check(size.width == 1402 && size.height == 873 && size.maximized, "the size comes back");
+    std::string text;
+    check(read_file(file, &text) && text.find("; mine") != std::string::npos, "foreign lines stay");
+    size = load_window_size(file + ".missing");
+    check(size.width == 0 && !size.maximized, "no file: the normal size");
+}
+
 RE_TEST(launcher_ui_theme_and_png) {
     for (const std::string& problem : theme_problems(lantern::theme())) check(false, "sample theme: " + problem);
     for (const std::string& problem : theme_problems(Theme{})) check(false, "default theme: " + problem);

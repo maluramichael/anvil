@@ -19,6 +19,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "re/launcher/box_view.h"
@@ -448,9 +449,24 @@ HICON make_icon(const Picture& p) {
     return icon;
 }
 
+// What the person made of the window. `opened` is its client size at the start: a window nobody touched keeps the
+// stored size, also when the screen was too small for it.
+void take_size(const Window& w, SIZE opened, SIZE frame, WindowSize& size) {
+    WINDOWPLACEMENT place = {};
+    place.length = sizeof(place);
+    if (!GetWindowPlacement(w.hwnd, &place)) return;
+    size.maximized = place.showCmd == SW_SHOWMAXIMIZED ||
+                     (place.showCmd == SW_SHOWMINIMIZED && (place.flags & WPF_RESTORETOMAXIMIZED) != 0);
+    const RECT& r = place.rcNormalPosition;  // the size without maximized and minimized
+    const LONG width = r.right - r.left - frame.cx, height = r.bottom - r.top - frame.cy;
+    if (width == opened.cx && height == opened.cy) return;
+    size.width = int(std::lround(float(width) / w.scale));
+    size.height = int(std::lround(float(height) / w.scale));
+}
+
 }  // namespace
 
-int run_window(Launcher& launcher, BoxView& view, int width, int height) {
+int run_window(Launcher& launcher, BoxView& view, WindowSize& size) {
     // Sharp on high-DPI screens; not there before Vista.
     if (HMODULE user32 = GetModuleHandleW(L"user32.dll"))
         if (auto aware = reinterpret_cast<BOOL(WINAPI*)()>(
@@ -470,7 +486,8 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
     const int frame_w = frame.right - frame.left, frame_h = frame.bottom - frame.top;
     const int work_w = work.right - work.left, work_h = work.bottom - work.top;
     // A window that does not fit the screen is made smaller: the layout follows, Play must stay on it.
-    int client_w = int((width > 0 ? width : 1180) * w.scale), client_h = int((height > 0 ? height : 740) * w.scale);
+    int client_w = int(std::lround(float(size.width > 0 ? size.width : 1180) * w.scale));
+    int client_h = int(std::lround(float(size.height > 0 ? size.height : 740) * w.scale));
     client_w = std::min(client_w, work_w - frame_w);
     client_h = std::min(client_h, work_h - frame_h);
 
@@ -495,6 +512,9 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
         return 1;
     }
 
+    RECT client = {};
+    GetClientRect(hwnd, &client);
+
     w.xinput_dll = LoadLibraryW(L"xinput1_4.dll");
     if (!w.xinput_dll) w.xinput_dll = LoadLibraryW(L"xinput1_3.dll");
     if (!w.xinput_dll) w.xinput_dll = LoadLibraryW(L"xinput9_1_0.dll");
@@ -514,7 +534,7 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
     view.set_host(std::move(host));
 
     // An unattended run draws into the hidden window and ends by itself.
-    if (!launcher.background()) ShowWindow(hwnd, SW_SHOWNORMAL);
+    if (!launcher.background()) ShowWindow(hwnd, size.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     w.last_tick = GetTickCount();
     const DWORD started = w.last_tick;
     const int quit_after = launcher.switches().quit_after;
@@ -522,6 +542,7 @@ int run_window(Launcher& launcher, BoxView& view, int width, int height) {
         if (quit_after > 0 && GetTickCount() - started >= static_cast<DWORD>(quit_after) * 1000) break;
 
     view.set_host(Host{});
+    take_size(w, {client.right, client.bottom}, {frame_w, frame_h}, size);
     DestroyWindow(hwnd);
     if (w.xinput_dll) FreeLibrary(w.xinput_dll);
     if (SUCCEEDED(com)) CoUninitialize();
