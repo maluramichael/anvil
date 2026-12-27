@@ -464,6 +464,19 @@ void take_size(const Window& w, SIZE opened, SIZE frame, WindowSize& size) {
     size.height = int(std::lround(float(height) / w.scale));
 }
 
+// Shows the window above all others. Started through a program in between (`explorer.exe <file>`, as terminals and
+// editors do for a clicked path) the process has no right to the foreground, and Windows puts its window behind a
+// maximized one: it looks as if nothing had started. The order of the windows is free, only the keyboard stays where it
+// is then.
+void show_on_top(HWND hwnd, bool maximized) {
+    ShowWindow(hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+    if (GetForegroundWindow() == hwnd) return;
+    constexpr UINT kOrderOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, kOrderOnly);
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, kOrderOnly);
+    SetForegroundWindow(hwnd);
+}
+
 }  // namespace
 
 int run_window(Launcher& launcher, BoxView& view, WindowSize& size) {
@@ -534,7 +547,7 @@ int run_window(Launcher& launcher, BoxView& view, WindowSize& size) {
     view.set_host(std::move(host));
 
     // An unattended run draws into the hidden window and ends by itself.
-    if (!launcher.background()) ShowWindow(hwnd, size.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+    if (!launcher.background()) show_on_top(hwnd, size.maximized);
     w.last_tick = GetTickCount();
     const DWORD started = w.last_tick;
     const int quit_after = launcher.switches().quit_after;

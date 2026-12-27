@@ -141,6 +141,8 @@ its own button (now "Stop") reacts.
   (Windows `%APPDATA%\<Info::id>`), at any scaling of the screen. The game does nothing for it. A screen too small for
   the size makes the window smaller and leaves the stored size alone. Unattended runs and runs with `-size` neither read
   nor write it.
+- On Windows the window comes up above all others, also when another program started it in between (a path clicked in a
+  terminal).
 - Switches: the core's, plus `-size WxH` and `-scale N`.
 
 ## Limits
