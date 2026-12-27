@@ -20,6 +20,11 @@ Win32) working, and builds the same code on Linux and macOS.
 | `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. With a `re::sdl::GlConfig` the same window has an OpenGL context (4.1 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
+## Rules for the code
+
+They hold for anvil and for the game rebuilds, for people and for AI agents: [50 C++ mistakes and how to avoid
+them](docs/cpp-rules.md) and [clean code](docs/clean-code.md) (structure, names, comments, language).
+
 ## Use it
 
 Pin a tag, never a branch:
