@@ -2,6 +2,7 @@
 
 [![Support me on Ko-fi](https://malura.de/assets/badge/kofi.svg)](https://malura.de/go/kofi?ref=anvil)
 [![Check out my page](https://malura.de/assets/badge/malura.svg)](https://malura.de/go/site?ref=anvil)
+[![Join the Discord](https://malura.de/assets/badge/discord.svg)](https://malura.de/go/discord?ref=anvil)
 
 Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
 recording, video recording through ffmpeg, an in-game menu skeleton, an SDL2 window and audio layer, a launcher core and
