@@ -116,6 +116,8 @@ and agents then believe the comment instead of reading the code.
 
 - No leftovers: debug output, unused functions, files and includes, a second version "to be safe".
 - No new helper before you searched for the old one.
+- Include what you use: a file that calls `std::any_of` includes `<algorithm>` itself. Without it the file builds on one
+  system, because another header happens to bring it, and breaks on the next one.
 - Changed behaviour and cleaned-up structure are separate commits.
 - Look at your whole diff once before you call it done. Delete every line that is not needed.
 
