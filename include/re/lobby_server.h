@@ -26,8 +26,7 @@
 //   GET /hosts    JSON der Liste ohne Adressen. Welche Felder ein Host zeigt, bestimmt allein das Protokoll mit
 //                 static void describe(const Info&, std::vector<re::lobby::HostField>*) (fehlt es: 404). Der Kern
 //                 setzt age_seconds dazu und maskiert Text selbst (JSON, UTF-8). Zu viele Einträge: truncated.
-// Die Statuszeile "Stand: ..." ist eine Schnittstelle: Log-Auswertungen lesen sie. Wortlaut und Reihenfolge nicht
-// ändern.
+// The status line "Stand: ..." is only for people reading the log. Monitoring gets the metrics from GET /metrics.
 #pragma once
 #include <chrono>
 #include <csignal>
