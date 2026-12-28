@@ -77,6 +77,7 @@ struct Control {
     bool mouse = false;           // Keys: also takes mouse buttons ("MouseLeft", "MouseRight", "MouseMiddle")
     bool chords = false;          // Keys: Shift and Ctrl wait for the key that comes with them (KeyInput::shift, ctrl)
     std::vector<std::string> key_names;  // Keys: allowed names, empty: any
+    std::string key_set;                 // Keys: the same key in another set is no conflict (keys of a second player)
     size_t max_length = 0;               // Text: bytes, 0 no limit
     std::string forbidden;               // Text: characters that may not occur
     std::vector<IniRef> ini;             // where it is stored; further refs get the same value (hooks can differ)

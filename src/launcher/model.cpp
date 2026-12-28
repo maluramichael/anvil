@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <map>
+#include <utility>
 
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
@@ -332,11 +333,11 @@ std::vector<Problem> Model::validate(bool stored_only, const Translate& tr) cons
 
 std::vector<KeyConflict> Model::key_conflicts() const {
     std::vector<KeyConflict> out;
-    std::map<std::string, std::string> owner;
+    std::map<std::pair<std::string, std::string>, std::string> owner;  // key set and key, control id
     for (const Control& c : controls_) {
         if (c.kind != Kind::Keys) continue;
         for (const std::string& key : key_list(c.value, c.separator)) {
-            const auto added = owner.emplace(lower(key), c.id);
+            const auto added = owner.emplace(std::pair(c.key_set, lower(key)), c.id);
             if (!added.second && added.first->second != c.id) out.push_back({key, added.first->second, c.id});
         }
     }

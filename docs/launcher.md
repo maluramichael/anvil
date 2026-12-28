@@ -54,7 +54,7 @@ Pages hold controls, a control may belong to a named group. Page `""` is the fra
 | `Slider`, `Number` | number | `with_range`, `whole`; comma and point are accepted |
 | `Text` | text | `max_length`, `forbidden` |
 | `Path` | path | folder, file to open or file to save, with a filter |
-| `Keys` | key names | `separator`, `max_keys`, `key_names`, `mouse` (also `MouseLeft`, `MouseRight`, `MouseMiddle`); `key_conflicts()` finds double bindings |
+| `Keys` | key names | `separator`, `max_keys`, `key_names`, `mouse` (also `MouseLeft`, `MouseRight`, `MouseMiddle`); `key_conflicts()` finds double bindings, only within the same `key_set` (keys of a second player get their own) |
 | `List` | selected row | rows are the choices; the control with id `mods` is the mod list |
 | `Button` | none | `pressed()` hook; `long_running` runs on a worker thread with `Progress` |
 | `Progress`, `Message` | `0..1`, text | the game writes `Control::value` |

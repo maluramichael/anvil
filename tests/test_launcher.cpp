@@ -350,6 +350,8 @@ RE_TEST(launcher_model) {
     m.set("fire", "Alt, SPACE");
     const auto conflicts = m.key_conflicts();
     check(conflicts.size() == 1 && conflicts[0].first == "jump" && conflicts[0].second == "fire", "double binding");
+    m.find("fire")->key_set = "player 2";
+    check(m.key_conflicts().empty(), "the same key in another key set is no conflict");
     m.find("fire")->max_keys = 1;
     check(!m.problem(*m.find("fire")).empty(), "too many keys");
 
