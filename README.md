@@ -41,6 +41,8 @@ To develop against a local checkout without changing the tag: `-DFETCHCONTENT_SO
 
 Test programs use `re_test_main(<target> <NAME> <data file> [data dir])`, which attaches the Windows frame
 (`src/test_main.cpp`) or the POSIX one (`src/test_main_posix.cpp`).
+`<test> [data dir] [filter]` runs the cases whose name contains the filter, `=name` exactly one, and prints the time of
+each case and the slowest at the end. `<test> --list` prints the names, for a runner that starts them in parallel.
 
 The lobby server also builds without CMake: compile `src/lobby_server.cpp` with `-I<anvil>/include` and link
 statically (`-static`, `-pthread` not needed on musl).

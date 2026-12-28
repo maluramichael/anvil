@@ -12,12 +12,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <exception>
 #include <map>
 #include <string>
@@ -137,6 +139,20 @@ bool is_file(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
+// "text" takes every case whose name contains it, "=text" only the case of exactly that name.
+bool selected(const std::string& name, const std::string& filter) {
+    if (!filter.empty() && filter[0] == '=') return filter.compare(1, std::string::npos, name) == 0;
+    return name.find(filter) != std::string::npos;
+}
+
+void print_slowest(std::vector<std::pair<double, std::string>> times) {
+    if (times.size() < 2) return;
+    std::sort(times.begin(), times.end(), std::greater<>());
+    times.resize((std::min)(times.size(), size_t{20}));
+    std::printf("Slowest cases:\n");
+    for (const auto& [seconds, name] : times) std::printf("%9.1f s  %s\n", seconds, name.c_str());
+}
+
 void run_case(const Entry& e, const std::string& game) {
     try {
         e.fn(game);
@@ -166,6 +182,11 @@ int main(int argc, char** argv) {
     const std::string temp = re::test::exe_dir() + "/test-temp";
     if (::mkdir(temp.c_str(), 0777) == 0 || errno == EEXIST) ::setenv("TMPDIR", temp.c_str(), 1);
     using namespace re::test;
+    // --list: the names of all cases, for a runner that starts them one by one.
+    if (argc > 1 && std::string(argv[1]) == "--list") {
+        for (const Entry& e : registry()) std::printf("%s\n", e.name);
+        return 0;
+    }
     const std::string game = argc > 1 ? argv[1] : RE_TEST_DATA_DIR;
     const std::string filter = argc > 2 ? argv[2] : "";
     const bool have_data = is_file(re::ci_path(game + "/" RE_TEST_DATA_FILE));
@@ -174,9 +195,10 @@ int main(int argc, char** argv) {
     if (filter.empty()) std::remove(results_path().c_str());
     std::vector<std::pair<std::string, bool>> cases;
     std::vector<std::string> skipped;
+    std::vector<std::pair<double, std::string>> times;
     const unsigned long limit = timeout_seconds();
     for (const Entry& e : registry()) {
-        if (!filter.empty() && std::string(e.name).find(filter) == std::string::npos) continue;
+        if (!selected(e.name, filter)) continue;
         if ((e.needs_data && !have_data) || (e.needs_path && !exists(e.needs_path))) {
             std::printf("== %s (übersprungen, braucht %s)\n", e.name, e.needs_path ? e.needs_path : "Spieldaten");
             skipped.emplace_back(e.name);
@@ -184,16 +206,21 @@ int main(int argc, char** argv) {
         }
         std::printf("== %s\n", e.name);
         std::fflush(stdout);
+        const auto start = std::chrono::steady_clock::now();
         const int before = g_failures;
         {
             Watchdog watchdog(limit);
             const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
             if (leaked > 0) check(false, std::string(e.name) + ": Speicherleck, " + std::to_string(leaked) + " Byte");
         }
+        const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
+        std::printf("     %.1f s\n", spent.count());
+        times.emplace_back(spent.count(), e.name);
         cases.emplace_back(e.name, g_failures == before);
     }
     // Ein Lauf, in dem nichts lief, ist kein grüner Lauf (Tippfehler im Filter, Fälle nicht gelinkt).
     if (cases.empty() && skipped.empty()) check(false, "kein Testfall lief");
+    print_slowest(times);
     std::printf("%s (%d Fehler, %zu übersprungen)\n", g_failures ? "FEHLGESCHLAGEN" : "BESTANDEN", g_failures,
                 skipped.size());
     if (filter.empty()) write_results(cases, skipped);
