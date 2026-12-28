@@ -19,6 +19,7 @@ Win32) working, and builds the same code on Linux and macOS.
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
 | `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. With a `re::sdl::GlConfig` the same window has an OpenGL context (4.1 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
+| `anvil::mp3` | `re/mp3.h`: MP3 to 16 bit stereo while it plays, title and artist from ID3v1 and ID3v2 (UTF-8). Works on bytes in memory, needs no codec of the system. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
 ## Rules for the code
@@ -32,7 +33,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.7.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.10.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
@@ -78,4 +79,5 @@ Namespace `re`, headers `re/...`. No API above Windows XP is imported on Windows
 ## License
 
 Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 (MIT), `third_party/archivo` the Archivo fonts
-(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain).
+(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain),
+`third_party/dr_libs` dr_mp3 (public domain or MIT-0).

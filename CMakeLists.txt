@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.9.5)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.10.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -16,10 +16,11 @@
 #                  window needs ANVIL_SDL=ON outside Windows. anvil_embed() puts pictures into the exe.
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
+#   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.9.5 LANGUAGES CXX)
+project(anvil VERSION 0.10.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -89,6 +90,13 @@ if(WIN32)
   target_link_libraries(re_launcher PUBLIC shell32 advapi32)
 endif()
 anvil_warnings(re_launcher)
+
+# MP3 (re/mp3.h): target_link_libraries(<target> PRIVATE anvil::mp3).
+add_library(re_mp3 STATIC EXCLUDE_FROM_ALL src/mp3_decoder.cpp src/mp3_tags.cpp)
+add_library(anvil::mp3 ALIAS re_mp3)
+target_include_directories(re_mp3 PUBLIC include)
+target_include_directories(re_mp3 SYSTEM PRIVATE third_party/dr_libs)
+anvil_warnings(re_mp3)
 
 # Lobby core (re/lobby.h) and server frame (re/lobby_server.h): the game supplies only its protocol.
 # Without CMake (Docker, Makefile): compile src/lobby_server.cpp with -I<anvil>/include, one translation unit.
