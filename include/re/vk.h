@@ -12,6 +12,9 @@ struct Rect {
 };
 
 enum Vk : int {
+    kVkLButton = 0x01,  // mouse buttons, only in WindowEvent::key
+    kVkRButton = 0x02,
+    kVkMButton = 0x04,
     kVkBack = 0x08,
     kVkTab = 0x09,
     kVkReturn = 0x0D,

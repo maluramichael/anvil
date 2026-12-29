@@ -8,8 +8,10 @@
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "re/background.h"
@@ -56,6 +58,32 @@ void request_gl(const GlConfig& gl) {
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, gl.stencil_bits);
 }
 
+WindowOptions simple_options(const re::Rect* tile, const char* background_env) {
+    WindowOptions options;
+    options.tile = tile;
+    options.background_env = background_env;
+    return options;
+}
+
+bool is_control_code(int code_point) {
+    return code_point < 32 || code_point == 127;
+}
+
+// Reads one code point and moves p behind it. Broken bytes give the replacement character.
+int next_code_point(const char*& p) {
+    constexpr int kReplacement = 0xFFFD;
+    const auto lead = static_cast<unsigned char>(*p++);
+    if (lead < 0x80) return lead;
+    const int more = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+    if (more == 0) return kReplacement;
+    int code = lead & (0x3F >> more);
+    for (int i = 0; i < more; ++i) {
+        if ((*p & 0xC0) != 0x80) return kReplacement;  // also the end of the string
+        code = code << 6 | (*p++ & 0x3F);
+    }
+    return code;
+}
+
 class VideoRef {
 public:
     explicit VideoRef(bool background) { init_video(background); }
@@ -71,13 +99,17 @@ void show_error_box(const char* title, const char* text) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, nullptr);
 }
 
-Window::Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, bool background,
+Window::Window(const std::string& title, int client_w, int client_h, const WindowOptions& options, bool background,
                const GlConfig* gl)
-    : background_(background) {
-    init_video(background_);
+    : events_wanted_(options.events),
+      background_(background),
+      hidden_(background || !options.visible),
+      alt_enter_switches_(options.alt_enter_switches) {
+    init_video(hidden_);
+    const re::Rect* tile = options.tile;
     tiled_ = tile != nullptr;
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (background_) flags |= SDL_WINDOW_HIDDEN;
+    if (hidden_) flags |= SDL_WINDOW_HIDDEN;
     if (gl) {
         flags |= SDL_WINDOW_OPENGL;
         request_gl(*gl);  // SDL picks the pixel format with the window, so before it is created
@@ -97,12 +129,19 @@ Window::Window(const std::string& title, int client_w, int client_h, const re::R
     width_ = client_w, height_ = client_h;
     src_w_ = client_w, src_h_ = client_h;
     planned_rect_ = {x, y, x + w, y + h};
-    active_ = !background_;
+    active_ = !hidden_;
 }
 
 // The public constructors delegate: when they throw, the destructor cleans up.
 Window::Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, const char* background_env)
-    : Window(title, client_w, client_h, tile, background_from(background_env), nullptr) {
+    : Window(title, client_w, client_h, simple_options(tile, background_env)) {}
+
+Window::Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const re::Rect* tile,
+               const char* background_env)
+    : Window(title, client_w, client_h, gl, simple_options(tile, background_env)) {}
+
+Window::Window(const std::string& title, int client_w, int client_h, const WindowOptions& options)
+    : Window(title, client_w, client_h, options, background_from(options.background_env), nullptr) {
     SDL_Window* win = sdl_window(window_);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");  // nearest
     renderer_ = SDL_CreateRenderer(win, -1, background_ ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
@@ -112,9 +151,8 @@ Window::Window(const std::string& title, int client_w, int client_h, const re::R
     resized_ = false;  // the first size is no change
 }
 
-Window::Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const re::Rect* tile,
-               const char* background_env)
-    : Window(title, client_w, client_h, tile, gl.background || background_from(background_env), &gl) {
+Window::Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const WindowOptions& options)
+    : Window(title, client_w, client_h, options, gl.background || background_from(options.background_env), &gl) {
     gl_context_ = SDL_GL_CreateContext(sdl_window(window_));
     if (!gl_context_) throw std::runtime_error(std::string("Could not create the OpenGL context: ") + SDL_GetError());
     make_current();
@@ -149,6 +187,8 @@ int Window::fitting_scale(int src_w, int src_h, const char* background_env) {
 bool Window::pump_messages() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) handle_event(&e);
+    // SDL reports the close button of the last window twice (window event and SDL_QUIT): one question for both.
+    if (std::exchange(close_requested_, false) && (!close_query_ || close_query_())) closed_ = true;
     // Hide the pointer when the game draws its own.
     const bool shown = SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE;
     if (shown == cursor_hidden_) SDL_ShowCursor(cursor_hidden_ ? SDL_DISABLE : SDL_ENABLE);
@@ -159,100 +199,200 @@ bool Window::pump_messages() {
 void Window::handle_event(const void* ev) {
     if (event_hook_ && event_hook_(ev)) return;
     const SDL_Event& e = *static_cast<const SDL_Event*>(ev);
-    auto pixel_x = [&](int px) {
-        int ww = 0, wh = 0;
-        SDL_GetWindowSize(sdl_window(window_), &ww, &wh);
-        return ww > 0 ? int(double(px) * width_ / ww) : px;
-    };
-    auto pixel_y = [&](int py) {
-        int ww = 0, wh = 0;
-        SDL_GetWindowSize(sdl_window(window_), &ww, &wh);
-        return wh > 0 ? int(double(py) * height_ / wh) : py;
-    };
     switch (e.type) {
         case SDL_QUIT:
-            closed_ = true;
+            close_requested_ = true;
             break;
         case SDL_WINDOWEVENT:
-            switch (e.window.event) {
-                case SDL_WINDOWEVENT_CLOSE:
-                    closed_ = true;
-                    break;
-                case SDL_WINDOWEVENT_SIZE_CHANGED:
-                case SDL_WINDOWEVENT_RESIZED:
-                    update_size();
-                    break;
-                case SDL_WINDOWEVENT_FOCUS_GAINED:
-                    active_ = true;
-                    break;
-                case SDL_WINDOWEVENT_FOCUS_LOST:
-                case SDL_WINDOWEVENT_MINIMIZED:
-                    active_ = false;
-                    for (bool& k : keys_) k = false;
-                    mouse_left_ = mouse_right_ = false;
-                    release_mouse();
-                    armed_ = false;
-                    break;
-                default:
-                    break;
-            }
+            handle_window_event(e.window.event);
             break;
-        case SDL_KEYDOWN: {
-            const SDL_Keycode key = e.key.keysym.sym;
-            // Alt+Enter (Option) and Cmd+Enter switch between window and full screen without the game seeing Enter.
-            if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && (e.key.keysym.mod & (KMOD_ALT | KMOD_GUI))) {
-                if (!e.key.repeat && !tiled_) {
-                    set_mode(mode_ == WindowMode::Windowed ? fullscreen_kind_ : WindowMode::Windowed);
-                    mode_changed_ = true;
-                }
-                break;
-            }
-            const int vk = vk_from_key(key);
-            if (vk) keys_[vk & 0xff] = true;
-            if (!e.key.repeat) {
-                if (vk == kVkOemPlus || vk == kVkAdd) ++plus_minus_;
-                if (vk == kVkOemMinus || vk == kVkSubtract) --plus_minus_;
-            }
-            if (vk == kVkEscape && escape_closes_) closed_ = true;
+        case SDL_KEYDOWN:
+            handle_key_down(ev);
             break;
-        }
-        case SDL_KEYUP: {
-            const int vk = vk_from_key(e.key.keysym.sym);
-            if (vk) keys_[vk & 0xff] = false;
+        case SDL_KEYUP:
+            handle_key_up(ev);
             break;
-        }
-        case SDL_TEXTINPUT: {
-            const std::string typed = e.text.text;
-            if (text_input_ && text_.size() + typed.size() <= kMaxText) text_ += typed;
+        case SDL_TEXTINPUT:
+            if (text_input_) handle_text(e.text.text);
             break;
-        }
         case SDL_MOUSEWHEEL: {
 #if SDL_VERSION_ATLEAST(2, 0, 18)
             const float notches = e.wheel.preciseY;
 #else
             const float notches = float(e.wheel.y);
 #endif
-            wheel_ += (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -notches : notches) * float(kWheelNotch);
+            const float units = (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -notches : notches) * float(kWheelNotch);
+            wheel_ += units;
+            event_wheel_ += units;
+            WindowEvent event;
+            event.type = WindowEvent::Type::Wheel;
+            event.x = mouse_x_, event.y = mouse_y_;
+            event.value = int(event_wheel_);
+            event_wheel_ -= float(event.value);
+            if (event.value != 0) add_event(event);
             break;
         }
-        case SDL_MOUSEMOTION:
-            mouse_x_ = pixel_x(e.motion.x);
-            mouse_y_ = pixel_y(e.motion.y);
+        case SDL_MOUSEMOTION: {
+            client_pixels(e.motion.x, e.motion.y, mouse_x_, mouse_y_);
             mouse_seen_ = true;
+            mouse_dx_ += e.motion.xrel, mouse_dy_ += e.motion.yrel;
+            WindowEvent event;
+            event.type = WindowEvent::Type::MouseMove;
+            event.x = mouse_x_, event.y = mouse_y_;
+            add_event(event);
             break;
+        }
         case SDL_MOUSEBUTTONDOWN:
-            mouse_x_ = pixel_x(e.button.x), mouse_y_ = pixel_y(e.button.y), mouse_seen_ = true;
-            if (e.button.button == SDL_BUTTON_LEFT) mouse_left_ = true;
-            if (e.button.button == SDL_BUTTON_RIGHT) mouse_right_ = true;
+            client_pixels(e.button.x, e.button.y, mouse_x_, mouse_y_);
+            mouse_seen_ = true;
             armed_ = true;  // window mode: only a click into the image captures the mouse
+            handle_button(ev);
             break;
         case SDL_MOUSEBUTTONUP:
-            if (e.button.button == SDL_BUTTON_LEFT) mouse_left_ = false;
-            if (e.button.button == SDL_BUTTON_RIGHT) mouse_right_ = false;
+            handle_button(ev);
             break;
         default:
             break;
     }
+}
+
+void Window::handle_window_event(int kind) {
+    WindowEvent event;
+    switch (kind) {
+        case SDL_WINDOWEVENT_CLOSE:
+            close_requested_ = true;
+            break;
+        case SDL_WINDOWEVENT_SIZE_CHANGED:
+        case SDL_WINDOWEVENT_RESIZED:
+            update_size();
+            break;
+        case SDL_WINDOWEVENT_LEAVE:
+            event.type = WindowEvent::Type::MouseLeave;
+            add_event(event);
+            break;
+        case SDL_WINDOWEVENT_FOCUS_GAINED:
+            active_ = true;
+            focus_lost_told_ = false;
+            event.type = WindowEvent::Type::FocusGained;
+            add_event(event);
+            break;
+        case SDL_WINDOWEVENT_FOCUS_LOST:
+        case SDL_WINDOWEVENT_MINIMIZED:
+            release_input();
+            break;
+        default:
+            break;
+    }
+}
+
+void Window::release_input() {
+    active_ = false;
+    for (bool& k : keys_) k = false;
+    mouse_left_ = mouse_right_ = mouse_middle_ = false;
+    mouse_dx_ = mouse_dy_ = 0;
+    release_mouse();
+    armed_ = false;
+    if (focus_lost_told_) return;
+    focus_lost_told_ = true;
+    WindowEvent event;
+    event.type = WindowEvent::Type::FocusLost;
+    add_event(event);
+}
+
+void Window::handle_key_down(const void* ev) {
+    const SDL_KeyboardEvent& e = static_cast<const SDL_Event*>(ev)->key;
+    const SDL_Keycode key = e.keysym.sym;
+    // Alt+Enter (Option) and Cmd+Enter switch between window and full screen without the game seeing Enter.
+    if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && (e.keysym.mod & (KMOD_ALT | KMOD_GUI))) {
+        if (e.repeat || tiled_) return;
+        if (alt_enter_switches_) {
+            set_mode(mode_ == WindowMode::Windowed ? fullscreen_kind_ : WindowMode::Windowed);
+            mode_changed_ = true;
+        } else {
+            ++alt_enter_presses_;
+        }
+        return;
+    }
+    const int vk = vk_from_key(key);
+    if (!vk) return;
+    keys_[vk & 0xff] = true;
+    if (!e.repeat) {
+        if (vk == kVkOemPlus || vk == kVkAdd) ++plus_minus_;
+        if (vk == kVkOemMinus || vk == kVkSubtract) --plus_minus_;
+    }
+    if (vk == kVkEscape && escape_closes_) close_requested_ = true;
+    WindowEvent event;
+    event.type = WindowEvent::Type::KeyDown;
+    event.key = vk;
+    event.repeat = e.repeat != 0;
+    add_event(event, e.keysym.mod);
+    if (text_input_) add_control_code(vk);
+}
+
+void Window::handle_key_up(const void* ev) {
+    const SDL_KeyboardEvent& e = static_cast<const SDL_Event*>(ev)->key;
+    const int vk = vk_from_key(e.keysym.sym);
+    if (!vk || !std::exchange(keys_[vk & 0xff], false)) return;
+    WindowEvent event;
+    event.type = WindowEvent::Type::KeyUp;
+    event.key = vk;
+    add_event(event, e.keysym.mod);
+}
+
+// SDL sends no text for these keys, Windows does (WM_CHAR): the events are the same on both.
+void Window::add_control_code(int vk) {
+    if (vk != kVkBack && vk != kVkTab && vk != kVkReturn && vk != kVkEscape) return;
+    WindowEvent event;
+    event.type = WindowEvent::Type::Text;
+    event.value = vk;  // these virtual keys have the value of their control code
+    add_event(event);
+}
+
+void Window::handle_text(const char* utf8) {
+    std::string printable;
+    for (const char* p = utf8; *p;) {
+        const char* start = p;
+        WindowEvent event;
+        event.type = WindowEvent::Type::Text;
+        event.value = next_code_point(p);
+        add_event(event);
+        if (!is_control_code(event.value)) printable.append(start, p);
+    }
+    if (text_.size() + printable.size() <= kMaxText) text_ += printable;
+}
+
+void Window::handle_button(const void* ev) {
+    const SDL_MouseButtonEvent& e = static_cast<const SDL_Event*>(ev)->button;
+    const bool down = e.type == SDL_MOUSEBUTTONDOWN;
+    WindowEvent event;
+    event.type = down ? WindowEvent::Type::ButtonDown : WindowEvent::Type::ButtonUp;
+    bool* held = nullptr;
+    if (e.button == SDL_BUTTON_LEFT) held = &mouse_left_, event.key = kVkLButton;
+    if (e.button == SDL_BUTTON_RIGHT) held = &mouse_right_, event.key = kVkRButton;
+    if (e.button == SDL_BUTTON_MIDDLE) held = &mouse_middle_, event.key = kVkMButton;
+    if (!held) return;
+    const bool was_held = std::exchange(*held, down);
+    if (!down && !was_held) return;  // pressed before the window had the focus
+    client_pixels(e.x, e.y, event.x, event.y);
+    add_event(event);
+}
+
+void Window::add_event(WindowEvent event) {
+    add_event(event, SDL_GetModState());
+}
+
+void Window::add_event(WindowEvent event, int sdl_modifiers) {
+    if (!events_wanted_) return;
+    event.shift = keys_[kVkShift] || (sdl_modifiers & KMOD_SHIFT) != 0;
+    event.ctrl = keys_[kVkControl] || (sdl_modifiers & KMOD_CTRL) != 0;
+    events_.push_back(event);
+}
+
+void Window::client_pixels(int point_x, int point_y, int& x, int& y) const {
+    int w = 0, h = 0;
+    SDL_GetWindowSize(sdl_window(window_), &w, &h);
+    x = w > 0 ? int(double(point_x) * width_ / w) : point_x;
+    y = h > 0 ? int(double(point_y) * height_ / h) : point_y;
 }
 
 void Window::present(const uint32_t* argb_pixels, int w, int h) {
@@ -373,7 +513,7 @@ void Window::set_client_size(int w, int h) {
 }
 
 bool Window::minimized() const {
-    return !background_ && (SDL_GetWindowFlags(sdl_window(window_)) & SDL_WINDOW_MINIMIZED) != 0;
+    return !hidden_ && (SDL_GetWindowFlags(sdl_window(window_)) & SDL_WINDOW_MINIMIZED) != 0;
 }
 
 void Window::set_mode(WindowMode m) {
@@ -383,7 +523,7 @@ void Window::set_mode(WindowMode m) {
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
     exclusive_w_ = exclusive_h_ = 0;  // no display mode switch: "exclusive" is borderless at desktop size
-    if (background_) return;          // only record it
+    if (hidden_) return;              // only record it
     SDL_Window* win = sdl_window(window_);
     if (was_windowed) {
         SDL_GetWindowPosition(win, &windowed_x_, &windowed_y_);
@@ -429,7 +569,43 @@ bool Window::take_mode_changed() {
     return r;
 }
 
-// ---- Wheel, typed text, presses ----
+bool Window::take_alt_enter() {
+    if (alt_enter_presses_ == 0) return false;
+    --alt_enter_presses_;
+    return true;
+}
+
+std::vector<DisplayMode> Window::display_modes(SDL_Window* window) {
+    VideoRef video(background_from(nullptr));
+    const int display = window ? std::max(0, SDL_GetWindowDisplayIndex(window)) : 0;
+    std::vector<DisplayMode> modes;
+    for (int i = 0; i < SDL_GetNumDisplayModes(display); ++i) {
+        SDL_DisplayMode m = {};
+        if (SDL_GetDisplayMode(display, i, &m) == 0) modes.push_back({m.w, m.h, m.refresh_rate});
+    }
+    const auto rank = [](const DisplayMode& m) { return std::make_tuple(m.width, m.height, m.hz); };
+    std::sort(modes.begin(), modes.end(),
+              [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) > rank(b); });
+    // SDL lists a size once per pixel format.
+    modes.erase(std::unique(modes.begin(), modes.end(),
+                            [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) == rank(b); }),
+                modes.end());
+    return modes;
+}
+
+// ---- Events, wheel, typed text, presses ----
+
+std::vector<WindowEvent> Window::take_events() {
+    return std::exchange(events_, {});
+}
+
+void Window::wait(int milliseconds) {
+    if (milliseconds <= 0) return;
+    if (SDL_WasInit(SDL_INIT_VIDEO))
+        SDL_WaitEventTimeout(nullptr, milliseconds);
+    else
+        SDL_Delay(Uint32(milliseconds));
+}
 
 int Window::take_wheel() {
     const int whole = int(wheel_);
@@ -462,7 +638,16 @@ void Window::set_mouse_confined(bool want) {
     update_clip();
 }
 
+void Window::mouse_delta(int& dx, int& dy) {
+    dx = std::exchange(mouse_dx_, 0);
+    dy = std::exchange(mouse_dy_, 0);
+    delta_used_ = true;
+}
+
 void Window::release_mouse() {
+    if (relative_) SDL_SetRelativeMouseMode(SDL_FALSE);
+    relative_ = false;
+    delta_used_ = false;
     if (clipped_ && window_) SDL_SetWindowMouseGrab(sdl_window(window_), SDL_FALSE);
     clipped_ = false;
     clip_valid_ = false;
@@ -474,15 +659,24 @@ bool Window::clip_rect(re::Rect& r) const {
 }
 
 void Window::update_clip() {
-    if (!(want_clip_ && armed_ && active_) || background_) {
+    if (!(want_clip_ && armed_ && active_) || hidden_) {
         release_mouse();
         return;
     }
+    update_relative_mouse();
     if (clipped_) return;
     SDL_SetWindowMouseGrab(sdl_window(window_), SDL_TRUE);
     clipped_ = true;
     clip_valid_ = true;
     clip_rect_ = {0, 0, width_, height_};
+}
+
+void Window::update_relative_mouse() {
+    const bool want = delta_used_ && cursor_hidden_;
+    if (want == relative_) return;
+    // A system without relative mode keeps the confined pointer, the motion ends at the edge there.
+    SDL_SetRelativeMouseMode(want ? SDL_TRUE : SDL_FALSE);
+    relative_ = want;
 }
 
 }  // namespace re::sdl

@@ -10,23 +10,17 @@
 #include <vector>
 
 #include "re/vk.h"
+#include "re/window_types.h"
+
+struct SDL_Window;
 
 namespace re::perf {
 class Display;
 }
 
-namespace re {
-
-// Window, borderless (desktop-sized) or full screen. SDL has no exclusive mode switch of the display, so Exclusive is
-// borderless at desktop size; the value is kept so a game can store and offer the same three choices on every platform.
-enum class WindowMode { Windowed, Borderless, Exclusive };
-
-}  // namespace re
-
 namespace re::sdl {
 
-// One notch of the mouse wheel in take_wheel() (the value of WHEEL_DELTA on Windows).
-constexpr int kWheelNotch = 120;
+using re::kWheelNotch;
 
 // Error message for the user (stderr plus an SDL message box). Only for runs with someone watching.
 void show_error_box(const char* title, const char* text);
@@ -48,7 +42,8 @@ struct GlConfig {
 // Main window with message pump, key and mouse state. Shows an ARGB image: centered, the aspect ratio stays, enlarged
 // by whole factors on request (re/viewport.h), borders filled black or blurred. Alt+Enter (Option+Enter, Cmd+Enter)
 // switches between window and full screen. All sizes are real pixels: on high-DPI screens the window is half as large
-// in points, so "enlarge by whole factors" stays whole.
+// in points, so "enlarge by whole factors" stays whole. Only the constructors take the client size in points, because
+// the screen of the window is not known before; set_client_size() takes real pixels.
 //
 // Background mode (environment variable named by background_env, any value except empty and "0"; for automatic test
 // runs while somebody works on the machine): hidden window, no drawing, no focus; mode changes are only recorded
@@ -65,6 +60,9 @@ public:
     // window itself has no reliable content. Throws std::runtime_error when the system has no such context.
     Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const re::Rect* tile = nullptr,
            const char* background_env = "ANVIL_BACKGROUND");
+    // The same two windows with all options (re/window_types.h).
+    Window(const std::string& title, int client_w, int client_h, const WindowOptions& options);
+    Window(const std::string& title, int client_w, int client_h, const GlConfig& gl, const WindowOptions& options);
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
@@ -74,6 +72,14 @@ public:
     // Sees every event before the window does, in order. event is the SDL_Event* (mouse positions in points, not
     // pixels). true: the window ignores the event, for example to handle Alt+Enter in the game.
     void set_event_hook(std::function<bool(const void* event)> hook) { event_hook_ = std::move(hook); }
+    // Input since the last call in the order it arrived. Empty unless WindowOptions::events is set; then call it every
+    // frame, the list grows until somebody takes it. Keys without a virtual key (vk_from_key() is 0) are left out.
+    std::vector<WindowEvent> take_events();
+    // Asked once for every request to close the window (close button, end of the session, Esc with
+    // set_escape_closes). false: the window stays open. Called by pump_messages() after all pending events.
+    void set_close_query(std::function<bool()> ask) { close_query_ = std::move(ask); }
+    // Sleeps until an event is there for pump_messages(), at most this long.
+    static void wait(int milliseconds);
     // Shows an image of w x h pixels, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart. Throws
     // std::logic_error in a window with OpenGL.
     void present(const uint32_t* argb_pixels, int w, int h);
@@ -111,6 +117,9 @@ public:
     // Largest whole factor with which a window for src_w x src_h including its frame fits the usable desktop area
     // (at least 1). Initializes video for the call; background_env as in the constructor.
     static int fitting_scale(int src_w, int src_h, const char* background_env = "ANVIL_BACKGROUND");
+    // Modes of the monitor the window is on, of the primary monitor for nullptr (works before a window exists).
+    // Largest first, each one once. Empty if the system tells none.
+    static std::vector<DisplayMode> display_modes(SDL_Window* window = nullptr);
     void set_mode(WindowMode m);
     // Size of the image present will show (before the first present; afterwards the last one shown counts).
     void set_content_size(int w, int h) { src_w_ = w, src_h_ = h; }
@@ -121,6 +130,9 @@ public:
     }
     // true if Alt+Enter switched the mode since the last call (to store the setting).
     bool take_mode_changed();
+    // true once for every press of Alt+Enter (Option+Enter, Cmd+Enter) if WindowOptions::alt_enter_switches is false.
+    // Always false for a tile.
+    bool take_alt_enter();
     // integer: enlarge by whole factors (otherwise fit); blur_borders: blurred borders (otherwise black).
     void set_presentation(bool integer, bool blur_borders) { integer_ = integer, blur_ = blur_borders; }
 
@@ -135,9 +147,15 @@ public:
     // trackpads give parts of a notch. The direction is that of the wheel itself, also with "natural scrolling" on
     // macOS.
     int take_wheel();
+    // Relative motion since the last call, in the units of the system: for looking around, not for placing a pointer.
+    // Motion from before the window lost the focus is dropped. When looking around begins, call it once and ignore the
+    // result. The motion ends at the edge of the screen, unless the mouse is confined and the pointer hidden: then the
+    // pointer is held from the first call on until the mouse is no longer confined, and the motion has no end.
+    void mouse_delta(int& dx, int& dy);
 
     // ---- Keyboard events ----
-    // Typed characters, for name fields and chat. Off by default; switching off drops what was not read.
+    // Typed characters, for name fields and chat: take_text() and the Text events of take_events(). Off by default;
+    // switching off drops what take_text() has not read.
     void set_text_input(bool on);
     // Characters typed since the last call as UTF-8, without control characters (Backspace and Enter are keys). At most
     // 256 bytes are kept until the call.
@@ -168,6 +186,7 @@ public:
     void mouse_in(int src_w, int src_h, int& x, int& y) const;
     bool mouse_left() const { return mouse_left_; }
     bool mouse_right() const { return mouse_right_; }
+    bool mouse_middle() const { return mouse_middle_; }
     // true as soon as the mouse moved over the window once (before that the position is unknown).
     bool mouse_seen() const { return mouse_seen_; }
     // Esc closes the window (default). A game menu needs Esc as the "back" key.
@@ -175,14 +194,25 @@ public:
 
 private:
     // Creates only the SDL window; the public constructors add the renderer or the OpenGL context.
-    Window(const std::string& title, int client_w, int client_h, const re::Rect* tile, bool background,
+    Window(const std::string& title, int client_w, int client_h, const WindowOptions& options, bool background,
            const GlConfig* gl);
 
     friend struct WindowTestAccess;            // tests/test_sdl_window.cpp hands events in directly
     void handle_event(const void* sdl_event);  // SDL_Event
-    void update_size();                        // width_, height_ in real pixels
+    void handle_window_event(int kind);        // SDL_WindowEventID
+    void handle_key_down(const void* sdl_event);
+    void handle_key_up(const void* sdl_event);
+    void handle_text(const char* utf8);
+    void handle_button(const void* sdl_event);
+    void release_input();  // the focus is gone: nothing is held any more
+    void add_event(WindowEvent event);
+    void add_event(WindowEvent event, int sdl_modifiers);
+    void add_control_code(int virtual_key);  // Text event of Backspace, Tab, Enter, Esc
+    void client_pixels(int point_x, int point_y, int& x, int& y) const;
+    void update_size();  // width_, height_ in real pixels
     void release_mouse();
     void update_clip();
+    void update_relative_mouse();
     void draw_overlay();
 
     void* window_ = nullptr;      // SDL_Window*
@@ -199,16 +229,24 @@ private:
     int width_ = 0;
     int height_ = 0;
     std::function<bool(const void*)> event_hook_;
+    std::function<bool()> close_query_;
+    std::vector<WindowEvent> events_;
+    bool events_wanted_ = false;
     bool background_ = false;
+    bool hidden_ = false;  // background mode or WindowOptions::visible = false
+    bool close_requested_ = false;
     bool closed_ = false;
     bool keys_[256] = {};
     int mouse_x_ = 0;
     int mouse_y_ = 0;
     bool mouse_left_ = false;
     bool mouse_right_ = false;
+    bool mouse_middle_ = false;
     bool mouse_seen_ = false;
+    int mouse_dx_ = 0, mouse_dy_ = 0;
     bool escape_closes_ = true;
-    float wheel_ = 0;  // in kWheelNotch units, the part below one unit stays for the next call
+    float wheel_ = 0;        // in kWheelNotch units, the part below one unit stays for the next call
+    float event_wheel_ = 0;  // the same for the Wheel events
     int plus_minus_ = 0;
     bool text_input_ = false;
     std::string text_;
@@ -218,6 +256,8 @@ private:
     WindowMode mode_ = WindowMode::Windowed;
     WindowMode fullscreen_kind_ = WindowMode::Borderless;
     bool mode_changed_ = false;
+    bool alt_enter_switches_ = true;
+    int alt_enter_presses_ = 0;
     bool integer_ = true;
     bool blur_ = true;
     int src_w_ = 0, src_h_ = 0;  // last shown image
@@ -225,6 +265,7 @@ private:
 
     bool cursor_hidden_ = false;
     bool active_ = false;
+    bool focus_lost_told_ = false;  // minimizing and losing the focus give one FocusLost
     re::Rect planned_rect_ = {};
     int exclusive_w_ = 0, exclusive_h_ = 0;
     int windowed_x_ = 0, windowed_y_ = 0, windowed_w_ = 0, windowed_h_ = 0;  // before full screen, in points
@@ -233,6 +274,8 @@ private:
     bool want_clip_ = false;
     bool armed_ = false;  // window mode: after a click into the image
     bool clipped_ = false;
+    bool delta_used_ = false;  // mouse_delta() was called since the mouse is confined
+    bool relative_ = false;
 };
 
 }  // namespace re::sdl

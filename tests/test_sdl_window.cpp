@@ -24,6 +24,7 @@
 #include "re/sdl/window.h"
 #include "re/test.h"
 #include "re/vk.h"
+#include "window_cases.h"
 
 using re::test::check;
 
@@ -159,6 +160,95 @@ struct Gl {
         read_pixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
         return uint32_t(p[0]) << 16 | uint32_t(p[1]) << 8 | p[2];
     }
+};
+
+SDL_Keycode sdl_key(int vk) {
+    switch (vk) {
+        case re::kVkBack:
+            return SDLK_BACKSPACE;
+        case re::kVkReturn:
+            return SDLK_RETURN;
+        case re::kVkEscape:
+            return SDLK_ESCAPE;
+        case re::kVkShift:
+            return SDLK_LSHIFT;
+        case re::kVkControl:
+            return SDLK_LCTRL;
+        default:
+            return SDLK_a + (vk - 'A');
+    }
+}
+
+// What SDL sends for the input of tests/window_cases.h.
+class SdlFeeder : public re::window_cases::WindowFeeder {
+public:
+    explicit SdlFeeder(re::sdl::Window& window) : window_(window) {}
+
+    void key_down(int vk) override { key(SDL_KEYDOWN, sdl_key(vk), KMOD_NONE, false); }
+    void key_repeat(int vk) override { key(SDL_KEYDOWN, sdl_key(vk), KMOD_NONE, true); }
+    void key_up(int vk) override { key(SDL_KEYUP, sdl_key(vk), KMOD_NONE, false); }
+    void alt_enter() override { key(SDL_KEYDOWN, SDLK_RETURN, KMOD_LALT, false); }
+    void alt_enter_repeat() override { key(SDL_KEYDOWN, SDLK_RETURN, KMOD_LALT, true); }
+    void text(int code_point) override {
+        if (code_point < 32) return;  // SDL has no text for control codes
+        std::string utf8;
+        if (code_point < 0x80) {
+            utf8 += char(code_point);
+        } else if (code_point < 0x800) {
+            utf8 += char(0xC0 | code_point >> 6);
+            utf8 += char(0x80 | (code_point & 0x3F));
+        } else {
+            utf8 += char(0xE0 | code_point >> 12);
+            utf8 += char(0x80 | (code_point >> 6 & 0x3F));
+            utf8 += char(0x80 | (code_point & 0x3F));
+        }
+        send_text(window_, utf8.c_str());
+    }
+    void wheel(int notches) override { send_wheel(window_, float(notches)); }
+    void move(int x, int y, int dx, int dy) override {
+        SDL_Event e = {};
+        e.type = SDL_MOUSEMOTION;
+        e.motion.x = x, e.motion.y = y;
+        e.motion.xrel = dx, e.motion.yrel = dy;
+        re::sdl::WindowTestAccess::handle(window_, e);
+    }
+    void leave() override { window_event(SDL_WINDOWEVENT_LEAVE); }
+    void button(int vk, bool down, int x, int y) override {
+        SDL_Event e = {};
+        e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+        e.button.button = vk == re::kVkLButton   ? SDL_BUTTON_LEFT
+                          : vk == re::kVkRButton ? SDL_BUTTON_RIGHT
+                                                 : SDL_BUTTON_MIDDLE;
+        e.button.x = x, e.button.y = y;
+        re::sdl::WindowTestAccess::handle(window_, e);
+    }
+    void focus(bool gained) override {
+        window_event(gained ? SDL_WINDOWEVENT_FOCUS_GAINED : SDL_WINDOWEVENT_FOCUS_LOST);
+    }
+    void close() override {  // the close button of the last window
+        window_event(SDL_WINDOWEVENT_CLOSE);
+        SDL_Event e = {};
+        e.type = SDL_QUIT;
+        re::sdl::WindowTestAccess::handle(window_, e);
+    }
+
+private:
+    void key(Uint32 type, SDL_Keycode code, Uint16 mod, bool repeat) {
+        SDL_Event e = {};
+        e.type = type;
+        e.key.keysym.sym = code;
+        e.key.keysym.mod = mod;
+        e.key.repeat = repeat ? 1 : 0;
+        re::sdl::WindowTestAccess::handle(window_, e);
+    }
+    void window_event(SDL_WindowEventID kind) {
+        SDL_Event e = {};
+        e.type = SDL_WINDOWEVENT;
+        e.window.event = Uint8(kind);
+        re::sdl::WindowTestAccess::handle(window_, e);
+    }
+
+    re::sdl::Window& window_;
 };
 
 }  // namespace
@@ -436,6 +526,159 @@ RE_TEST(sdl_window_event_hook) {
     push_key(SDL_KEYDOWN, SDLK_b);
     w.pump_messages();
     check(w.key_down('B'), "without a hook the window gets everything");
+}
+
+RE_TEST(sdl_window_case_keys_and_text) {
+    Env env(true);
+    re::window_cases::keys_and_text<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_control_codes) {
+    Env env(true);
+    re::window_cases::control_codes<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_modifiers) {
+    Env env(true);
+    re::window_cases::modifiers<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_mouse) {
+    Env env(true);
+    re::window_cases::mouse<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_relative_motion) {
+    Env env(true);
+    re::window_cases::relative_motion<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_focus_lost) {
+    Env env(true);
+    re::window_cases::focus_lost<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_events_off) {
+    Env env(true);
+    re::window_cases::events_off<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_alt_enter) {
+    Env env(true);
+    re::window_cases::alt_enter<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_close_query) {
+    Env env(true);
+    re::window_cases::close_query<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_case_display_modes) {
+    Env env(true);
+    re::window_cases::display_modes<re::sdl::Window, SdlFeeder>();
+}
+
+RE_TEST(sdl_window_options) {
+    // visible = false: a normal window that nobody sees. It draws, but it never changes the screen or holds the mouse.
+    Env env(false);
+    re::WindowOptions options;
+    options.visible = false;
+    options.background_env = nullptr;
+    re::sdl::Window w("anvil test", 320, 240, options);
+    auto* handle = static_cast<SDL_Window*>(w.native_handle());
+    check(!w.background() && (SDL_GetWindowFlags(handle) & SDL_WINDOW_HIDDEN) != 0, "hidden, not in background mode");
+    const std::vector<uint32_t> img = test_image(320, 240);
+    w.present(img.data(), 320, 240);
+    w.set_mode(re::WindowMode::Borderless);
+    w.set_mouse_confined(true);
+    w.pump_messages();
+    re::Rect clip;
+    check(w.mode() == re::WindowMode::Borderless && !w.clip_rect(clip), "the mode is recorded, the mouse stays free");
+    check((SDL_GetWindowFlags(handle) & SDL_WINDOW_HIDDEN) != 0 && w.width() == 320, "still hidden and as large");
+
+    const re::Rect tile = {10, 20, 410, 320};
+    options.tile = &tile;
+    options.alt_enter_switches = false;
+    re::sdl::Window t("anvil tile", 640, 480, options);
+    SdlFeeder(t).alt_enter();
+    check(t.width() == 400 && t.height() == 300 && !t.take_alt_enter(), "a tile has its size and ignores Alt+Enter");
+    check(!re::sdl::Window::display_modes(handle).empty(), "modes of the monitor a window is on");
+}
+
+RE_TEST(sdl_window_minimized_event) {
+    // Minimizing takes the focus as well: one FocusLost for both, in any order.
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240, re::window_cases::with_events());
+    w.take_events();
+    for (const auto kind : {SDL_WINDOWEVENT_MINIMIZED, SDL_WINDOWEVENT_FOCUS_LOST, SDL_WINDOWEVENT_FOCUS_GAINED,
+                            SDL_WINDOWEVENT_FOCUS_LOST, SDL_WINDOWEVENT_MINIMIZED}) {
+        SDL_Event e = {};
+        e.type = SDL_WINDOWEVENT;
+        e.window.event = Uint8(kind);
+        re::sdl::WindowTestAccess::handle(w, e);
+    }
+    re::window_cases::check_events(w, "blur, focus, blur", "one FocusLost each time");
+}
+
+RE_TEST(sdl_window_event_wheel_parts) {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240, re::window_cases::with_events());
+    w.take_events();
+    for (int i = 0; i < 480; ++i) send_wheel(w, 1.0f / 480);
+    int sum = 0;
+    for (const re::WindowEvent& e : w.take_events()) {
+        check(e.type == re::WindowEvent::Type::Wheel && e.value != 0, "no empty wheel event");
+        sum += e.value;
+    }
+    check(close_to(sum, re::kWheelNotch, 1), "small steps are not lost (" + std::to_string(sum) + ")");
+#endif
+}
+
+RE_TEST(sdl_window_escape_asks) {
+    Env env(true);
+    re::sdl::Window w("anvil test", 320, 240);
+    w.set_close_query([] { return false; });
+    SdlFeeder(w).key_down(re::kVkEscape);
+    check(w.pump_messages(), "Esc is a close request like the others");
+}
+
+RE_TEST(sdl_window_relative_mouse) {
+    // Confined, pointer hidden and mouse_delta() in use: the pointer is held until the mouse is free again.
+    Env env(false);
+    re::sdl::Window w("anvil test", 320, 240);
+    SdlFeeder feed(w);
+    w.pump_messages();
+    feed.focus(true);
+    feed.button(re::kVkLButton, true, 5, 5);  // a window catches the mouse after a click
+    w.set_cursor_hidden(true);
+    w.set_mouse_confined(true);
+    w.pump_messages();
+    check(SDL_GetRelativeMouseMode() == SDL_FALSE, "a game with its own pointer keeps the position");
+    int dx = 0, dy = 0;
+    w.mouse_delta(dx, dy);
+    w.pump_messages();
+    check(SDL_GetRelativeMouseMode() == SDL_TRUE, "looking around: the pointer is held");
+    w.set_mouse_confined(false);
+    check(SDL_GetRelativeMouseMode() == SDL_FALSE, "not confined any more: the pointer is free");
+}
+
+RE_TEST(sdl_window_wait) {
+    Env env(true);
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    re::sdl::Window::wait(0);
+    re::sdl::Window::wait(-5);
+    re::sdl::Window::wait(20);  // without video: only sleeps
+    check(Clock::now() - start >= std::chrono::milliseconds(15), "sleeps without a window");
+    re::sdl::Window w("anvil test", 320, 240);
+    w.pump_messages();
+    push_key(SDL_KEYDOWN, SDLK_w);
+    const auto before = Clock::now();
+    re::sdl::Window::wait(5000);
+    check(Clock::now() - before < std::chrono::milliseconds(2500), "an event ends the wait");
+    w.pump_messages();
+    check(w.key_down('W'), "the event is still there");
 }
 
 RE_TEST(sdl_window_gl_errors) {
