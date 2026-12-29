@@ -15,9 +15,12 @@ Win32) working, and builds the same code on Linux and macOS.
 | Target | What it is |
 |---|---|
 | `anvil::core` | `re/background.h` |
+|  | `re/bytes.h` (`ByteView`, `ByteReader`: reading little-endian data, every read checked) |
+|  | `re/com_ptr.h` (move-only owner of a COM object) |
 |  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 |  | `re/input_log.h` |
 |  | `re/leak_check.h` |
+|  | `re/lock.h` (`Lock`, `LockGuard`: a critical section on Windows) |
 |  | `re/log.h` |
 |  | `re/mem_limit.h` |
 |  | `re/menu.h` |
@@ -46,7 +49,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.14.1)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.15.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```

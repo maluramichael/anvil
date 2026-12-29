@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.14.1)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.15.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -10,9 +10,12 @@
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
 #   anvil::core    headers:
 #                  background
+#                  bytes (checked reading of little-endian data)
+#                  com_ptr
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  input_log
 #                  leak_check
+#                  lock
 #                  log
 #                  mem_limit
 #                  menu
@@ -35,7 +38,7 @@
 #                  functions, shader program, frame and stream buffer (re/gl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.14.1 LANGUAGES CXX)
+project(anvil VERSION 0.15.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
