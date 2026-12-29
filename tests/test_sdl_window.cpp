@@ -506,7 +506,8 @@ RE_TEST(sdl_window_gl) {
     w->pump_messages();
     int dw = 0, dh = 0;
     SDL_GL_GetDrawableSize(static_cast<SDL_Window*>(w->native_handle()), &dw, &dh);
-    check(close_to(w->width(), 800, 1) && close_to(w->height(), 600, 1) && w->take_resized(), "client size in real pixels");
+    check(close_to(w->width(), 800, 1) && close_to(w->height(), 600, 1) && w->take_resized(),
+          "client size in real pixels");
     check(dw == w->width() && dh == w->height(), "width and height are the size to draw");
     int ww = 0, wh = 0, x = 0, y = 0;
     SDL_GetWindowSize(static_cast<SDL_Window*>(w->native_handle()), &ww, &wh);
