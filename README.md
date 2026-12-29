@@ -14,7 +14,20 @@ Win32) working, and builds the same code on Linux and macOS.
 
 | Target | What it is |
 |---|---|
-| `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below), `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h`, `re/ci_path.h` (a game file in any upper and lower case on Linux) |
+| `anvil::core` | `re/background.h` |
+|  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
+|  | `re/input_log.h` |
+|  | `re/leak_check.h` |
+|  | `re/log.h` |
+|  | `re/mem_limit.h` |
+|  | `re/menu.h` |
+|  | `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below) |
+|  | `re/scale.h` |
+|  | `re/test.h` (test framework) |
+|  | `re/timeline.h` |
+|  | `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound) |
+|  | `re/viewport.h` (fit and blurred backdrop, no SDL) |
+|  | `re/vk.h` (virtual-key codes, `re::Rect`) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. `re/match_report.h`, `re/match_sender.h`: the [anonymous match report](docs/match-report.md), only with consent. |
@@ -102,6 +115,12 @@ Windows XP target: `cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v
 `sh tests/lobby_linux.sh` builds the lobby server statically in Alpine and runs it in a `FROM scratch` image (needs Docker).
 
 Namespace `re`, headers `re/...`. No API above Windows XP is imported on Windows.
+
+## Releasing
+
+Tags are `vMAJOR.MINOR.PATCH`. A tag is set only on a commit of `master` with green CI. The next tag is the highest
+existing tag on any remote plus one minor (plus one patch for a fix without a new header). `master` and the tag are
+pushed to every remote of the checkout, the games fetch from GitHub.
 
 ## License
 

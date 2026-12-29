@@ -4,14 +4,33 @@
 #   SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ctest --test-dir build
 # The OpenGL tests use the real video driver with a hidden window; ANVIL_TEST_GL=1 requires OpenGL and shows a window.
 # Windows XP target: cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp
-add_executable(anvil_test test_common.cpp test_lua_host.cpp test_menu.cpp test_launcher.cpp test_lobby.cpp test_viewport.cpp test_video_recorder.cpp test_perf.cpp
-  test_launcher_ui.cpp test_mp3.cpp test_match_report.cpp)
-target_link_libraries(anvil_test PRIVATE re_common re_launcher re_lua_host re_lobby re_mp3 anvil_lantern)
+add_executable(anvil_test
+  test_common.cpp
+  test_launcher.cpp
+  test_launcher_ui.cpp
+  test_lobby.cpp
+  test_lua_host.cpp
+  test_match_report.cpp
+  test_menu.cpp
+  test_mp3.cpp
+  test_perf.cpp
+  test_video_recorder.cpp
+  test_viewport.cpp)
+target_link_libraries(anvil_test PRIVATE
+  anvil_lantern
+  re_common
+  re_launcher
+  re_lobby
+  re_lua_host
+  re_mp3)
 # The pictures of the launcher view; ANVIL_UPDATE_PICTURES=1 writes them anew.
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures"
   ANVIL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(TARGET re_sdl)
-  target_sources(anvil_test PRIVATE test_sdl_keymap.cpp test_sdl_window.cpp test_gl.cpp)
+  target_sources(anvil_test PRIVATE
+    test_gl.cpp
+    test_sdl_keymap.cpp
+    test_sdl_window.cpp)
   target_link_libraries(anvil_test PRIVATE re_sdl)
 endif()
 anvil_warnings(anvil_test)

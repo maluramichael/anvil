@@ -8,8 +8,21 @@
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
 #
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
-#   anvil::core    log, scale, viewport, vk, background, timeline, input_log, menu, perf, test framework headers, mem_limit,
-#                  leak_check, video_recorder, ci_path (file names in any upper and lower case on Linux)
+#   anvil::core    headers:
+#                  background
+#                  ci_path (file names in any upper and lower case on Linux)
+#                  input_log
+#                  leak_check
+#                  log
+#                  mem_limit
+#                  menu
+#                  perf
+#                  scale
+#                  test framework
+#                  timeline
+#                  video_recorder
+#                  viewport
+#                  vk
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
 #                  (re/launcher/*.h, docs/launcher.md), only built when linked
 #   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
@@ -66,7 +79,12 @@ function(anvil_warnings target)
   endif()
 endfunction()
 
-add_library(re_common STATIC src/log.cpp src/mod_manifest.cpp src/perf.cpp src/video_recorder.cpp src/viewport.cpp)
+add_library(re_common STATIC
+  src/log.cpp
+  src/mod_manifest.cpp
+  src/perf.cpp
+  src/video_recorder.cpp
+  src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv
@@ -82,8 +100,15 @@ target_link_libraries(re_lua_host PUBLIC re_common PRIVATE re_lua)
 anvil_warnings(re_lua_host)
 
 # Launcher core (re/launcher/launcher.h): the game derives from re::launcher::Launcher, a view draws the model.
-add_library(re_launcher STATIC EXCLUDE_FROM_ALL src/launcher/command.cpp src/launcher/ini.cpp src/launcher/launcher.cpp
-  src/launcher/model.cpp src/launcher/mods.cpp src/launcher/system.cpp src/launcher/texts.cpp src/launcher/zip.cpp)
+add_library(re_launcher STATIC EXCLUDE_FROM_ALL
+  src/launcher/command.cpp
+  src/launcher/ini.cpp
+  src/launcher/launcher.cpp
+  src/launcher/model.cpp
+  src/launcher/mods.cpp
+  src/launcher/system.cpp
+  src/launcher/texts.cpp
+  src/launcher/zip.cpp)
 add_library(anvil::launcher ALIAS re_launcher)
 target_include_directories(re_launcher PUBLIC include)
 target_compile_definitions(re_launcher PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv
@@ -94,7 +119,9 @@ endif()
 anvil_warnings(re_launcher)
 
 # MP3 (re/mp3.h): target_link_libraries(<target> PRIVATE anvil::mp3).
-add_library(re_mp3 STATIC EXCLUDE_FROM_ALL src/mp3_decoder.cpp src/mp3_tags.cpp)
+add_library(re_mp3 STATIC EXCLUDE_FROM_ALL
+  src/mp3_decoder.cpp
+  src/mp3_tags.cpp)
 add_library(anvil::mp3 ALIAS re_mp3)
 target_include_directories(re_mp3 PUBLIC include)
 target_include_directories(re_mp3 SYSTEM PRIVATE third_party/dr_libs)
@@ -119,8 +146,11 @@ endif()
 # Launcher view (re/launcher/box_view.h): target_link_libraries(<target> PRIVATE anvil::launcher_ui). Whoever links names
 # the licences of Archivo (third_party/archivo/OFL.txt, ships with the launcher) in NOTICE or THIRD_PARTY.md.
 include(cmake/embed.cmake)
-add_library(re_launcher_ui STATIC EXCLUDE_FROM_ALL src/launcher_ui/box_draw.cpp src/launcher_ui/box_view.cpp
-  src/launcher_ui/canvas.cpp src/launcher_ui/png.cpp)
+add_library(re_launcher_ui STATIC EXCLUDE_FROM_ALL
+  src/launcher_ui/box_draw.cpp
+  src/launcher_ui/box_view.cpp
+  src/launcher_ui/canvas.cpp
+  src/launcher_ui/png.cpp)
 add_library(anvil::launcher_ui ALIAS re_launcher_ui)
 target_include_directories(re_launcher_ui PUBLIC include)
 foreach(cut regular semibold bold black narrow-bold narrow-extrabold)
