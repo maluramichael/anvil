@@ -19,8 +19,8 @@
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
 #include <exception>
+#include <functional>
 #include <map>
 #include <string>
 #include <thread>

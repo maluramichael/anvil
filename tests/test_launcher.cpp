@@ -85,7 +85,7 @@ std::string make_zip(const std::vector<Item>& items) {
         put(dir, static_cast<uint32_t>(body.size()), 4);
         put(dir, static_cast<uint32_t>(item.data.size()), 4);
         put(dir, static_cast<uint32_t>(item.name.size()), 2);
-        put(dir, 0, 12);
+        dir.append(12, '\0');
         put(dir, at, 4);
         dir += item.name;
     }
