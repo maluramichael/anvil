@@ -11,6 +11,10 @@
 
 #include "re/vk.h"
 
+namespace re::perf {
+class Display;
+}
+
 namespace re {
 
 // Window, borderless (desktop-sized) or full screen. SDL has no exclusive mode switch of the display, so Exclusive is
@@ -73,6 +77,9 @@ public:
     // Shows an image of w x h pixels, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart. Throws
     // std::logic_error in a window with OpenGL.
     void present(const uint32_t* argb_pixels, int w, int h);
+    // The performance display (re/perf.h) that present() draws on top, nullptr for none. The display must live as long
+    // as it is set. Windows with OpenGL draw it themselves.
+    void set_overlay(re::perf::Display* overlay) { overlay_ = overlay, overlay_revision_ = 0; }
 
     // true in background mode: nothing is drawn, nothing is grabbed.
     bool background() const { return background_; }
@@ -173,6 +180,7 @@ private:
     void update_size();                        // width_, height_ in real pixels
     void release_mouse();
     void update_clip();
+    void draw_overlay();
 
     void* window_ = nullptr;      // SDL_Window*
     void* renderer_ = nullptr;    // SDL_Renderer*
@@ -181,6 +189,10 @@ private:
     void* backdrop_tex_ = nullptr;
     int texture_w_ = 0, texture_h_ = 0;
     int backdrop_w_ = 0, backdrop_h_ = 0;
+    re::perf::Display* overlay_ = nullptr;
+    void* overlay_tex_ = nullptr;  // SDL_Texture*
+    int overlay_w_ = 0, overlay_h_ = 0;
+    std::uint32_t overlay_revision_ = 0;
     int width_ = 0;
     int height_ = 0;
     std::function<bool(const void*)> event_hook_;

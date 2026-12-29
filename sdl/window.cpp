@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "re/background.h"
+#include "re/perf.h"
 #include "re/sdl/keymap.h"
 #include "re/viewport.h"
 
@@ -121,6 +122,7 @@ Window::Window(const std::string& title, int client_w, int client_h, const GlCon
 
 Window::~Window() {
     release_mouse();
+    if (overlay_tex_) SDL_DestroyTexture(sdl_texture(overlay_tex_));
     if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
     if (texture_) SDL_DestroyTexture(sdl_texture(texture_));
     if (renderer_) SDL_DestroyRenderer(sdl_renderer(renderer_));
@@ -285,7 +287,27 @@ void Window::present(const uint32_t* argb_pixels, int w, int h) {
     }
     const SDL_Rect dst = {r.x, r.y, r.w, r.h};
     SDL_RenderCopy(ren, sdl_texture(texture_), nullptr, &dst);
+    if (overlay_) draw_overlay();
     SDL_RenderPresent(ren);
+}
+
+void Window::draw_overlay() {
+    const re::perf::Image* i = overlay_->image(width_, height_);
+    if (!i) return;
+    SDL_Renderer* ren = sdl_renderer(renderer_);
+    if (!overlay_tex_ || overlay_w_ != i->width || overlay_h_ != i->height) {
+        if (overlay_tex_) SDL_DestroyTexture(sdl_texture(overlay_tex_));
+        overlay_tex_ = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, i->width, i->height);
+        if (!overlay_tex_) return;  // the game goes on without the display
+        SDL_SetTextureBlendMode(sdl_texture(overlay_tex_), SDL_BLENDMODE_BLEND);
+        overlay_w_ = i->width, overlay_h_ = i->height, overlay_revision_ = 0;
+    }
+    if (overlay_revision_ != i->revision) {
+        SDL_UpdateTexture(sdl_texture(overlay_tex_), nullptr, i->pixels, i->width * 4);
+        overlay_revision_ = i->revision;
+    }
+    const SDL_Rect dst = {i->x, i->y, i->width * i->scale, i->height * i->scale};
+    SDL_RenderCopy(ren, sdl_texture(overlay_tex_), nullptr, &dst);
 }
 
 void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {

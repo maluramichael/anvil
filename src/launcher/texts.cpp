@@ -41,6 +41,19 @@ Texts::Texts() {
         {"Unknown switch: %1", "Unbekannter Schalter: %1"},
         {"Unknown setting: %1", "Unbekannte Einstellung: %1"},
         {"%1 needs a value.", "%1 braucht einen Wert."},
+        // re/launcher/performance.h
+        {"Performance display", "Leistungsanzeige"},
+        {"Corner of the display", "Ecke der Anzeige"},
+        {"Off", "Aus"},
+        {"Small", "Klein"},
+        {"Detailed", "Ausführlich"},
+        {"Top left", "Oben links"},
+        {"Top right", "Oben rechts"},
+        {"Bottom left", "Unten links"},
+        {"Bottom right", "Unten rechts"},
+        {"The display is off", "Die Anzeige ist aus"},
+        {"Frames per second and latency. Ctrl+F11 switches it in the game.",
+         "Bilder pro Sekunde und Latenz. Strg+F11 schaltet sie im Spiel um."},
     };
     for (const auto& pair : kGerman) add("de", pair[0], pair[1]);
 }

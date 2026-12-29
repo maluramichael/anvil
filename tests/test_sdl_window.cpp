@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "re/perf.h"
 #include "re/sdl/audio_output.h"
 #include "re/sdl/window.h"
 #include "re/test.h"
@@ -97,7 +98,7 @@ std::vector<uint32_t> test_image(int w, int h) {
     return img;
 }
 
-bool near(int a, int b, int tolerance) {
+bool close_to(int a, int b, int tolerance) {
     return a >= b - tolerance && a <= b + tolerance;
 }
 
@@ -179,7 +180,7 @@ RE_TEST(sdl_window_background) {
     w.pump_messages();
     int x = -1, y = -1;
     w.mouse_in(640, 480, x, y);
-    check(w.mouse_seen() && near(x, 320, 2) && near(y, 240, 2),
+    check(w.mouse_seen() && close_to(x, 320, 2) && close_to(y, 240, 2),
           "mouse in the middle of the window is the middle of the image (" + std::to_string(x) + "," +
               std::to_string(y) + ")");
     push_motion(-5000, -5000);
@@ -287,7 +288,7 @@ RE_TEST(sdl_window_wheel) {
         send_wheel(w, 1.0f / 480);
         sum += w.take_wheel();
     }
-    check(near(sum, re::sdl::kWheelNotch, 1), "small steps are not lost (" + std::to_string(sum) + ")");
+    check(close_to(sum, re::sdl::kWheelNotch, 1), "small steps are not lost (" + std::to_string(sum) + ")");
 #endif
 }
 
@@ -505,7 +506,7 @@ RE_TEST(sdl_window_gl) {
     w->pump_messages();
     int dw = 0, dh = 0;
     SDL_GL_GetDrawableSize(static_cast<SDL_Window*>(w->native_handle()), &dw, &dh);
-    check(near(w->width(), 800, 1) && near(w->height(), 600, 1) && w->take_resized(), "client size in real pixels");
+    check(close_to(w->width(), 800, 1) && close_to(w->height(), 600, 1) && w->take_resized(), "client size in real pixels");
     check(dw == w->width() && dh == w->height(), "width and height are the size to draw");
     int ww = 0, wh = 0, x = 0, y = 0;
     SDL_GetWindowSize(static_cast<SDL_Window*>(w->native_handle()), &ww, &wh);
@@ -514,7 +515,7 @@ RE_TEST(sdl_window_gl) {
     push_key(SDL_KEYDOWN, SDLK_RETURN, KMOD_LALT);
     w->pump_messages();
     w->mouse_in(640, 480, x, y);
-    check(near(x, 320, 2) && near(y, 240, 2), "mouse in the middle of the window is the middle of the image");
+    check(close_to(x, 320, 2) && close_to(y, 240, 2), "mouse in the middle of the window is the middle of the image");
     check(w->key_down('W') && w->mode() == re::WindowMode::Borderless && w->take_mode_changed(),
           "keys and Alt+Enter work");
 
@@ -573,7 +574,7 @@ RE_TEST(sdl_window_gl_shown) {
         check(gl.clear_and_read(w->width() / 2, w->height() / 2) == 0x3366ccu, "frame drawn into the window");
         w->swap();
     }
-    check(near(w->width(), 400, 1) && near(w->height(), 300, 1), "client size in real pixels");
+    check(close_to(w->width(), 400, 1) && close_to(w->height(), 300, 1), "client size in real pixels");
     check(gl.get_error() == GL_NO_ERROR, "no OpenGL error");
     w->set_mode(re::WindowMode::Borderless);
     for (int i = 0; i < 250 && w->width() <= 400; ++i) {
@@ -588,7 +589,7 @@ RE_TEST(sdl_window_gl_shown) {
         w->pump_messages();
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    check(near(w->width(), 400, 1) && near(w->height(), 300, 1), "back to the window size");
+    check(close_to(w->width(), 400, 1) && close_to(w->height(), 300, 1), "back to the window size");
 }
 
 RE_TEST(sdl_audio_silent) {
@@ -652,4 +653,28 @@ RE_TEST(sdl_audio_dummy_device) {
     for (int i = 0; i < 50 && out.frames_written() == 0; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     check(out.frames_written() > 0 && frames > 0, "the device pulled frames from the callback");
+}
+
+// The performance display lies on the shown image; the software renderer of the dummy driver keeps it readable.
+RE_TEST(sdl_window_overlay) {
+    Env env(false);
+    re::sdl::Window w("overlay", 640, 480);
+    re::perf::Display perf;
+    perf.set_level(re::perf::Level::Small);
+    perf.set_corner(re::perf::Corner::TopLeft);
+    w.set_overlay(&perf);
+    const std::vector<std::uint32_t> white(640 * 480, 0xFFFFFFFFu);
+    w.present(white.data(), 640, 480);
+    SDL_Renderer* renderer = SDL_GetRenderer(static_cast<SDL_Window*>(w.native_handle()));
+    const auto red_at = [&](int x, int y) {
+        std::uint32_t pixel = 0;
+        const SDL_Rect at = {x, y, 1, 1};
+        SDL_RenderReadPixels(renderer, &at, SDL_PIXELFORMAT_ARGB8888, &pixel, 4);
+        return (pixel >> 16) & 0xFF;
+    };
+    check(red_at(4, 4) > 0x40 && red_at(4, 4) < 0x80, "the panel darkens the image: " + std::to_string(red_at(4, 4)));
+    check(red_at(600, 400) == 0xFF, "the rest of the image stays");
+    w.set_overlay(nullptr);
+    w.present(white.data(), 640, 480);
+    check(red_at(4, 4) == 0xFF, "no display, no panel");
 }

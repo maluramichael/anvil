@@ -5,7 +5,7 @@
 [![Join the Discord](https://malura.de/assets/badge/discord.svg)](https://malura.de/go/discord?ref=anvil)
 
 Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
-recording, video recording through ffmpeg, an in-game menu skeleton, an SDL2 window and audio layer, a launcher core and
+recording, video recording through ffmpeg, an in-game menu skeleton, a performance display, an SDL2 window and audio layer, a launcher core and
 its view, a Lua host for mods, and a lobby server core.
 C++17, Apache-2.0.
 
@@ -14,7 +14,7 @@ Win32) working, and builds the same code on Linux and macOS.
 
 | Target | What it is |
 |---|---|
-| `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h`, `re/ci_path.h` (a game file in any upper and lower case on Linux) |
+| `anvil::core` | `re/log.h`, `re/scale.h`, `re/viewport.h` (fit and blurred backdrop, no SDL), `re/vk.h` (virtual-key codes, `re::Rect`), `re/background.h`, `re/timeline.h`, `re/input_log.h`, `re/menu.h`, `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below), `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound), `re/test.h` (test framework), `re/mem_limit.h`, `re/leak_check.h`, `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
@@ -33,7 +33,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.11.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.12.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
@@ -58,6 +58,28 @@ The SDL layer (`-DANVIL_SDL=ON`) needs `libsdl2-dev` (Ubuntu) or `sdl2` (Homebre
 drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, no screen or sound card needed) and set them themselves. The
 OpenGL tests need the real video driver and keep their window hidden. `ANVIL_TEST_GL=1` makes a missing OpenGL a failure
 and also runs the test that shows a window (Linux: under `xvfb-run`).
+
+### Performance display
+
+Off, one line (`60 fps  12 ms`) or detailed (frame time curve, worst 1 %, latency per player, packets). Ctrl+F11
+cycles. The game reports each presented frame and draws the picture on top of its window, never into its own frame, so
+screenshots and recordings stay clean.
+
+```cpp
+re::perf::Display perf;
+perf.set_level(re::perf::level_from(value_of_performance_display));
+perf.set_allowed(!test_run);
+window.set_overlay(&perf);  // re::sdl::Window draws it; other renderers draw perf.image() themselves
+while (window.pump_messages()) {
+    perf.frame();
+    window.present(pixels, width, height);
+}
+```
+
+The F10 menu takes `re::perf::menu_entries(tab, section)`, the launcher
+`re::launcher::add_performance_display(model, page, ini, section)`.
+
+![The three levels](docs/performance-display.png)
 
 ### OpenGL window
 
