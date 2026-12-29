@@ -340,6 +340,14 @@ void* Window::gl_proc(const char* name) {
 
 // ---- Display ----
 
+void Window::set_icon(const std::uint32_t* argb_pixels, int w, int h) {
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<std::uint32_t*>(argb_pixels), w, h, 32, w * 4,
+                                                              SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) return;  // no icon is no reason to stop
+    SDL_SetWindowIcon(sdl_window(window_), surface);
+    SDL_FreeSurface(surface);
+}
+
 void Window::set_title(const std::string& title) {
     SDL_SetWindowTitle(sdl_window(window_), title.c_str());
 }

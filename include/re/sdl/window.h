@@ -99,6 +99,9 @@ public:
 
     // ---- Display ----
     void set_title(const std::string& title);
+    // Picture of the window, 0xAARRGGBB, rows w * 4 bytes apart: title bar and taskbar, on macOS the icon of the
+    // program in the Dock, which is a generic one for a program without an app bundle.
+    void set_icon(const std::uint32_t* argb_pixels, int w, int h);
     // Size of the client area in real pixels, centered on the screen of the window. The constructor takes points, which
     // are larger on high-DPI screens: use this for a size stored from width() and height(). No effect in full screen
     // and for a tile.

@@ -335,15 +335,7 @@ int run_window(Launcher& launcher, BoxView& view, WindowSize& size) {
     SDL_GetWindowSize(handle, &opened_w, &opened_h);
     if (size.maximized) SDL_MaximizeWindow(handle);
     const Picture& icon = view.theme().icon;
-    if (!icon.empty()) {
-        SDL_Surface* surface =
-            SDL_CreateRGBSurfaceFrom(const_cast<uint32_t*>(icon.argb.data()), icon.width, icon.height, 32,
-                                     icon.width * 4, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
-        if (surface) {
-            SDL_SetWindowIcon(handle, surface);
-            SDL_FreeSurface(surface);
-        }
-    }
+    if (!icon.empty()) window->set_icon(icon.argb.data(), icon.width, icon.height);
     SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
     SDL_StartTextInput();
     view.set_motion(!launcher.background());
