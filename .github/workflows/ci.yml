@@ -1,4 +1,4 @@
-# Builds and tests anvil on Linux (gcc with sanitizers, clang) and Windows (Visual Studio 2022; the XP target
+# Builds and tests anvil on Linux (gcc with sanitizers, clang), macOS and Windows (Visual Studio 2022; the XP target
 # v141_xp is installed on top, like the game repos do). Warnings are errors. The lint job checks format and clang-tidy.
 # The games build with a fixed tag, so this is the only check of a new version before a game takes it.
 name: ci
@@ -61,6 +61,22 @@ jobs:
           SDL_AUDIODRIVER: dummy
           ANVIL_TEST_GL: 1
           MESA_GL_VERSION_OVERRIDE: "3.3"
+
+  macos:
+    concurrency:
+      group: ci-macos-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install sdl2
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANVIL_SDL=ON
+      - run: cmake --build build -j3
+      - run: ctest --test-dir build --output-on-failure --timeout 300
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
 
   # Static Linux build in Alpine (musl), then the server program in a FROM-scratch image (tests/lobby_linux.sh).
   lobby-container:
