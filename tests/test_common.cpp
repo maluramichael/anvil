@@ -96,11 +96,12 @@ RE_TEST(log_writes_file) {
     re::log_line("zahl %d", 42);
     FILE* f = std::fopen(path.c_str(), "r");
     char line[64] = {};
+    char* got = nullptr;
     if (f) {
-        std::fgets(line, sizeof(line), f);
+        got = std::fgets(line, sizeof(line), f);
         std::fclose(f);
     }
-    check(std::string(line) == "zahl 42\n", "Zeile im Log");
+    check(got != nullptr && std::string(line) == "zahl 42\n", "Zeile im Log");
 }
 
 RE_TEST_NEEDS(needs_missing_path, "gibt/es/nicht") {
