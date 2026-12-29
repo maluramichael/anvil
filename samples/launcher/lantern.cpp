@@ -213,6 +213,10 @@ void Lantern::declare() {
     });
     model.add("online", Kind::Progress, "charts", "Sea charts loaded").with_default("0.65").in_group("Downloads");
 
+    add_match_report("online", "lantern", "1.0", "race", "https://games.devnetik.de/match-report")
+        .stored("game", "online", "match_report")
+        .as_flag({"-matchreport"});
+
     model.add_page("mods", "Mods");
     use_mods(join_path(dir(), "mods"), "1.0", "1");
     model.add("mods", Kind::List, "mods", "Load order").with_help("The top one wins. Tick to switch on.");

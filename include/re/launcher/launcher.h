@@ -156,6 +156,11 @@ public:
     // Turns the mod list on. dir: the default mods folder, a control "mods_dir" overrides it.
     void use_mods(const std::string& dir, const std::string& engine_version = "", const std::string& api_version = "");
     void reload();  // reads the ini files again, changed values stay
+    // The controls of the anonymous match report (re/match_report.h): the tick box "match_report", off by default, a
+    // complete example record and a button to the public page. game and mode as the game sends them. Returns the tick
+    // box: the game says where it is stored and how the engine hears of it.
+    Control& add_match_report(const std::string& page, const std::string& game, const std::string& version,
+                              const std::string& mode, const std::string& url);
 
 protected:
     // ---- the steps a game replaces or extends ----

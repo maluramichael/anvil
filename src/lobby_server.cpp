@@ -73,6 +73,7 @@ Options parse_options(const ServerSpec& spec, const std::vector<std::string>& ar
     Options o;
     o.port = spec.default_port;
     o.status = spec.default_status;
+    if (spec.report_game) o.cfg.report_game = spec.report_game;
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
         double v = 0;
@@ -481,6 +482,49 @@ std::string render_metrics(const ServerSpec& spec, const Stats& s, size_t sessio
     return m;
 }
 
+std::string render_match_metrics(const match::Totals& t) {
+    std::string m;
+    const auto type = [&](const char* name, const char* kind) {
+        m += std::string("# TYPE ") + name + " " + kind + "\n";
+    };
+    const auto line = [&](const std::string& name, uint64_t v) { m += name + " " + std::to_string(v) + "\n"; };
+    const char* const ended[] = {"finished", "host_left", "connection_lost"};
+    const char* const system[] = {"windows", "macos", "linux"};
+    const auto labels = [&](const match::Totals::Key& k) {
+        return "mode=\"" + escape_label(k.mode) + "\",version=\"" + escape_label(k.version) + "\",players=\"" +
+               (k.players > 8 ? "9+" : std::to_string(k.players)) + "\",system=\"" + system[size_t(k.system)] + "\"";
+    };
+    type("gm_match_total", "counter");
+    for (const auto& s : t.series())
+        for (size_t i = 0; i < 3; ++i)
+            if (s.second.ended[i])
+                line("gm_match_total{" + labels(s.first) + ",ended=\"" + ended[i] + "\"}", s.second.ended[i]);
+    using Sum = std::pair<const char*, uint64_t match::Totals::Series::*>;
+    for (const Sum& sum : {Sum{"gm_match_minutes_sum", &match::Totals::Series::minutes},
+                           Sum{"gm_match_ping_ms_sum", &match::Totals::Series::ping},
+                           Sum{"gm_match_ping95_ms_sum", &match::Totals::Series::ping95},
+                           Sum{"gm_match_lost_percent_sum", &match::Totals::Series::lost}}) {
+        type(sum.first, "counter");
+        for (const auto& s : t.series())
+            line(std::string(sum.first) + "{" + labels(s.first) + "}", s.second.*sum.second);
+    }
+    using Chart = std::pair<const char*, const match::Histogram*>;
+    for (const Chart& c : {Chart{"gm_match_duration_minutes", &t.minutes}, Chart{"gm_match_ping_ms", &t.ping},
+                           Chart{"gm_match_worst_ping_ms", &t.ping95}, Chart{"gm_match_loss_percent", &t.lost}}) {
+        const std::string name = c.first;
+        type(c.first, "histogram");
+        for (size_t i = 0; i < c.second->limits.size(); ++i)
+            line(name + "_bucket{le=\"" + std::to_string(c.second->limits[i]) + "\"}", c.second->below[i]);
+        line(name + "_bucket{le=\"+Inf\"}", c.second->count);
+        line(name + "_sum", c.second->sum);
+        line(name + "_count", c.second->count);
+    }
+    type("gm_match_dropped_total", "counter");
+    line("gm_match_dropped_total{why=\"rate\"}", t.dropped_rate);
+    line("gm_match_dropped_total{why=\"invalid\"}", t.dropped_invalid);
+    return m;
+}
+
 HttpServer::~HttpServer() {
     for (Conn& c : conns_) close_native(c.fd);
     close_native(listener_);
@@ -595,7 +639,7 @@ void HttpServer::serve_connections(double now, const Handler& handler) {
                     c.answered = true;
                 } else if (st == HeadState::Ok) {
                     res = handler(req);
-                    if (res.body.size() > kHttpMaxBody) {
+                    if (res.body.size() > (req.path == "/metrics" ? kHttpMaxMetrics : kHttpMaxBody)) {
                         res.status = 503;
                         res.body = "{\"error\":\"Antwort zu groß\"}";
                     }

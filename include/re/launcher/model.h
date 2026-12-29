@@ -86,6 +86,7 @@ struct Control {
     bool has_arg = false;
     bool read_only = false;
     bool long_running = false;  // Button: the view runs it on a worker thread and shows the progress
+    std::string url;            // Button: opens this web page (not in unattended runs)
 
     std::function<std::string(const Model&, const std::string& value)> check;  // error text or ""
     std::function<std::string(const Model&)> disabled;                         // why it is greyed, "" if not

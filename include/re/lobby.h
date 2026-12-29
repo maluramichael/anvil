@@ -15,6 +15,9 @@
 //   - Höchstens max_sessions Sitzungen insgesamt und max_per_address je Adresse.
 //   - Eine Sitzung ändern oder abmelden darf nur, wer ihren Schlüssel kennt und von derselben Adresse kommt.
 //
+// Match reports (re/match_report.h) are the one packet that is the same for all games: the core reads them itself when
+// Config::report_game names the game.
+//
 // Was P liefern muss (alles static):
 //   using Address  = ...;  // Felder ip (IPv4, Host-Reihenfolge), port, Methode valid()
 //   using Datagram = ...;  // Felder addr (Address), data (std::vector<uint8_t>)
@@ -32,8 +35,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "re/match_stats.h"
 
 namespace re::lobby {
 
@@ -45,6 +51,10 @@ struct Config {
     double rate_per_second = 10;
     double rate_burst = 30;
     size_t max_tracked_addresses = 16384;
+    // Match reports (re/match_report.h) of this game are counted. Empty: they are foreign packets like any other.
+    std::string report_game;
+    double reports_per_second = 1.0 / 60;  // per address, only hosts send one after a game
+    double reports_burst = 6;
 };
 
 struct Stats {
@@ -129,7 +139,9 @@ public:
     using Datagram = typename P::Datagram;
 
     explicit Registry(const Config& cfg = Config())
-        : cfg_(cfg), limiter_(cfg.rate_per_second, cfg.rate_burst, cfg.max_tracked_addresses) {}
+        : cfg_(cfg),
+          limiter_(cfg.rate_per_second, cfg.rate_burst, cfg.max_tracked_addresses),
+          report_limiter_(cfg.reports_per_second, cfg.reports_burst, cfg.max_tracked_addresses) {}
 
     void handle(const Datagram& in, double now, std::vector<Datagram>* out) {
         handle(in.addr, in.data.data(), in.data.size(), now, out);
@@ -138,6 +150,10 @@ public:
     // Ein Datagramm vom Absender from; Antworten an out (Ziel und Inhalt).
     void handle(const Address& from, const uint8_t* data, size_t n, double now, std::vector<Datagram>* out) {
         ++stats_.requests;
+        if (from.valid() && !cfg_.report_game.empty() && match::is_report(data, n)) {
+            on_report(from, data, n, now, out);
+            return;
+        }
         if (!from.valid() || n > P::kMaxDatagram || !P::accepts(data, n)) {
             ++stats_.malformed;
             return;
@@ -178,10 +194,12 @@ public:
                         sessions_.end());
         stats_.expired += before - sessions_.size();
         limiter_.prune(now);
+        report_limiter_.prune(now);
     }
 
     const std::vector<Session<P>>& sessions() const { return sessions_; }
     const Stats& stats() const { return stats_; }
+    const match::Totals& matches() const { return matches_; }
     const Config& config() const { return cfg_; }
     size_t tracked_addresses() const { return limiter_.size(); }
 
@@ -195,6 +213,21 @@ private:
     void refuse(const Address& to, uint32_t nonce, Refuse why, std::vector<Datagram>* out) {
         ++stats_.refused;
         send(to, P::refused(nonce, why), out);
+    }
+
+    // Counted and forgotten: the address only feeds the rate limit, the record only the sums.
+    void on_report(const Address& from, const uint8_t* data, size_t n, double now, std::vector<Datagram>* out) {
+        if (!report_limiter_.allow(from.ip, now)) {
+            ++matches_.dropped_rate;
+            return;
+        }
+        match::Record r;
+        if (!match::decode(data, n, &r) || r.game != cfg_.report_game) {
+            ++matches_.dropped_invalid;
+            return;
+        }
+        matches_.add(r);
+        send(from, match::answer(), out);
     }
 
     void on_register(const Address& from, Parsed<typename P::Info>& req, double now, std::vector<Datagram>* out) {
@@ -258,10 +291,11 @@ private:
     }
 
     Config cfg_;
-    RateLimiter limiter_;
+    RateLimiter limiter_, report_limiter_;
     std::vector<Session<P>> sessions_;
     uint32_t next_id_ = 1;
     Stats stats_;
+    match::Totals matches_;
 };
 
 }  // namespace re::lobby

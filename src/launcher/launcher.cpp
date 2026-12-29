@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #include "re/launcher/launcher.h"
+#include "re/match_report.h"
 
 #include <algorithm>
 
@@ -417,7 +418,24 @@ bool Launcher::set(const std::string& id, const std::string& value) {
 }
 
 void Launcher::press(const std::string& id, Progress& progress) {
+    const Control* c = model.find(id);
+    if (c && !c->url.empty() && !background()) open_path(c->url);
     pressed(id, progress);
+}
+
+Control& Launcher::add_match_report(const std::string& page, const std::string& game, const std::string& version,
+                                    const std::string& mode, const std::string& url) {
+    Control& tick = model.add(page, Kind::Check, "match_report", "Send an anonymous match report")
+                        .with_default("0")
+                        .in_group("Match report")
+                        .with_help(
+                            "Help us find problems: after a network game, send a small anonymous report "
+                            "(ping, lost packets, how the game ended). Off unless you tick it.");
+    Control& example = model.add(page, Kind::Message, "match_report_example", "This is what a report looks like")
+                           .in_group("Match report");
+    example.with_default(re::match::example_text(game, version, mode));
+    model.add(page, Kind::Button, "match_report_page", "What we collect and why").in_group("Match report").url = url;
+    return tick;
 }
 
 std::string Launcher::engine_path() const {

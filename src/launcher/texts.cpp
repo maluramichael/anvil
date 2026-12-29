@@ -54,6 +54,14 @@ Texts::Texts() {
         {"The display is off", "Die Anzeige ist aus"},
         {"Frames per second and latency. Ctrl+F11 switches it in the game.",
          "Bilder pro Sekunde und Latenz. Strg+F11 schaltet sie im Spiel um."},
+        {"Match report", "Spielbericht"},
+        {"Send an anonymous match report", "Anonymen Spielbericht senden"},
+        {"Help us find problems: after a network game, send a small anonymous report (ping, lost packets, how the "
+         "game ended). Off unless you tick it.",
+         "Hilf uns, Fehler zu finden: Nach einem Netzwerkspiel wird ein kleiner anonymer Bericht gesendet (Ping, "
+         "verlorene Pakete, wie das Spiel endete). Aus, solange du es nicht ankreuzt."},
+        {"This is what a report looks like", "So sieht ein Bericht aus"},
+        {"What we collect and why", "Was wir erfassen und warum"},
     };
     for (const auto& pair : kGerman) add("de", pair[0], pair[1]);
 }

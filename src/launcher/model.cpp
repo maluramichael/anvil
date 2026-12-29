@@ -268,6 +268,7 @@ std::string Model::disabled_reason(const Control& c) const {
 }
 
 std::string Model::problem(const Control& c, const Translate& tr) const {
+    if (c.kind == Kind::Message) return {};  // a text on the page, several lines are fine
     const std::string v = c.normalized();
     const std::string label = tr ? tr(c.label) : c.label;
     const auto wrong = [&](const std::string& text, const std::string& more = std::string()) {

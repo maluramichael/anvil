@@ -12,6 +12,7 @@
 // -health fragt den Server auf dieser Maschine (Bind-Adresse, bei 0.0.0.0 127.0.0.1) nach der Liste und endet mit 0 bei
 // Antwort binnen 2 s, sonst 1: Gesundheitsprüfung im Image ohne Shell. Protokoll nach stdout; Adressen nur mit
 // -log-addresses vollständig, sonst mit unkenntlich gemachtem letzten Teil. Nichts auf der Platte.
+// ServerSpec::report_game turns on the match reports: counted into gm_match_*, never stored or logged one by one.
 //
 // -http öffnet zusätzlich einen kleinen HTTP-Port (TCP, Standard aus), nur GET, jede Antwort unter 4 kB, kein
 // Keep-Alive, gleiche Schleife (kein Thread, nichts blockiert die UDP-Anfragen: Verbindungen sind nicht blockierend,
@@ -23,6 +24,7 @@
 //                 sind fest, Dashboards verlassen sich darauf), dazu _registered_, _expired_, _refused_total,
 //                 gm_lobby_seconds_since_last_packet (gültig = nicht verworfen; vor dem ersten Paket seit dem Start),
 //                 gm_lobby_uptime_seconds, gm_lobby_info{program,version}. Ohne Label "game": das setzt der Abruf.
+//                 With report_game also gm_match_* (docs/match-report.md), which may take the answer past 4 kB.
 //   GET /hosts    JSON der Liste ohne Adressen. Welche Felder ein Host zeigt, bestimmt allein das Protokoll mit
 //                 static void describe(const Info&, std::vector<re::lobby::HostField>*) (fehlt es: 404). Der Kern
 //                 setzt age_seconds dazu und maskiert Text selbst (JSON, UTF-8). Zu viele Einträge: truncated.
@@ -44,12 +46,13 @@
 namespace re::lobby {
 
 struct ServerSpec {
-    const char* program;       // Name im Protokoll und in -help, z. B. "nfsu-lobby"
-    const char* summary;       // eine Zeile für -help
-    const char* env_prefix;    // z. B. "NFSU_LOBBY"
-    uint16_t default_port;     // z. B. 26191
-    double default_status;     // Sekunden zwischen Statuszeilen, 0 aus
-    const char* version = "";  // für /health und /metrics, z. B. aus dem Build; leer: "unknown"
+    const char* program;           // Name im Protokoll und in -help, z. B. "nfsu-lobby"
+    const char* summary;           // eine Zeile für -help
+    const char* env_prefix;        // z. B. "NFSU_LOBBY"
+    uint16_t default_port;         // z. B. 26191
+    double default_status;         // Sekunden zwischen Statuszeilen, 0 aus
+    const char* version = "";      // für /health und /metrics, z. B. aus dem Build; leer: "unknown"
+    const char* report_game = "";  // game id of its match reports ("nfsu"), empty: none are counted
 };
 
 struct Options {
@@ -123,6 +126,7 @@ enum class HeadState { Incomplete, Ok, Bad };
 
 constexpr size_t kHttpMaxHead = 2048;      // größer ist keine Anfrage an uns (431)
 constexpr size_t kHttpMaxBody = 4000;      // Antworten bleiben unter 4 kB samt Kopf
+constexpr size_t kHttpMaxMetrics = 96000;  // /metrics only: the series of the match reports
 constexpr size_t kHttpMaxConnections = 8;  // more are closed at once, after finished and aborted ones made room
 constexpr double kHttpLifetime = 2.0;      // Sekunden je Verbindung, dann zu (hängende Gegenstellen)
 
@@ -133,6 +137,8 @@ std::string http_wire(const HttpResponse& r);
 // Text als JSON-Zeichenkette mit Anführungszeichen: Steuerzeichen und \ " maskiert, kaputtes UTF-8 wird zu U+FFFD.
 std::string json_string(const std::string& text);
 std::string render_health(const ServerSpec& spec, size_t sessions, double uptime);
+// gm_match_* of GET /metrics, see docs/match-report.md.
+std::string render_match_metrics(const match::Totals& totals);
 std::string render_metrics(const ServerSpec& spec, const Stats& stats, size_t sessions, double uptime,
                            double since_valid_packet);
 
@@ -262,6 +268,7 @@ HttpResponse route(const ServerSpec& spec, const Registry<P>& reg, const HttpRun
         r.content_type = "text/plain; version=0.0.4; charset=utf-8";
         r.body = render_metrics(spec, reg.stats(), reg.sessions().size(), uptime,
                                 now - (rt.last_valid < 0 ? rt.start : rt.last_valid));
+        if (!reg.config().report_game.empty()) r.body += render_match_metrics(reg.matches());
     } else if (req.path == "/hosts") {
         r = hosts_page<P>(spec, reg, now, std::integral_constant<bool, detail::has_describe<P>::value>());
     } else {

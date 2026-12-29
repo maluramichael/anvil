@@ -56,8 +56,10 @@ Pages hold controls, a control may belong to a named group. Page `""` is the fra
 | `Path` | path | folder, file to open or file to save, with a filter |
 | `Keys` | key names | `separator`, `max_keys`, `key_names`, `mouse` (also `MouseLeft`, `MouseRight`, `MouseMiddle`); `key_conflicts()` finds double bindings, only within the same `key_set` (keys of a second player get their own) |
 | `List` | selected row | rows are the choices; the control with id `mods` is the mod list |
-| `Button` | none | `pressed()` hook; `long_running` runs on a worker thread with `Progress` |
+| `Button` | none | `pressed()` hook; `long_running` runs on a worker thread with `Progress`; with `url` it opens that web page |
 | `Progress`, `Message` | `0..1`, text | the game writes `Control::value` |
+
+`Launcher::add_match_report` adds the tick box, the example and the link of the [match report](match-report.md).
 
 Per control: default, help, `with_check` (own validation), `disabled_when` (returns the reason), `shown_when`,
 `passed_when`, `read_only`. A disabled control is neither validated nor passed to the engine.

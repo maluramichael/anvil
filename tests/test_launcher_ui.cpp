@@ -15,6 +15,7 @@
 
 #include "lantern.h"
 #include "re/launcher/system.h"
+#include "re/match_report.h"
 #include "re/test.h"
 
 namespace {
@@ -89,6 +90,8 @@ struct Rig {
         all.insert(all.end(), args.begin(), args.end());
         game->start(dir, all);
         game->texts.language = "en";  // the pictures must not depend on the machine
+        game->model.find("match_report_example")->value =
+            re::match::example_text("lantern", "1.0", "race", re::match::System::Windows);
         view.resize(int(float(width) * scale), int(float(height) * scale), scale);
         view.set_motion(false);
         view.render();
@@ -497,11 +500,11 @@ RE_TEST(launcher_ui_progress_and_message) {
     Rig rig;
     rig.set("online", "1");
     rig.open("online");
-    const Rect group{720, 155, 400, 135};
+    const Rect downloads{160, 380, 460, 135}, group{720, 155, 400, 135};  // on the Online and the Workshop page
     std::vector<Picture> s;
     for (const char* at : {"0", "0.65", "1"}) {
         rig.set("charts", at);
-        s.push_back(crop(rig.view.render(), group));
+        s.push_back(crop(rig.view.render(), downloads));
     }
     rig.open("workshop");
     rig.click("c:check");
