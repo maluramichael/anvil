@@ -11,7 +11,7 @@ target_link_libraries(anvil_test PRIVATE re_common re_launcher re_lua_host re_lo
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures"
   ANVIL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(TARGET re_sdl)
-  target_sources(anvil_test PRIVATE test_sdl_keymap.cpp test_sdl_window.cpp)
+  target_sources(anvil_test PRIVATE test_sdl_keymap.cpp test_sdl_window.cpp test_gl.cpp)
   target_link_libraries(anvil_test PRIVATE re_sdl)
 endif()
 anvil_warnings(anvil_test)

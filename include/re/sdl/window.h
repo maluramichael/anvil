@@ -29,9 +29,10 @@ void show_error_box(const char* title, const char* text);
 
 // OpenGL context of a window whose game draws itself.
 struct GlConfig {
-    // 4.1 core is the highest version macOS offers. For the old fixed function pipeline: 2.1 with core = false.
-    int major = 4;
-    int minor = 1;
+    // The oldest version the game can work with, the driver may give a newer one (macOS always gives 4.1). 3.3 core is
+    // what re/gl/api.h needs. For the old fixed function pipeline: 2.1 with core = false.
+    int major = 3;
+    int minor = 3;
     bool core = true;
     int depth_bits = 24;
     int stencil_bits = 8;

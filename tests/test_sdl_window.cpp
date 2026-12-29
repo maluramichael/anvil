@@ -480,7 +480,7 @@ RE_TEST(sdl_window_gl) {
     gl.get_integer(GL_MAJOR_VERSION, &major);
     gl.get_integer(GL_MINOR_VERSION, &minor);
     gl.get_integer(GL_CONTEXT_PROFILE_MASK, &profile);
-    check(major * 10 + minor >= 41 && (profile & GL_CONTEXT_CORE_PROFILE_BIT) != 0,
+    check(major * 10 + minor >= 33 && (profile & GL_CONTEXT_CORE_PROFILE_BIT) != 0,
           "OpenGL " + std::to_string(major) + "." + std::to_string(minor) + " core");
 
     // What a game does in the background: draw into its own framebuffer and read it.

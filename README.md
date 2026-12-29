@@ -18,7 +18,7 @@ Win32) working, and builds the same code on Linux and macOS.
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. |
-| `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. With a `re::sdl::GlConfig` the same window has an OpenGL context (4.1 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. |
+| `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`: SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. With a `re::sdl::GlConfig` the same window has an OpenGL context (3.3 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. `re/gl/*.h` holds what every OpenGL 3.3 backend needs: the function table (`re::gl::Api`), a shader program with the error text of the driver, a frame with row 0 on top that is read back or shown in the window, and a buffer for vertices that are new every frame. |
 | `anvil::mp3` | `re/mp3.h`: MP3 to 16 bit stereo while it plays, title and artist from ID3v1 and ID3v2 (UTF-8). Works on bytes in memory, needs no codec of the system. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
@@ -33,7 +33,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.10.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.11.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
@@ -63,13 +63,18 @@ and also runs the test that shows a window (Linux: under `xvfb-run`).
 
 ```cpp
 re::sdl::Window window("My game", 1280, 720, re::sdl::GlConfig{});
-// load the OpenGL functions with re::sdl::Window::gl_proc(name)
+const re::gl::Api gl;  // the functions of OpenGL 3.3 core, gl.glDrawArrays(...)
+re::gl::Frame frame(gl, window.width(), window.height());  // real pixels
 while (window.pump_messages()) {
-    if (window.take_resized()) glViewport(0, 0, window.width(), window.height());  // real pixels
-    draw();
-    window.swap();
+    if (window.take_resized()) frame.resize(window.width(), window.height());
+    frame.bind();
+    draw(gl);
+    frame.show(window);
 }
 ```
+
+Without `re::gl` the game loads its functions with `re::sdl::Window::gl_proc(name)`, draws into the window and calls
+`window.swap()`. `tests/test_gl.cpp` shows a triangle, a texture and the stream buffer.
 
 Windows XP target: `cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp`.
 `sh tests/lobby_linux.sh` builds the lobby server statically in Alpine and runs it in a `FROM scratch` image (needs Docker).

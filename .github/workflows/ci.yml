@@ -54,6 +54,13 @@ jobs:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
           ANVIL_TEST_GL: 1
+      # Mesa gives the newest version it has. This run proves that 3.3 is enough for re/gl.
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24" build/tests/anvil_test . gl_
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+          ANVIL_TEST_GL: 1
+          MESA_GL_VERSION_OVERRIDE: "3.3"
 
   # Static Linux build in Alpine (musl), then the server program in a FROM-scratch image (tests/lobby_linux.sh).
   lobby-container:
