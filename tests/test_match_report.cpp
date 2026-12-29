@@ -275,15 +275,17 @@ RE_TEST(match_report_in_the_launcher_is_off_and_shows_the_real_record) {
     lantern::Lantern launcher(lantern::info(), view);
     launcher.start(".", {"-background"});
     const re::launcher::Control* tick = launcher.model.find("match_report");
-    check(tick && tick->value == "0" && !tick->checked(), "off in a fresh install");
     const re::launcher::Control* shown = launcher.model.find("match_report_example");
-    check(shown && shown->value == example_text("lantern", "1.0", "race"), "the example");
+    const re::launcher::Control* page = launcher.model.find("match_report_page");
+    check(tick && shown && page, "the three controls");
+    if (!tick || !shown || !page) return;
+    check(tick->value == "0" && !tick->checked(), "off in a fresh install");
+    check(shown->value == example_text("lantern", "1.0", "race"), "the example");
     // the example is what the encoder makes of these values, nothing is written by hand
     for (const char* line : {"game: lantern", "duration: 7 min", "average ping: 45 ms", "worst ping (95 %): 90 ms",
                              "lost packets: 1 %", "ended: finished", "report format: 1"})
         check(shown->value.find(line) != std::string::npos, line);
-    const re::launcher::Control* page = launcher.model.find("match_report_page");
-    check(page && page->url.rfind("https://", 0) == 0, "the link");
+    check(page->url.rfind("https://", 0) == 0, "the link");
     std::string on;
     for (const std::string& a : launcher.model.arguments()) on += a + " ";
     check(on.find("-matchreport") == std::string::npos, "off passes nothing");
