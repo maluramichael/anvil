@@ -73,6 +73,7 @@ RE_TEST(com_ptr_counts_references) {
         re::ComPtr<Counted> second = first.copy();
         check(a.refs == 2 && second.get() == &a, "copy() adds a reference");
         re::ComPtr<Counted> moved(std::move(second));
+        // NOLINTNEXTLINE(bugprone-use-after-move): the empty source is what this checks
         check(a.refs == 2 && !second && (*moved).refs == 2, "a move adds none");
         moved = re::ComPtr<Counted>(&b);
         check(a.refs == 1 && moved.get() == &b, "move assignment releases the old one");
