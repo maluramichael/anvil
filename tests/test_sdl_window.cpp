@@ -295,6 +295,8 @@ RE_TEST(sdl_window_wheel) {
 RE_TEST(sdl_window_text) {
     Env env(true);
     re::sdl::Window w("anvil test", 320, 240);
+    // SDL2 switches text input on with the video system; macOS would show the accent popup over a game.
+    check(SDL_IsTextInputActive() == SDL_FALSE, "SDL text input is off right after creation");
     send_text(w, "x");
     check(w.take_text().empty(), "text input off (default): nothing is collected");
 
