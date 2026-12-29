@@ -91,8 +91,8 @@ Window::Window(const std::string& title, int client_w, int client_h, const re::R
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
         throw std::runtime_error("Could not create the window: " + error);
     }
-    // SDL2 switches text input on with the video system, so macOS treats the window as a text field and shows the accent
-    // popup when a key is held. Off until set_text_input(true), as text_input_ says.
+    // SDL2 switches text input on with the video system, so macOS treats the window as a text field and shows the
+    // accent popup when a key is held. Off until set_text_input(true), as text_input_ says.
     SDL_StopTextInput();
     width_ = client_w, height_ = client_h;
     src_w_ = client_w, src_h_ = client_h;
