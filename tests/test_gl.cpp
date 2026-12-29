@@ -355,11 +355,12 @@ RE_TEST(gl_program_errors) {
     error = error_of([&] { const Program p(gl, "sky", "void main() { gl_Position = rubbish; }", fragment); });
     check(contains(error, "Vertex shader sky") && contains(error, "rubbish") && contains(error, "0:1"),
           "vertex shader: line 1 is the first line of the source");
+    // Some drivers accept an input nobody writes, but none one of another type.
     error = error_of([&] {
-        const Program p(gl, "sky", vertex,
-                        "in vec4 nowhere;\nlayout(location = 0) out vec4 result;\nvoid main() { result = nowhere; }");
+        const Program p(gl, "sky", "out vec3 light;\nvoid main() { light = vec3(1.0); gl_Position = vec4(0.0); }",
+                        "in vec4 light;\nlayout(location = 0) out vec4 result;\nvoid main() { result = light; }");
     });
-    check(contains(error, "Shader program sky does not link") && contains(error, "nowhere"), "link: " + error);
+    check(contains(error, "Shader program sky does not link") && contains(error, "light"), "link: " + error);
 
     const Program block(gl, "block", vertex,
                         "layout(std140) uniform Light { vec4 light; };\nlayout(location = 0) out vec4 result;\n"
