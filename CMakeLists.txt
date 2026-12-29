@@ -21,6 +21,7 @@
 #                  menu
 #                  perf
 #                  scale
+#                  sim_math (angle functions with the same bits on Windows, macOS and Linux)
 #                  test framework
 #                  timeline
 #                  video_recorder

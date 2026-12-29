@@ -26,6 +26,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/menu.h` |
 |  | `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below) |
 |  | `re/scale.h` |
+|  | `re/sim_math.h` (angle functions with the same bits on Windows, macOS and Linux) |
 |  | `re/test.h` (test framework) |
 |  | `re/timeline.h` |
 |  | `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound) |

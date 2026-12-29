@@ -15,6 +15,7 @@ add_executable(anvil_test
   test_menu.cpp
   test_mp3.cpp
   test_perf.cpp
+  test_sim_math.cpp
   test_video_recorder.cpp
   test_viewport.cpp)
 target_link_libraries(anvil_test PRIVATE
@@ -33,6 +34,10 @@ if(TARGET re_sdl)
     test_sdl_keymap.cpp
     test_sdl_window.cpp)
   target_link_libraries(anvil_test PRIVATE re_sdl)
+endif()
+if(NOT MSVC)
+  # As in the games: no fused multiply-add, it rounds differently from the Windows build.
+  set_source_files_properties(test_sim_math.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 anvil_warnings(anvil_test)
 re_test_main(anvil_test PROBE vorhanden.txt)
