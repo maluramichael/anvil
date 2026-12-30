@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
+// The window and the manifest of a setup program. anvil_add_setup compiles this into the exe of the game: in a static
+// library the linker would drop it. run_win32.cpp fills in the texts of the game.
+#include <windows.h>
+#include "resource.h"
+
+1 RT_MANIFEST "setup.manifest"
+
+IDD_SETUP DIALOGEX 0, 0, 300, 220
+STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "Setup"
+FONT 8, "MS Shell Dlg", 400, 0, 1
+BEGIN
+    LTEXT           "", IDC_INTRO, 10, 8, 280, 26, SS_NOPREFIX
+    LTEXT           "", IDC_GAME_LABEL, 10, 38, 280, 10, SS_NOPREFIX
+    EDITTEXT        IDC_GAME, 10, 50, 222, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "&Browse...", IDC_GAME_BROWSE, 236, 49, 54, 16
+    LTEXT           "", IDC_STATUS, 10, 70, 280, 58, SS_NOPREFIX
+    LTEXT           "Install to (for you only, without administrator rights):", -1, 10, 132, 280, 10
+    EDITTEXT        IDC_TARGET, 10, 144, 222, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "B&rowse...", IDC_TARGET_BROWSE, 236, 143, 54, 16
+    AUTOCHECKBOX    "&Desktop link", IDC_DESKTOP, 10, 168, 280, 12
+    PUSHBUTTON      "&Uninstall", IDC_UNINSTALL, 10, 196, 64, 16
+    DEFPUSHBUTTON   "&Install", IDOK, 164, 196, 62, 16
+    PUSHBUTTON      "&Close", IDCANCEL, 230, 196, 60, 16
+END

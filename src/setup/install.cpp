@@ -137,7 +137,6 @@ bool uninstall(const Spec& spec, const Places& places, bool* own_copy_left, std:
     if (!spec.menu_folder.empty()) remove_dir(places.menu_dir);
     for (const std::string& path : files)
         if (!remove_file(path)) return fail_in_use(error, path);
-    if (!runs_installed) remove_dir(dir);
     if (!places.test_root.empty()) {
         remove_dir(detail::test_menu_dir(places.test_root));
         remove_dir(places.desktop_dir);
@@ -145,6 +144,8 @@ bool uninstall(const Spec& spec, const Places& places, bool* own_copy_left, std:
     if (!detail::remove_apps_entry(places))
         return fail(error, "Could not remove the entry from the list of installed programs.");
     if (spec.after_uninstall) spec.after_uninstall(places);
+    // After the hook: it may take away folders of its own in there.
+    if (!runs_installed) remove_dir(dir);
     if (own_copy_left) *own_copy_left = runs_installed;
     return true;
 }

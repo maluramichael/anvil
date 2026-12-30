@@ -63,8 +63,9 @@
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
 #   anvil::video   Smacker films, picture and sound (re/smacker.h), only built when linked
-#   anvil::setup   installer core without a window: files, links, Apps entry, uninstall (re/setup.h). Windows only, except
-#                  full_path and places_for; only built when linked
+#   anvil::setup   the installer of a game: files, links, Apps entry, uninstall, its window and command line (re/setup.h,
+#                  docs/setup.md). anvil_add_setup() builds the setup exe. Windows only, except full_path and places_for;
+#                  only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map, game pads (re/sdl/*.h),
 #                  OpenGL 3.3 functions, shader program, frame and stream buffer (re/gl/*.h)
 #   anvil::win32   Windows platform layer (only on Windows, XP and up): window with a software picture and full screen
@@ -80,7 +81,7 @@ else()
   set(ANVIL_IS_ROOT FALSE)
 endif()
 option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
-option(ANVIL_SAMPLES "Build the samples (samples/launcher, samples/window)" ${ANVIL_IS_ROOT})
+option(ANVIL_SAMPLES "Build the samples (samples/launcher, samples/setup, samples/window)" ${ANVIL_IS_ROOT})
 option(ANVIL_SDL "Build anvil::sdl (needs SDL2 2.0.16 or newer)" OFF)
 option(ANVIL_TEXT "Build anvil::text (Linux: needs fontconfig and FreeType)" OFF)
 option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
@@ -188,16 +189,21 @@ if(WIN32)
 endif()
 anvil_warnings(re_launcher)
 
-# Installer core (re/setup.h): target_link_libraries(<target> PRIVATE anvil::setup). install() and uninstall() need Windows.
+# Installer (re/setup.h, docs/setup.md): anvil_add_setup(<target> ...) builds the setup program of a game. install(),
+# uninstall() and run() need Windows.
+include(cmake/setup.cmake)
 add_library(re_setup STATIC EXCLUDE_FROM_ALL
   src/setup/install.cpp
+  src/setup/options.cpp
   src/setup/paths.cpp)
 add_library(anvil::setup ALIAS re_setup)
-target_compile_definitions(re_setup PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv
+target_compile_definitions(re_setup PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv, getenv
 target_link_libraries(re_setup PUBLIC re_common)
 if(WIN32)
-  target_sources(re_setup PRIVATE src/setup/install_win32.cpp)
-  target_link_libraries(re_setup PUBLIC shell32 ole32 uuid advapi32 user32)
+  target_sources(re_setup PRIVATE
+    src/setup/install_win32.cpp
+    src/setup/run_win32.cpp)
+  target_link_libraries(re_setup PUBLIC shell32 ole32 uuid advapi32 user32 gdi32 comctl32)
 endif()
 anvil_warnings(re_setup)
 
@@ -295,6 +301,9 @@ endfunction()
 
 if(ANVIL_SAMPLES OR ANVIL_BUILD_TESTS)
   add_subdirectory(samples/launcher)  # the picture tests draw it
+  if(WIN32)
+    add_subdirectory(samples/setup)  # test_setup_run.cpp installs with it
+  endif()
 endif()
 if(ANVIL_SAMPLES AND (TARGET re_win32 OR TARGET re_sdl))
   add_subdirectory(samples/window)

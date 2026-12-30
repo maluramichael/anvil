@@ -12,16 +12,10 @@
 namespace re::setup {
 namespace {
 
+using detail::clean_folder;
 using launcher::quote_argument;
 
 constexpr char kAppsKey[] = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
-
-// One spelling for a folder: with '/' the installed copy would not recognise its own path.
-std::string folder(std::string path) {
-    std::replace(path.begin(), path.end(), '/', '\\');
-    while (path.size() > 3 && path.back() == '\\') path.pop_back();
-    return path;
-}
 
 // "" if there is no base: nothing may end up relative to the root of the current drive.
 std::string below(const std::string& base, const std::string& name) {
@@ -36,7 +30,7 @@ bool lies_below(const std::string& path, const std::string& root) {
 }  // namespace
 
 bool full_path(const std::string& path) {
-    const std::string p = lower(folder(path));
+    const std::string p = lower(clean_folder(path));
     const bool drive = p.size() >= 3 && p[0] >= 'a' && p[0] <= 'z' && p[1] == ':' && p[2] == '\\';
     const bool network = p.compare(0, 2, "\\\\") == 0;
     if (!drive && !network) return false;
@@ -56,7 +50,7 @@ bool full_path(const std::string& path) {
 
 Places places_for(const Spec& spec, const std::string& dir, const std::string& test_root) {
     Places p;
-    p.test_root = folder(test_root);
+    p.test_root = clean_folder(test_root);
     const bool test = !p.test_root.empty();
     if (test) {
         // A key for each folder: test runs of two checkouts must not remove each other's entry.
@@ -72,14 +66,20 @@ Places places_for(const Spec& spec, const std::string& dir, const std::string& t
         p.desktop_dir = user.desktop;
         p.install_dir = below(user.local_data, "Programs\\" + spec.name);
     }
-    const std::string chosen = folder(dir);
-    const std::string last = chosen.empty() ? folder(detail::registry_text(p.apps_key, "InstallLocation")) : "";
+    const std::string chosen = clean_folder(dir);
+    const std::string last = chosen.empty() ? clean_folder(detail::registry_text(p.apps_key, "InstallLocation")) : "";
     if (!chosen.empty() && (!test || lies_below(chosen, p.test_root))) p.install_dir = chosen;
     if (full_path(last) && (!test || lies_below(last, p.test_root))) p.install_dir = last;
     return p;
 }
 
 namespace detail {
+
+std::string clean_folder(std::string path) {
+    std::replace(path.begin(), path.end(), '/', '\\');
+    while (path.size() > 3 && path.back() == '\\') path.pop_back();
+    return path;
+}
 
 std::string link_arguments(const Link& link, const std::string& game) {
     const std::string mark = "{game}", value = quote_argument(game);

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #include <windows.h>
-#include <objbase.h>
 #pragma warning(push)
 #pragma warning(disable : 4091)  // a typedef without a name in the SDK 7.1A
 #include <shlobj.h>
@@ -13,6 +12,7 @@
 #include <utility>
 
 #include "../win_text.h"
+#include "com_scope.h"
 #include "parts.h"
 #include "re/com_ptr.h"
 #include "re/file.h"
@@ -86,20 +86,6 @@ public:
 
 private:
     HKEY key_ = nullptr;
-};
-
-// The caller may use COM in another way already, then it stays as it is.
-class ComScope {
-public:
-    ComScope() : started_(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {}
-    ~ComScope() {
-        if (started_) CoUninitialize();
-    }
-    ComScope(const ComScope&) = delete;
-    ComScope& operator=(const ComScope&) = delete;
-
-private:
-    bool started_;
 };
 
 std::string shell_folder(int csidl) {

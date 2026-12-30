@@ -31,6 +31,7 @@ add_executable(anvil_test
   test_perf.cpp
   test_png.cpp
   test_setup.cpp
+  test_setup_run.cpp
   test_sha256.cpp
   test_sim_math.cpp
   test_smacker.cpp
@@ -64,6 +65,10 @@ if(WIN32)
   anvil_warnings(anvil_test_setup)
   add_dependencies(anvil_test anvil_test_setup)
   target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_SETUP="$<TARGET_FILE:anvil_test_setup>")
+  # The whole setup program, test_setup_run.cpp runs it.
+  add_dependencies(anvil_test lantern_setup)
+  target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_LANTERN_SETUP="$<TARGET_FILE:lantern_setup>"
+    ANVIL_TEST_LANTERN_ENGINE="$<TARGET_FILE:lantern-engine>")
 endif()
 # The pictures of the launcher view; ANVIL_UPDATE_PICTURES=1 writes them anew.
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures"

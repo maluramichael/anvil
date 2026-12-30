@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// The installer of a game without its window: a Spec says what is installed, install() and uninstall() do it for the
-// signed-in user, without administrator rights. Every string is UTF-8, every path has backslashes. full_path and
-// places_for run on every system, the rest on Windows only (XP and up).
-// Names are data: what players have in their registry and folders since an earlier release goes into the Spec as it is.
+// The installer of a game: a Spec says what is installed, run() is the whole program with its window and its command
+// line. install() and uninstall() do the work for the signed-in user, without administrator rights. Every string is
+// UTF-8, every path has backslashes. full_path and places_for run on every system, the rest on Windows only (XP and
+// up). docs/setup.md explains the Spec, the switches and anvil_add_setup, which builds the program. Names are data:
+// what players have in their registry and folders since an earlier release goes into the Spec as it is.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,10 @@
 #include <map>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+struct HINSTANCE__;  // NOLINT(bugprone-reserved-identifier): the name <windows.h> gives it
+#endif
 
 namespace re::setup {
 
@@ -63,8 +68,12 @@ struct Progress {
     std::function<bool()> cancelled;
 };
 
+// Of the window. An empty one gets a sentence that fits every game, the intro stays empty.
 struct Texts {
-    std::string intro, game_label, browse_title, kept;
+    std::string intro;         // what this is and that it needs the player's own copy of the game
+    std::string game_label;    // above the field for the game folder
+    std::string browse_title;  // in the window that chooses the game folder
+    std::string kept;          // what uninstall leaves: "Your settings and saved games are kept."
 };
 
 struct Spec {
@@ -84,7 +93,7 @@ struct Spec {
     std::function<GameCheck(const std::string& game)> check;
     std::function<std::vector<std::string>()> likely_folders;
     std::function<bool(const Places&, const Choice&, const Progress&, std::string* error)> after_install;
-    std::function<void(const Places&)> after_uninstall;
+    std::function<void(const Places&)> after_uninstall;  // before the folder goes, if it is empty then
 };
 
 // A drive or network path without relative parts, by the rules of Windows on every system.
@@ -104,5 +113,12 @@ bool uninstall(const Spec& spec, const Places& places, bool* own_copy_left, std:
 // Has the running program deleted after its end, then its folder if it is empty. Does nothing if the program runs from
 // elsewhere. Call it after the last message box: it tries for about ten minutes only.
 void remove_own_copy(const Places& places);
+
+#ifdef _WIN32
+// The whole setup program: call it from WinMain and return what it returns. 0 done, 1 failed, 2 a game of an unknown
+// version (without /force), 3 no game folder. The exe needs the resources that anvil_add_setup (cmake/setup.cmake)
+// adds.
+int run(HINSTANCE__* instance, const Spec& spec);
+#endif
 
 }  // namespace re::setup

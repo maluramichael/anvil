@@ -314,6 +314,20 @@ RE_TEST(setup_chosen_folder_is_found_again) {
     same(places_for(rig.spec, "", rig.root).install_dir, join_path(rig.root, "my own"), "folder of the last time");
 }
 
+RE_TEST(setup_hook_removes_its_folder) {
+    Rig rig;
+    const std::string films = rig.in_dir("films");
+    rig.spec.after_install = [&](const Places&, const Choice&, const Progress&, std::string*) {
+        return re::write_file(join_path(films, "intro.dat"), std::string("film"));
+    };
+    rig.spec.after_uninstall = [&](const Places&) {
+        re::remove_file(join_path(films, "intro.dat"));
+        re::remove_dir(films);
+    };
+    check(rig.install() && re::dir_exists(films), "installs: " + rig.error);
+    check(rig.uninstall_all() && !re::dir_exists(rig.places.install_dir), "the install folder goes too: " + rig.error);
+}
+
 RE_TEST(setup_keeps_files_of_the_player) {
     Rig rig;
     check(rig.install(), "installs: " + rig.error);
