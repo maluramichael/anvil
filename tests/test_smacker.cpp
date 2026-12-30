@@ -562,12 +562,9 @@ RE_TEST(smacker_survives_damage) {
 }
 
 RE_TEST(smacker_sound_16_bit_stereo) {
-    const std::vector<int> first = {1000, -1000, 1001, -1300, 32767, -32768, -32768, 32767};
-    const std::vector<int> second = {-5, 6, 250, 6};
-    const Bytes film = sound_film(kPresent | kPacked | k16Bit | kStereo | 22050,
-                                  {packed_sound(true, true, first), packed_sound(true, true, second)})
-                           .build();
-    const Samples a(first.begin(), first.end()), b(second.begin(), second.end());
+    const Samples a = {1000, -1000, 1001, -1300, 32767, -32768, -32768, 32767}, b = {-5, 6, 250, 6};
+    const auto packed = [](const Samples& s) { return packed_sound(true, true, {s.begin(), s.end()}); };
+    const Bytes film = sound_film(kPresent | kPacked | k16Bit | kStereo | 22050, {packed(a), packed(b)}).build();
     check(hear(film) == std::vector<Heard>{{0, 22050, 2, 0.0, a}, {0, 22050, 2, 0.1, b}}, "blocks of the callback");
     Samples both = a;
     both.insert(both.end(), b.begin(), b.end());
