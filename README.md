@@ -22,7 +22,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/com_ptr.h` (move-only owner of a COM object) |
 |  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 |  | `re/deflate.h` (writes zlib streams without zlib) |
-|  | `re/file.h` (files and folders with UTF-8 paths, search without regard to case, the program folder) |
+|  | `re/file.h` (files and folders with UTF-8 paths, search without regard to case, load, copy and remove, paths as game files write them, the program folder) |
 |  | `re/gamepad.h` (`GamepadState` in the numbers of XInput, `stick` with a dead zone, `pressed`) |
 |  | `re/inflate.h` (deflate and zlib streams without zlib, CRC-32, Adler-32) |
 |  | `re/ini.h` (`IniFile`: a settings file that keeps comments, unknown keys, order and encoding; typed values, `IniRules` per game) |

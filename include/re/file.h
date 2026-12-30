@@ -23,6 +23,17 @@ bool read_range(const std::string& path, uint64_t offset, size_t size, std::stri
 bool write_file(const std::string& path, const std::string& data);
 bool write_file(const std::string& path, const std::vector<uint8_t>& data);
 bool make_dirs(const std::string& dir);
+// The whole file; throws std::runtime_error naming the path where read_file returns false.
+std::vector<uint8_t> load_file(const std::string& path);
+bool remove_file(const std::string& path);  // true also if it was not there
+bool remove_dir(const std::string& path);   // only an empty folder; false if it was not there
+// Copies a file; the folder of to has to exist. false with overwrite == false if to is there. Windows keeps the
+// attributes of from, so the copy of a read-only file is read-only.
+bool copy_file(const std::string& from, const std::string& to, bool overwrite);
+bool replace_file(const std::string& from, const std::string& to);  // renames from over an existing to, write-through
+// A path as a game's files write it, ready to open. Windows: unchanged. Elsewhere backslashes become slashes, "//"
+// collapses and each part is spelled as on disk (re::ci_path); a trailing slash, "." and ".." stay where they are.
+std::string native_path(const std::string& path);
 // Names (not paths) of the files or the folders in dir, sorted without regard to case.
 std::vector<std::string> list_dir(const std::string& dir, bool folders);
 // dir/relative ('/' separated) as it is spelled on disk, "" if missing. Finds "data/file" for "Data/FILE" on Linux.
@@ -31,6 +42,12 @@ std::string find_nocase(const std::string& dir, const std::string& relative);
 std::string missing_file(const std::string& dir, const std::vector<std::string>& files);
 
 std::string executable_dir();
+// The folder a game keeps its data in. Inside a macOS app (exe_dir ends in ".app/Contents/MacOS") that is the folder
+// beside the app if marker_file (relative to it) is there, else <home>/Games/<app_name>; else exe_dir itself.
+std::string program_dir_for(const std::string& exe_dir, const std::string& home, const std::string& app_name,
+                            const std::string& marker_file);
+// program_dir_for with executable_dir() and $HOME.
+std::string program_dir(const std::string& app_name, const std::string& marker_file);
 
 // The system ANSI code page (Windows; elsewhere both pass through). false: a character does not exist there, so an
 // engine that opens files with ANSI functions cannot use the text.

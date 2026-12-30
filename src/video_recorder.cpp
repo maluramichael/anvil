@@ -11,6 +11,8 @@
 #include <cstdlib>
 #endif
 
+#include "re/file.h"
+
 namespace re {
 
 double video_tempo(double seconds_at_1x, double target_seconds) {
@@ -68,15 +70,9 @@ std::wstring wide(const std::string& utf8) {
 std::FILE* open_file(const std::string& path) {
     return _wfopen(wide(path).c_str(), L"wb");
 }
-void remove_file(const std::string& path) {
-    _wremove(wide(path).c_str());
-}
 #else
 std::FILE* open_file(const std::string& path) {
     return std::fopen(path.c_str(), "wb");
-}
-void remove_file(const std::string& path) {
-    std::remove(path.c_str());
 }
 
 std::string shell_quoted(const std::string& s) {

@@ -17,7 +17,7 @@
 #                  clock (milliseconds, monotonic seconds, sleep, process id)
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  deflate (writes zlib streams without zlib)
-#                  file (files and folders, UTF-8 paths)
+#                  file (files and folders, UTF-8 paths, the program folder)
 #                  gamepad (state of a game pad as XInput numbers it, dead zone, newly pressed buttons)
 #                  inflate (deflate and zlib streams without zlib, CRC-32, Adler-32)
 #                  ini (settings file that keeps what it does not know, typed values)

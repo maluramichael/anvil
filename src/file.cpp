@@ -6,6 +6,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -13,7 +16,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <stdexcept>
 
+#include "re/ci_path.h"
 #include "re/file.h"
 #include "re/strings.h"
 #include "win_text.h"
@@ -91,7 +96,10 @@ uint64_t file_size(const std::string& path) {
 #endif
 }
 
-bool read_range(const std::string& path, uint64_t offset, size_t size, std::string* out) {
+namespace {
+
+template <class Bytes>
+bool read_into(const std::string& path, uint64_t offset, size_t size, Bytes* out) {
     FILE* f = open_file(path, "rb");
     if (!f) return false;
 #ifdef _WIN32
@@ -105,9 +113,84 @@ bool read_range(const std::string& path, uint64_t offset, size_t size, std::stri
     return ok;
 }
 
+}  // namespace
+
+bool read_range(const std::string& path, uint64_t offset, size_t size, std::string* out) {
+    return read_into(path, offset, size, out);
+}
+
 bool read_file(const std::string& path, std::string* out) {
     if (!file_exists(path)) return false;
     return read_range(path, 0, static_cast<size_t>(file_size(path)), out);
+}
+
+std::vector<uint8_t> load_file(const std::string& path) {
+    std::vector<uint8_t> data;
+    // file_exists first: Linux opens a folder like a file.
+    if (!file_exists(path) || !read_into(path, 0, static_cast<size_t>(file_size(path)), &data))
+        throw std::runtime_error("cannot read file: " + path);
+    return data;
+}
+
+bool remove_file(const std::string& path) {
+#ifdef _WIN32
+    if (DeleteFileW(widen(path).c_str())) return true;
+    const DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+#else
+    return unlink(path.c_str()) == 0 || errno == ENOENT || errno == ENOTDIR;
+#endif
+}
+
+bool remove_dir(const std::string& path) {
+#ifdef _WIN32
+    return RemoveDirectoryW(widen(path).c_str()) != 0;
+#else
+    return rmdir(path.c_str()) == 0;
+#endif
+}
+
+bool replace_file(const std::string& from, const std::string& to) {
+#ifdef _WIN32
+    return MoveFileExW(widen(from).c_str(), widen(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    return std::rename(from.c_str(), to.c_str()) == 0;
+#endif
+}
+
+bool copy_file(const std::string& from, const std::string& to, bool overwrite) {
+#ifdef _WIN32
+    return CopyFileW(widen(from).c_str(), widen(to).c_str(), overwrite ? FALSE : TRUE) != 0;
+#else
+    if (!file_exists(from) || (!overwrite && file_exists(to))) return false;
+    FILE* in = open_file(from, "rb");
+    if (!in) return false;
+    // Beside the target and renamed over it: a failed copy leaves an existing target as it was.
+    const std::string temp = to + ".tmp";
+    FILE* out = open_file(temp, "wb");
+    bool ok = out != nullptr;
+    std::vector<char> buffer(64 * 1024);
+    size_t n = 0;
+    while (ok && !std::feof(in) && !std::ferror(in) && (n = std::fread(buffer.data(), 1, buffer.size(), in)) > 0)
+        ok = std::fwrite(buffer.data(), 1, n, out) == n;
+    ok = ok && !std::ferror(in);
+    std::fclose(in);
+    if (out) ok = std::fclose(out) == 0 && ok;
+    ok = ok && replace_file(temp, to);
+    if (!ok) std::remove(temp.c_str());
+    return ok;
+#endif
+}
+
+std::string native_path(const std::string& path) {
+#ifdef _WIN32
+    return path;
+#else
+    std::string out = path;
+    std::replace(out.begin(), out.end(), '\\', '/');
+    out.erase(std::unique(out.begin(), out.end(), [](char a, char b) { return a == '/' && b == '/'; }), out.end());
+    return ci_path(out);
+#endif
 }
 
 bool make_dirs(const std::string& dir) {
@@ -131,14 +214,8 @@ bool write_bytes(const std::string& path, const void* data, size_t size) {
     if (!f) return false;
     bool ok = size == 0 || std::fwrite(data, 1, size, f) == size;
     ok = std::fclose(f) == 0 && ok;
-#ifdef _WIN32
-    ok = ok &&
-         MoveFileExW(widen(temp).c_str(), widen(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-    if (!ok) DeleteFileW(widen(temp).c_str());
-#else
-    ok = ok && std::rename(temp.c_str(), path.c_str()) == 0;
-    if (!ok) std::remove(temp.c_str());
-#endif
+    ok = ok && replace_file(temp, path);
+    if (!ok) remove_file(temp);
     return ok;
 }
 
@@ -219,12 +296,29 @@ std::string executable_dir() {
 #elif defined(__APPLE__)
     char buf[4096];
     uint32_t size = sizeof(buf);
-    return _NSGetExecutablePath(buf, &size) == 0 ? parent_dir(buf) : std::string();
+    if (_NSGetExecutablePath(buf, &size) != 0) return std::string();
+    // Symlinks resolved, as /proc/self/exe does on Linux: a link to the program finds the data of the program.
+    char real[PATH_MAX];
+    return parent_dir(realpath(buf, real) ? real : buf);
 #else
     char buf[4096];
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf));
     return n > 0 ? parent_dir(std::string(buf, static_cast<size_t>(n))) : std::string();
 #endif
+}
+
+std::string program_dir_for(const std::string& exe_dir, const std::string& home, const std::string& app_name,
+                            const std::string& marker_file) {
+    const std::string tail = ".app/Contents/MacOS";
+    if (exe_dir.size() <= tail.size() || exe_dir.compare(exe_dir.size() - tail.size(), tail.size(), tail) != 0)
+        return exe_dir;
+    std::string beside = parent_dir(parent_dir(parent_dir(exe_dir)));
+    if (file_exists(native_path(join_path(beside, marker_file)))) return beside;
+    return join_path(home, "Games/" + app_name);
+}
+
+std::string program_dir(const std::string& app_name, const std::string& marker_file) {
+    return program_dir_for(executable_dir(), detail::env_value("HOME"), app_name, marker_file);
 }
 
 bool to_ansi(const std::string& utf8, std::string* out) {
