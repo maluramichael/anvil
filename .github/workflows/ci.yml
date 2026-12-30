@@ -73,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install sdl2
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANVIL_SDL=ON
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANVIL_SDL=ON -DANVIL_TEXT=ON
       - run: cmake --build build -j3
       - run: ctest --test-dir build --output-on-failure --timeout 300
         env:
