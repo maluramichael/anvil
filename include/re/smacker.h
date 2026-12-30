@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// The picture of Smacker films ("SMK2" and "SMK4", .smk), frame by frame. The sound blocks are skipped.
+// Smacker films ("SMK2" and "SMK4", .smk): the picture frame by frame, the sound as 16 bit PCM.
 // The format is taken from the public description "Smacker" in the MultimediaWiki (wiki.multimedia.cx). To settle
-// single points (escape values of the big trees, reset per frame, order of the pixels in a full block) the LGPL decoder
-// in FFmpeg (libavcodec/smacker.c) was read, nothing was taken over.
+// single points (escape values of the big trees, reset per frame, order of the pixels in a full block, order of the
+// first sound values) the LGPL decoder in FFmpeg (libavcodec/smacker.c) was read, nothing was taken over.
 //
 // File (little endian):
 //   header, 104 bytes  "SMK2"/"SMK4", width, height, frames, frame rate, flags, 7 x sound size, size of the trees,
@@ -16,7 +16,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "re/bytes.h"
@@ -43,6 +45,23 @@ struct SmackerHeader {
 // Throws std::runtime_error when this is no Smacker header or its sizes make no sense.
 SmackerHeader parse_smacker_header(ByteView film);
 
+struct SmackerAudioTrack {
+    bool present = false;  // the header names the track and a rate above 0
+    bool compressed = false, is16 = false, stereo = false;
+    uint32_t rate = 0;  // Hz
+};
+
+// Sound of one track in one frame: 16 bit, stereo as left, right, left, ... Valid only during the call.
+struct PcmBlock {
+    int track = 0;             // 0 to 6
+    uint32_t sample_rate = 0;  // Hz
+    int channels = 1;
+    const int16_t* samples = nullptr;  // frames x channels values
+    size_t frames = 0;
+    double start_seconds = 0;  // when the picture of the same frame is due, see set_audio_callback
+};
+using PcmCallback = std::function<void(const PcmBlock&)>;
+
 // Decodes a film frame by frame. next_frame() decodes the next one into pixels() and palette(). With loop a film with a
 // ring frame (the difference from the last to the first frame) goes on from the start without decoding it anew, one
 // without jumps back and decodes frame 0 again.
@@ -68,17 +87,39 @@ public:
     bool next_frame(bool loop = false);
     // Number of the frame in pixels() (0 to frame_count()-1), -1 before the first.
     int current_frame() const { return current_; }
-    void rewind() { current_ = -1; }
+    void rewind() {
+        current_ = -1;
+        decoded_ = 0;
+    }
 
     // width() x height() bytes, one palette index each, rows from the top.
     const uint8_t* pixels() const { return pixels_.data(); }
     // 256 entries 0x00RRGGBB.
     const uint32_t* palette() const { return palette_.data(); }
 
+    // Track 0 to 6; for every other number a track that is not present.
+    SmackerAudioTrack audio_track(int index) const;
+    // next_frame() then hands over the sound of every track in the frame. Without a callback the sound is not decoded
+    // at all. The blocks of a track follow each other without a gap. Films carry their sound ahead of the picture (the
+    // first block is longer than its frame), so play them one after the other. start_seconds is the time of the frames
+    // decoded since the start or rewind(), it goes on when the film loops.
+    void set_audio_callback(PcmCallback callback) { audio_callback_ = std::move(callback); }
+    // The whole track at once, independent of next_frame() and without the ring frame. Empty when the track is not
+    // present. Throws std::runtime_error on broken data.
+    std::vector<int16_t> decode_audio(int track, int& rate, int& channels) const;
+
 private:
     struct Tree;
+    // The parts of a frame. What the frame does not have is empty.
+    struct FrameParts {
+        ByteView palette;
+        std::array<ByteView, 7> sound;  // without the length field
+        ByteView video;
+    };
 
+    FrameParts split_frame(size_t index) const;
     void decode_frame(size_t index);
+    void deliver_audio(int track, ByteView chunk) const;
     void decode_palette(ByteView chunk);
     void decode_video(ByteView data);
 
@@ -92,6 +133,12 @@ private:
     std::array<uint32_t, 256> palette_{};
     size_t total_size_ = 0;
     int current_ = -1;
+    uint64_t decoded_ = 0;  // frames since the start or rewind()
+    PcmCallback audio_callback_;
 };
+
+// Offsets of the films that follow each other in one file, also with other data between them. A film that
+// SmackerDecoder refuses is left out.
+std::vector<size_t> find_smacker_movies(ByteView file);
 
 }  // namespace re

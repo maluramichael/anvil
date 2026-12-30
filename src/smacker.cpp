@@ -2,14 +2,18 @@
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #include "re/smacker.h"
 
+#include <array>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace re {
 namespace {
 
 constexpr size_t kHeaderSize = 104;
+constexpr uint32_t kMaxSoundChunk = 4u << 20;         // bytes unpacked, over 10 s of 16 bit stereo at 96 kHz
+constexpr size_t kMaxTrackSamples = size_t(1) << 26;  // 25 minutes of stereo at 22 kHz
 
 // Bit stream as the MultimediaWiki describes it: byte after byte, in each the lowest bit first. Values of several bits
 // are put together from the lowest bit as well.
@@ -140,6 +144,55 @@ void mono_block(uint8_t* out, size_t stride, Codes& mclr, Codes& mmap, BitReader
 
 void fill_block(uint8_t* out, size_t stride, uint8_t colour) {
     for (int y = 0; y < 4; ++y, out += stride) std::memset(out, colour, 4);
+}
+
+int16_t from_8_bit(uint8_t v) {
+    return int16_t((int(v) - 128) * 256);
+}
+
+std::vector<int16_t> convert_raw_chunk(const SmackerAudioTrack& track, ByteView chunk) {
+    const size_t channels = track.stereo ? 2 : 1;
+    const size_t frames = chunk.size / (channels * (track.is16 ? 2 : 1));
+    std::vector<int16_t> out(frames * channels);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = track.is16 ? chunk.read<int16_t>(i * 2) : from_8_bit(chunk[i]);
+    return out;
+}
+
+// Sound of one track in one frame. Packed: number of bytes when unpacked (32 bits), then a bit stream: a bit "there is
+// sound", a bit stereo, a bit 16 bit, per channel a small tree (with 16 bits two, low byte and high byte), the first
+// value per channel (right before left, high byte before low byte), then the differences to the value before.
+std::vector<int16_t> decode_audio_chunk(const SmackerAudioTrack& track, ByteView chunk) {
+    if (!track.compressed) return convert_raw_chunk(track, chunk);
+    if (chunk.size < 4) throw std::runtime_error("Smacker: packed sound is cut short");
+    const uint32_t unpacked = chunk.read<uint32_t>(0);
+    BitReader br(chunk.from(4));
+    if (br.bit() == 0) return {};
+    const bool stereo = br.bit() != 0;
+    const bool is16 = br.bit() != 0;
+    if (stereo != track.stereo || is16 != track.is16)
+        throw std::runtime_error("Smacker: sound block does not match the header");
+    // A tree with a single leaf takes no bits per value, so the stream itself sets no limit.
+    if (unpacked > kMaxSoundChunk) throw std::runtime_error("Smacker: implausible size of a sound block");
+
+    const size_t channels = stereo ? 2 : 1;
+    const size_t width = is16 ? 2 : 1;
+    std::array<ByteTree, 4> trees;
+    for (size_t i = 0; i < channels * width; ++i) read_byte_tree(br, trees[i]);
+    std::array<uint32_t, 2> value{};  // only the low 8 or 16 bits count
+    for (size_t c = channels; c-- > 0;) {
+        value[c] = br.bits(8);
+        if (is16) value[c] = value[c] << 8 | br.bits(8);
+    }
+    std::vector<int16_t> out(unpacked / (channels * width) * channels);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const size_t c = i % channels;
+        if (i >= channels) {
+            value[c] += trees[c * width].get(br);
+            if (is16) value[c] += uint32_t(trees[c * width + 1].get(br)) << 8;
+        }
+        out[i] = is16 ? int16_t(uint16_t(value[c])) : from_8_bit(uint8_t(value[c]));
+    }
+    return out;
 }
 
 }  // namespace
@@ -299,34 +352,92 @@ bool SmackerDecoder::next_frame(bool loop) {
             // The ring frame turns the last picture into the first, the film then goes on with frame 1.
             decode_frame(header_.frames);
             current_ = 0;
+            ++decoded_;
             return true;
         }
         next = 0;
     }
     decode_frame(size_t(next));
     current_ = next;
+    ++decoded_;
     return true;
 }
 
-void SmackerDecoder::decode_frame(size_t index) {
+SmackerDecoder::FrameParts SmackerDecoder::split_frame(size_t index) const {
     const ByteView frame = film_.sub(frame_offsets_[index], frame_sizes_[index]);
     const uint8_t type = frame_types_[index];
+    FrameParts parts;
+    if (frame.empty()) return parts;
     size_t pos = 0;
-    if (frame.empty()) return;  // the picture before stays
     if ((type & 1) != 0) {
         const size_t length = size_t(frame[0]) * 4;  // in units of 4 bytes, this byte included
         if (length == 0 || length > frame.size) throw std::runtime_error("Smacker: broken palette block");
-        decode_palette(frame.sub(1, length - 1));
+        parts.palette = frame.sub(1, length - 1);
         pos = length;
     }
-    for (int track = 0; track < 7; ++track) {
+    for (size_t track = 0; track < parts.sound.size(); ++track) {
         if ((type & (2 << track)) == 0) continue;
         if (frame.size - pos < 4) throw std::runtime_error("Smacker: sound block is cut short");
         const uint32_t length = frame.read<uint32_t>(pos);  // these 4 bytes included
         if (length < 4 || length > frame.size - pos) throw std::runtime_error("Smacker: broken sound block");
+        parts.sound[track] = frame.sub(pos + 4, length - 4);
         pos += length;
     }
-    if (pos < frame.size) decode_video(frame.from(pos));
+    parts.video = frame.from(pos);
+    return parts;
+}
+
+void SmackerDecoder::decode_frame(size_t index) {
+    const FrameParts parts = split_frame(index);
+    decode_palette(parts.palette);
+    if (audio_callback_) {
+        for (int track = 0; track < 7; ++track) deliver_audio(track, parts.sound[size_t(track)]);
+    }
+    if (!parts.video.empty()) decode_video(parts.video);  // else the picture before stays
+}
+
+SmackerAudioTrack SmackerDecoder::audio_track(int index) const {
+    SmackerAudioTrack track;
+    if (index < 0 || index > 6) return track;
+    const uint32_t bits = header_.audio_rate[index];
+    track.rate = bits & 0xffffffu;
+    track.present = (bits & 0x40000000u) != 0 && track.rate > 0;
+    track.compressed = (bits & 0x80000000u) != 0;
+    track.is16 = (bits & 0x20000000u) != 0;
+    track.stereo = (bits & 0x10000000u) != 0;
+    return track;
+}
+
+void SmackerDecoder::deliver_audio(int track, ByteView chunk) const {
+    const SmackerAudioTrack format = audio_track(track);
+    if (!format.present || chunk.empty()) return;
+    const std::vector<int16_t> samples = decode_audio_chunk(format, chunk);
+    if (samples.empty()) return;
+    PcmBlock block;
+    block.track = track;
+    block.sample_rate = format.rate;
+    block.channels = format.stereo ? 2 : 1;
+    block.samples = samples.data();
+    block.frames = samples.size() / size_t(block.channels);
+    block.start_seconds = double(decoded_) * frame_ms() / 1000.0;
+    audio_callback_(block);
+}
+
+std::vector<int16_t> SmackerDecoder::decode_audio(int track, int& rate, int& channels) const {
+    const SmackerAudioTrack format = audio_track(track);
+    rate = int(format.rate);
+    channels = format.stereo ? 2 : 1;
+    std::vector<int16_t> out;
+    if (!format.present) return out;
+    for (size_t i = 0; i < header_.frames; ++i) {
+        const ByteView chunk = split_frame(i).sound[size_t(track)];
+        if (chunk.empty()) continue;
+        const std::vector<int16_t> samples = decode_audio_chunk(format, chunk);
+        if (samples.size() > kMaxTrackSamples - out.size())
+            throw std::runtime_error("Smacker: implausible length of a sound track");
+        out.insert(out.end(), samples.begin(), samples.end());
+    }
+    return out;
 }
 
 // Change of the palette (the description): a byte b with bit 7: (b & 0x7f) + 1 entries stay; with bit 6: copy
@@ -384,6 +495,26 @@ void SmackerDecoder::decode_video(ByteView data) {
                 fill_block(out, stride, uint8_t(type >> 8));
         }
     }
+}
+
+std::vector<size_t> find_smacker_movies(ByteView file) {
+    std::vector<size_t> found;
+    size_t pos = 0;
+    while (pos < file.size && file.size - pos >= kHeaderSize) {
+        const ByteView rest = file.from(pos);
+        if (std::memcmp(rest.data, "SMK2", 4) != 0 && std::memcmp(rest.data, "SMK4", 4) != 0) {
+            ++pos;
+            continue;
+        }
+        try {
+            const SmackerDecoder film(rest);
+            found.push_back(pos);
+            pos += film.total_size();
+        } catch (const std::exception&) {
+            pos += 4;  // the signature by chance, or a broken film
+        }
+    }
+    return found;
 }
 
 }  // namespace re
