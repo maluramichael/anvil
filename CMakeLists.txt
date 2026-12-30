@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.21.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.22.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -31,7 +31,8 @@
 #                  vk
 #                  window_types (modes, options and input events of the window classes)
 #                  wire (bytes of network datagrams and clean_name, never throws)
-#   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), only built when linked
+#   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), and the software mixer
+#                  (re/mixer.h), only built when linked
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
 #                  (re/launcher/*.h, docs/launcher.md), only built when linked
 #   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
@@ -44,7 +45,7 @@
 #                  functions, shader program, frame and stream buffer (re/gl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.21.0 LANGUAGES CXX)
+project(anvil VERSION 0.22.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -138,10 +139,17 @@ target_include_directories(re_mp3 PUBLIC include)
 target_include_directories(re_mp3 SYSTEM PRIVATE third_party/dr_libs)
 anvil_warnings(re_mp3)
 
-# WAV files (re/wave.h): target_link_libraries(<target> PRIVATE anvil::audio). No system library.
-add_library(re_audio STATIC EXCLUDE_FROM_ALL src/wave.cpp)
+# WAV files (re/wave.h) and the software mixer (re/mixer.h): target_link_libraries(<target> PRIVATE anvil::audio).
+# No system library.
+add_library(re_audio STATIC EXCLUDE_FROM_ALL
+  src/mixer.cpp
+  src/wave.cpp)
 add_library(anvil::audio ALIAS re_audio)
-target_link_libraries(re_audio PUBLIC re_common)
+target_link_libraries(re_audio PUBLIC re_common Threads::Threads)  # re/lock.h: std::mutex outside Windows
+if(NOT MSVC)
+  # As in the games: no fused multiply-add, the mixed samples are the same as in the Windows build.
+  set_source_files_properties(src/mixer.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
 anvil_warnings(re_audio)
 
 # Lobby core (re/lobby.h) and server frame (re/lobby_server.h): the game supplies only its protocol.
