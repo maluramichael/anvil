@@ -751,7 +751,8 @@ RE_TEST(mixer_two_threads) {
     while (re::now_seconds() - begin < 2.0) {
         const SoundHandle a = m.play(make_stream(22050, 1, samples), in(kEffects, started % 2 == 0));
         const SoundHandle b = m.play(make_stream(44100, 1, samples), make_stream(11025, 2, samples), in(kMusic, true));
-        feed->push(samples.data(), samples.size());
+        // At most a second ahead: this loop is faster than the output and would fill the memory.
+        if (feed->queued() < feed->rate()) feed->push(samples.data(), samples.size());
         m.position_ms(b);
         if (a) ++started;
         m.stop(b);
