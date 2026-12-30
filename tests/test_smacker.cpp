@@ -273,18 +273,18 @@ RE_TEST(smacker_full_blocks_of_smk4) {
     film.full.values = {0x2120, 0x2322, 0x2524, 0x2726, 0x2928, 0x2b2a, 0x2d2c, 0x2f2e};
     film.types.values = {chain(1, 1), chain(1, 2)};
     BitWriter video;
-    const auto value = [&](uint16_t v) { film.full.code(video, v); };
+    const auto value = [&](int v) { film.full.code(video, uint16_t(v)); };
     film.types.code(video, chain(1, 1));
     video.bit(0);
     video.bit(0);  // every pixel
     for (const uint16_t v : film.full.values) value(v);
     film.types.code(video, chain(1, 2));
     video.bit(1);  // doubled, one choice for both blocks
-    for (const uint16_t v : {0x2120, 0x2322, 0x2524, 0x2726}) value(v);
+    for (const int v : {0x2120, 0x2322, 0x2524, 0x2726}) value(v);
     film.types.code(video, chain(1, 1));
     video.bit(0);
     video.bit(1);  // every line twice
-    for (const uint16_t v : {0x2928, 0x2b2a, 0x2d2c, 0x2f2e}) value(v);
+    for (const int v : {0x2928, 0x2b2a, 0x2d2c, 0x2f2e}) value(v);
     film.frames = {{0, body({}, {}, video)}};
 
     const Bytes bytes = film.build();
