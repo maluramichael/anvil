@@ -25,6 +25,7 @@ add_executable(anvil_test
   test_mp3.cpp
   test_perf.cpp
   test_png.cpp
+  test_sha256.cpp
   test_sim_math.cpp
   test_smacker.cpp
   test_video_recorder.cpp

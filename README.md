@@ -36,6 +36,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/os.h` (`<windows.h>` on Windows, elsewhere `DWORD`, `RECT`, the `VK_` codes and a few calls; `re::command_line()`: the arguments in UTF-8) |
 |  | `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below) |
 |  | `re/png.h` (`decode_png`, `png_size`: every PNG colour type, depth and Adam7; `encode_png`, `encode_png_rgb`, `encode_png_rgba`, `write_png`: RGB and RGBA; without libpng) |
+|  | `re/sha256.h` (`sha256_hex`, `sha256_file`: SHA-256 of bytes and of a file, without a library of the system) |
 |  | `re/scale.h` |
 |  | `re/sim_math.h` (angle functions with the same bits on Windows, macOS and Linux) |
 |  | `re/strings.h` (`trim`, `lower`, `iequals`) |
@@ -70,7 +71,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.35.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.36.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
