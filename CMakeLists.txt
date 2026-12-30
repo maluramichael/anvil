@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.30.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.31.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -52,11 +52,11 @@
 #   anvil::video   the picture of Smacker films, frame by frame (re/smacker.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h), OpenGL 3.3
 #                  functions, shader program, frame and stream buffer (re/gl/*.h)
-#   anvil::win32   Windows platform layer (only on Windows, XP and up): window (re/win32/window.h) and sound output on
-#                  DirectSound (re/win32/audio_output.h), only built when linked
+#   anvil::win32   Windows platform layer (only on Windows, XP and up): window with a software picture and full screen
+#                  (re/win32/window.h) and sound output on DirectSound (re/win32/audio_output.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.30.0 LANGUAGES CXX)
+project(anvil VERSION 0.31.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -64,7 +64,7 @@ else()
   set(ANVIL_IS_ROOT FALSE)
 endif()
 option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
-option(ANVIL_SAMPLES "Build the sample launcher (samples/launcher)" ${ANVIL_IS_ROOT})
+option(ANVIL_SAMPLES "Build the samples (samples/launcher, samples/window)" ${ANVIL_IS_ROOT})
 option(ANVIL_SDL "Build anvil::sdl (needs SDL2 2.0.16 or newer)" OFF)
 option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
 
@@ -241,6 +241,9 @@ endfunction()
 
 if(ANVIL_SAMPLES OR ANVIL_BUILD_TESTS)
   add_subdirectory(samples/launcher)  # the picture tests draw it
+endif()
+if(ANVIL_SAMPLES AND (TARGET re_win32 OR TARGET re_sdl))
+  add_subdirectory(samples/window)
 endif()
 if(ANVIL_BUILD_TESTS)
   add_subdirectory(tests)

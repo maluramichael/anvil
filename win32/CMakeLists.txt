@@ -1,6 +1,7 @@
 # anvil::win32: Windows platform layer (window, sound output), Windows XP and up. Included by the root CMakeLists.txt on Windows.
 add_library(re_win32 STATIC EXCLUDE_FROM_ALL
   audio_output.cpp
+  gdi_picture.cpp
   window.cpp)
 add_library(anvil::win32 ALIAS re_win32)
 target_compile_definitions(re_win32 PRIVATE _CRT_SECURE_NO_WARNINGS)  # getenv

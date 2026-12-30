@@ -9,10 +9,15 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 
+#include "display_switch.h"
+#include "gdi_picture.h"
 #include "re/background.h"
+#include "re/perf.h"
 #include "re/viewport.h"
 
 namespace re::win32 {
@@ -21,6 +26,8 @@ namespace {
 constexpr wchar_t kClassName[] = L"anvil_window";
 constexpr DWORD kWindowedStyle = WS_OVERLAPPEDWINDOW;
 constexpr LONG kOversizeLimit = 16384;
+// Posted to itself: set the display mode of the exclusive full screen again.
+constexpr UINT kReapplyMode = 0xBFFF;  // the last one of the WM_APP range, games count from the first
 constexpr std::size_t kMaxText = 256;  // bytes of typed text kept for take_text
 constexpr std::intptr_t kExtendedKey = 1 << 24;
 constexpr std::intptr_t kAltHeld = 1 << 29;
@@ -72,6 +79,63 @@ HMONITOR primary_monitor() {
 HMONITOR monitor_of(const re::Rect& rect) {
     const RECT r = to_win(rect);
     return MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
+}
+
+LONG change_display(const wchar_t* device, DEVMODEW* mode, DWORD flags) {
+    return ChangeDisplaySettingsExW(device, mode, nullptr, flags, nullptr);
+}
+
+DisplaySwitch display_switch = change_display;
+
+std::wstring device_of(HMONITOR monitor) {
+    MONITORINFOEXW info = {};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(monitor, &info);
+    return info.szDevice;
+}
+
+// The monitor of a device. After a mode change the window may lie on another one, because the monitors moved.
+HMONITOR monitor_with(const std::wstring& device) {
+    struct Search {
+        const std::wstring& device;
+        HMONITOR found = nullptr;
+    } search = {device};
+    const auto visit = [](HMONITOR monitor, HDC, RECT*, LPARAM param) -> BOOL {
+        auto& s = *reinterpret_cast<Search*>(param);
+        if (device_of(monitor) != s.device) return TRUE;
+        s.found = monitor;
+        return FALSE;
+    };
+    EnumDisplayMonitors(nullptr, nullptr, visit, reinterpret_cast<LPARAM>(&search));
+    return search.found ? search.found : primary_monitor();
+}
+
+DisplayMode to_mode(const DEVMODEW& mode) {
+    const int hz = int(mode.dmDisplayFrequency);
+    return {int(mode.dmPelsWidth), int(mode.dmPelsHeight), hz > 1 ? hz : 0};  // 0 and 1: the default
+}
+
+// Largest first, each one once. Takes more than a second with some drivers.
+std::vector<DisplayMode> modes_of(const std::wstring& device) {
+    std::vector<DisplayMode> modes;
+    DEVMODEW mode = {};
+    mode.dmSize = sizeof(mode);
+    for (DWORD i = 0; EnumDisplaySettingsW(device.c_str(), i, &mode); ++i)
+        if (mode.dmBitsPerPel == 32) modes.push_back(to_mode(mode));
+    const auto rank = [](const DisplayMode& m) { return std::make_tuple(m.width, m.height, m.hz); };
+    std::sort(modes.begin(), modes.end(),
+              [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) > rank(b); });
+    modes.erase(std::unique(modes.begin(), modes.end(),
+                            [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) == rank(b); }),
+                modes.end());
+    return modes;
+}
+
+// What the user has set, also while a program has changed the mode.
+DisplayMode desktop_mode(const std::wstring& device) {
+    DEVMODEW mode = {};
+    mode.dmSize = sizeof(mode);
+    return EnumDisplaySettingsW(device.c_str(), ENUM_REGISTRY_SETTINGS, &mode) ? to_mode(mode) : DisplayMode{};
 }
 
 // Outer rectangle of a window with this client area in the middle of the work area. One that is too large starts in the
@@ -126,6 +190,31 @@ HICON make_icon(const std::uint32_t* argb_pixels, int w, int h) {
 
 }  // namespace
 
+DisplayMode choose_mode(const std::vector<DisplayMode>& modes, int want_w, int want_h, int desktop_hz) {
+    const auto rank = [&](const DisplayMode& m) {
+        const bool too_fast = m.hz > desktop_hz;
+        return std::make_tuple(std::abs(m.width - want_w) + std::abs(m.height - want_h), -m.width, -m.height, too_fast,
+                               too_fast ? m.hz : -m.hz);
+    };
+    const auto best = std::min_element(modes.begin(), modes.end(),
+                                       [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) < rank(b); });
+    return best == modes.end() ? DisplayMode{} : *best;
+}
+
+DisplayMode choose_multiple(const std::vector<DisplayMode>& modes, int content_w, int content_h,
+                            const DisplayMode& desktop) {
+    if (content_w <= 0 || content_h <= 0) return {};
+    for (int k = std::min(desktop.width / content_w, desktop.height / content_h); k > 0; --k) {
+        const DisplayMode m = choose_mode(modes, content_w * k, content_h * k, desktop.hz);
+        if (m.width == content_w * k && m.height == content_h * k) return m;
+    }
+    return {};
+}
+
+DisplaySwitch exchange_display_switch(DisplaySwitch replacement) {
+    return std::exchange(display_switch, replacement);
+}
+
 struct WindowProcedure {
     static LRESULT CALLBACK call(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         if (msg == WM_NCCREATE) {
@@ -157,6 +246,7 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
       hidden_(background_ || !options.visible),
       tiled_(options.tile != nullptr),
       oversize_(options.oversize),
+      renderer_exclusive_(options.renderer_exclusive),
       content_w_(client_w),
       content_h_(client_h),
       alt_enter_switches_(options.alt_enter_switches),
@@ -192,6 +282,7 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
 
 Window::~Window() {
     release_mouse();
+    restore_display();
     if (handle_) {
         SetWindowLongPtrW(handle_, GWLP_USERDATA, 0);  // no callback into a game that is being destroyed
         DestroyWindow(handle_);
@@ -290,6 +381,17 @@ std::intptr_t Window::process(unsigned msg, std::uintptr_t wparam, std::intptr_t
             paint_();
             return 0;
 
+        case WM_ACTIVATE:  // the only one if another window of the program was active before
+            if (LOWORD(wparam) != WA_INACTIVE && HIWORD(wparam) == 0) on_program_active(true);  // not minimised
+            break;
+        case WM_ACTIVATEAPP:
+            on_program_active(wparam != 0);
+            break;
+        case kReapplyMode:
+            if (!program_active_ || !changes_display() || exclusive_w_ != 0) return 0;  // it was left meanwhile
+            if (IsIconic(handle_)) ShowWindow(handle_, SW_RESTORE);
+            cover_monitor();
+            return 0;
         case WM_SETFOCUS:
             on_focus();
             return 0;
@@ -403,6 +505,19 @@ void Window::on_focus() {
     WindowEvent event;
     event.type = WindowEvent::Type::FocusGained;
     add_event(event);
+}
+
+// Exclusive full screen: the desktop gets its mode back while the user works elsewhere.
+void Window::on_program_active(bool active) {
+    program_active_ = active;
+    if (!changes_display()) return;
+    if (active) {
+        // Later, not inside the activation: the mode change sends messages that activate the window again.
+        if (exclusive_w_ == 0) PostMessageW(handle_, kReapplyMode, 0, 0);
+    } else if (exclusive_w_ != 0) {
+        restore_display();
+        ShowWindow(handle_, SW_MINIMIZE);
+    }
 }
 
 void Window::release_input() {
@@ -570,7 +685,7 @@ void Window::on_button(int vk, bool down, int x, int y) {
 }
 
 void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {
-    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, true);
+    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_);
     re::window_to_image(r, src_w, src_h, mouse_x_, mouse_y_, x, y);
 }
 
@@ -638,6 +753,16 @@ void Window::update_clip() {
 
 // ---- Display ----
 
+void Window::present(const std::uint32_t* argb_pixels, int w, int h) {
+    if (!argb_pixels || w <= 0 || h <= 0) return;
+    content_w_ = w, content_h_ = h;
+    if (!handle_ || IsIconic(handle_)) return;
+    const re::perf::Image* panel = overlay_ ? overlay_->image(width_, height_) : nullptr;
+    const HDC dc = GetDC(handle_);
+    draw_picture(dc, {argb_pixels, w, h}, {width_, height_, integer_, blur_}, panel, backdrop_);
+    ReleaseDC(handle_, dc);
+}
+
 void Window::set_title(const std::string& title_utf8) {
     SetWindowTextW(handle_, wide(title_utf8).c_str());
 }
@@ -668,24 +793,7 @@ int Window::fitting_scale(int src_w, int src_h, const char* /*background_env*/) 
 }
 
 std::vector<DisplayMode> Window::display_modes(HWND__* window) {
-    MONITORINFOEXW info = {};
-    info.cbSize = sizeof(info);
-    GetMonitorInfoW(window ? MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) : primary_monitor(), &info);
-    std::vector<DisplayMode> modes;
-    DEVMODEW mode = {};
-    mode.dmSize = sizeof(mode);
-    for (DWORD i = 0; EnumDisplaySettingsW(info.szDevice, i, &mode); ++i) {
-        if (mode.dmBitsPerPel != 32) continue;
-        const int hz = int(mode.dmDisplayFrequency);
-        modes.push_back({int(mode.dmPelsWidth), int(mode.dmPelsHeight), hz > 1 ? hz : 0});  // 0 and 1: the default
-    }
-    const auto rank = [](const DisplayMode& m) { return std::make_tuple(m.width, m.height, m.hz); };
-    std::sort(modes.begin(), modes.end(),
-              [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) > rank(b); });
-    modes.erase(std::unique(modes.begin(), modes.end(),
-                            [&](const DisplayMode& a, const DisplayMode& b) { return rank(a) == rank(b); }),
-                modes.end());
-    return modes;
+    return modes_of(device_of(window ? MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) : primary_monitor()));
 }
 
 void Window::set_client_size(int w, int h) {
@@ -720,17 +828,18 @@ void Window::set_mode(WindowMode m) {
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
     if (hidden_) return;  // only record it
+    restore_display();
     if (IsIconic(handle_)) ShowWindow(handle_, SW_RESTORE);
     WINDOWPLACEMENT place = {};
     place.length = sizeof(place);
     GetWindowPlacement(handle_, &place);
-    // HWND_NOTOPMOST: Direct3D 9 puts its exclusive window above all others and leaves it there.
     if (m == WindowMode::Windowed) {
         SetWindowLongW(handle_, GWL_STYLE, LONG(kWindowedStyle | WS_VISIBLE));
         place.flags = 0;
         place.showCmd = windowed_maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
         place.rcNormalPosition = to_win(windowed_rect_);
         SetWindowPlacement(handle_, &place);
+        // HWND_NOTOPMOST: Direct3D 9 puts its exclusive window above all others and leaves it there.
         SetWindowPos(handle_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
         return;
     }
@@ -738,10 +847,73 @@ void Window::set_mode(WindowMode m) {
         windowed_rect_ = from_win(place.rcNormalPosition);
         windowed_maximized_ = place.showCmd == SW_SHOWMAXIMIZED;
     }
-    const RECT r = monitor_info(MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST)).rcMonitor;
+    exclusive_chosen_ = false;
+    cover_monitor();
+}
+
+void Window::cover_monitor() {
+    HMONITOR monitor = MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST);
+    if (changes_display() && program_active_) {
+        if (exclusive_w_ == 0) {
+            const std::wstring device = device_of(monitor);
+            if (std::exchange(display_device_, device) != device) {
+                exclusive_chosen_ = false;
+                device_modes_.clear();
+            }
+        }
+        switch_display();
+        monitor = monitor_with(display_device_);
+    }
+    const RECT r = monitor_info(monitor).rcMonitor;
     SetWindowLongW(handle_, GWL_STYLE, LONG(WS_POPUP | WS_VISIBLE));
     SetWindowPos(handle_, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  SWP_FRAMECHANGED | SWP_NOACTIVATE);
+}
+
+void Window::set_exclusive_size(int w, int h) {
+    if (w <= 0 || h <= 0) w = h = 0;
+    if (w == want_w_ && h == want_h_) return;
+    want_w_ = w, want_h_ = h;
+    exclusive_chosen_ = false;
+    if (changes_display() && program_active_) cover_monitor();  // otherwise with the next switch
+}
+
+bool Window::changes_display() const {
+    return mode_ == WindowMode::Exclusive && !renderer_exclusive_ && !hidden_;
+}
+
+// Sets the mode of the exclusive full screen on display_device_. If there is none, the desktop's stays.
+void Window::switch_display() {
+    if (!std::exchange(exclusive_chosen_, true)) {
+        if (device_modes_.empty()) device_modes_ = modes_of(display_device_);
+        const DisplayMode desktop = desktop_mode(display_device_);
+        exclusive_mode_ = want_w_ > 0 ? choose_mode(device_modes_, want_w_, want_h_, desktop.hz)
+                                      : choose_multiple(device_modes_, content_w_, content_h_, desktop);
+    }
+    DEVMODEW mode = {};
+    mode.dmSize = sizeof(mode);
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+    mode.dmPelsWidth = DWORD(exclusive_mode_.width), mode.dmPelsHeight = DWORD(exclusive_mode_.height);
+    mode.dmBitsPerPel = 32;
+    if (exclusive_mode_.hz > 0) {
+        mode.dmFields |= DM_DISPLAYFREQUENCY;
+        mode.dmDisplayFrequency = DWORD(exclusive_mode_.hz);
+    }
+    // CDS_FULLSCREEN: Windows takes the mode back by itself if the program dies.
+    if (exclusive_mode_.width > 0 &&
+        display_switch(display_device_.c_str(), &mode, CDS_FULLSCREEN) == DISP_CHANGE_SUCCESSFUL) {
+        exclusive_w_ = exclusive_mode_.width, exclusive_h_ = exclusive_mode_.height;
+        return;
+    }
+    exclusive_mode_ = {};   // not again with every activation
+    device_modes_.clear();  // perhaps another monitor by now
+    restore_display();
+}
+
+void Window::restore_display() {
+    if (std::exchange(exclusive_w_, 0) == 0) return;
+    exclusive_h_ = 0;
+    display_switch(display_device_.c_str(), nullptr, 0);
 }
 
 }  // namespace re::win32

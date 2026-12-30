@@ -2,7 +2,7 @@
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Window on Win32. No test shows a window on the screen of the user or takes the focus: the windows are never shown, in
 // background mode, or on a desktop of their own (win32_window_modes). Only win32_window_reveal has a small window on
-// the screen for a moment, without the focus.
+// the screen for a moment, without the focus. No test changes the display mode: DisplayRecorder takes the calls.
 #include <windows.h>
 
 #include <algorithm>
@@ -14,13 +14,20 @@
 #include <string>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
+#include "display_switch.h"
+#include "gdi_picture.h"
 #include "re/background.h"
+#include "re/perf.h"
 #include "re/test.h"
+#include "re/viewport.h"
 #include "re/window.h"
+#include "window/sample.h"
 #include "window_cases.h"
 
+using re::DisplayMode;
 using re::WindowMode;
 using re::WindowOptions;
 using re::test::check;
@@ -119,6 +126,98 @@ MONITORINFO monitor_of(const Window& w) {
     info.cbSize = sizeof(info);
     GetMonitorInfoW(MonitorFromWindow(w.handle(), MONITOR_DEFAULTTOPRIMARY), &info);
     return info;
+}
+
+// Takes the place of the call that sets the display mode and writes down what the window asks for: "1280x960", "back".
+class DisplayRecorder {
+public:
+    explicit DisplayRecorder(LONG answer = DISP_CHANGE_SUCCESSFUL) {
+        calls.clear();
+        answer_ = answer;
+        before_ = re::win32::exchange_display_switch(record);
+    }
+    ~DisplayRecorder() { re::win32::exchange_display_switch(before_); }
+    DisplayRecorder(const DisplayRecorder&) = delete;
+    DisplayRecorder& operator=(const DisplayRecorder&) = delete;
+
+    static std::string take() { return std::exchange(calls, {}); }
+
+private:
+    static LONG record(const wchar_t* device, DEVMODEW* mode, DWORD flags) {
+        check(device && *device, "the display of the window is named");
+        check(flags == DWORD(mode ? CDS_FULLSCREEN : 0), "a mode only for as long as the program runs");
+        if (!calls.empty()) calls += ", ";
+        calls += mode ? std::to_string(mode->dmPelsWidth) + "x" + std::to_string(mode->dmPelsHeight) : "back";
+        return answer_;
+    }
+
+    static inline std::string calls;
+    static inline LONG answer_ = 0;
+    re::win32::DisplaySwitch before_;
+};
+
+std::string size_text(const DisplayMode& m) {
+    return std::to_string(m.width) + "x" + std::to_string(m.height);
+}
+
+std::string to_text(const DisplayMode& m) {
+    return size_text(m) + "@" + std::to_string(m.hz);
+}
+
+// A picture in memory a device context draws into.
+class Canvas {
+public:
+    Canvas(int w, int h) : width_(w), dc_(CreateCompatibleDC(nullptr)) {
+        BITMAPINFO info = {};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+        void* bits = nullptr;
+        bitmap_ = CreateDIBSection(dc_, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        before_ = SelectObject(dc_, bitmap_);
+        pixels_ = static_cast<std::uint32_t*>(bits);
+        std::fill_n(pixels_, std::size_t(w) * std::size_t(h), kUntouched);
+    }
+    ~Canvas() {
+        SelectObject(dc_, before_);
+        DeleteObject(bitmap_);
+        DeleteDC(dc_);
+    }
+    Canvas(const Canvas&) = delete;
+    Canvas& operator=(const Canvas&) = delete;
+
+    HDC dc() const { return dc_; }
+    std::uint32_t* pixels() const { return pixels_; }
+    // After GdiFlush().
+    std::uint32_t at(int x, int y) const {
+        return pixels_[std::size_t(y) * std::size_t(width_) + std::size_t(x)] & 0xFFFFFF;
+    }
+
+private:
+    static constexpr std::uint32_t kUntouched = 0x00FF00FF;
+    int width_;
+    HDC dc_;
+    HBITMAP bitmap_ = nullptr;
+    HGDIOBJ before_ = nullptr;
+    std::uint32_t* pixels_ = nullptr;
+};
+
+// 4 x 4 pixels, each one of its own colour.
+std::vector<std::uint32_t> small_picture() {
+    std::vector<std::uint32_t> pixels;
+    for (std::uint32_t i = 0; i < 16; ++i) pixels.push_back(0xFF102030u + i * 0x0D0905u);
+    return pixels;
+}
+
+// color_at(x, y) of an area of w x h that shows small_picture(): every pixel of the picture in the middle of its cell.
+template <class ColorAt>
+void check_cells(int w, int h, bool integer, const ColorAt& color_at, const std::string& what) {
+    const std::vector<std::uint32_t> pixels = small_picture();
+    const re::ViewRect r = re::fit_view(4, 4, w, h, integer);
+    int wrong = 0;
+    for (int i = 0; i < 16; ++i) {
+        const int x = r.x + (2 * (i % 4) + 1) * r.w / 8, y = r.y + (2 * (i / 4) + 1) * r.h / 8;
+        wrong += color_at(x, y) != (pixels[std::size_t(i)] & 0xFFFFFF);
+    }
+    check(wrong == 0, what + ": " + std::to_string(wrong) + " of 16 cells are wrong");
 }
 
 // Runs body on a thread whose windows are on a desktop of their own: shown for the program, never for the user.
@@ -432,6 +531,7 @@ RE_TEST(win32_window_reveal) {
 }
 
 RE_TEST(win32_window_modes) {
+    const DisplayRecorder display;
     on_own_desktop([] {
         Window w("anvil test", 640, 480);
         w.pump_messages();
@@ -469,6 +569,7 @@ RE_TEST(win32_window_modes) {
 }
 
 RE_TEST(win32_window_renderer_exclusive) {
+    const DisplayRecorder display;
     on_own_desktop([] {
         WindowOptions options;
         options.renderer_exclusive = true;
@@ -477,6 +578,13 @@ RE_TEST(win32_window_renderer_exclusive) {
         const RECT r = window_rect(w), screen = monitor_of(w).rcMonitor;
         check(r.left == screen.left && r.top == screen.top, "at the origin of the monitor");
         check((GetWindowLongW(w.handle(), GWL_STYLE) & WS_CAPTION) == 0, "a popup without a frame");
+        w.set_exclusive_size(640, 480);
+        SendMessageW(w.handle(), WM_ACTIVATEAPP, FALSE, 0);
+        check(!w.minimized(), "the window does not minimise itself");
+        SendMessageW(w.handle(), WM_ACTIVATEAPP, TRUE, 0);
+        w.pump_messages();
+        w.set_mode(WindowMode::Windowed);
+        check(DisplayRecorder::take().empty() && w.exclusive_width() == 0, "the display is the renderer's");
     });
 }
 
@@ -507,5 +615,281 @@ RE_TEST(win32_window_paint) {
         w.set_client_size(400, 300);
         w.pump_messages();
         check(painted == 1, "once for a new size (" + std::to_string(painted) + ")");
+    });
+}
+
+// ---- Exclusive full screen ----
+
+RE_TEST(win32_window_choose_mode) {
+    const std::vector<DisplayMode> modes = {{2560, 1440, 144}, {2560, 1440, 60}, {1920, 1080, 144}, {1920, 1080, 60},
+                                            {1280, 960, 75},   {1280, 960, 60},  {1024, 768, 85},   {800, 600, 0},
+                                            {640, 480, 75},    {640, 480, 72}};
+    const auto choose = [&](int w, int h, int hz) { return to_text(re::win32::choose_mode(modes, w, h, hz)); };
+    check(choose(1920, 1080, 144) == "1920x1080@144", "the rate of the desktop");
+    check(choose(1920, 1080, 120) == "1920x1080@60", "not above it");
+    check(choose(1280, 1024, 60) == "1280x960@60", "the closest size");
+    check(choose(640, 480, 60) == "640x480@72", "all are above it: the lowest");
+    check(choose(800, 600, 60) == "800x600@0", "an unknown rate is better than none");
+    check(choose(1920, 1080, 0) == "1920x1080@60", "a desktop with an unknown rate: the lowest");
+    check(choose(9999, 9999, 60) == "2560x1440@60" && choose(1, 1, 75) == "640x480@75", "outside the list");
+    check(to_text(re::win32::choose_mode({{800, 600, 60}, {1000, 600, 60}}, 900, 600, 60)) == "1000x600@60",
+          "equally close: the larger one");
+    check(to_text(re::win32::choose_mode({}, 640, 480, 60)) == "0x0@0", "no modes");
+
+    const auto multiple = [&](int w, int h, const DisplayMode& desktop) {
+        return to_text(re::win32::choose_multiple(modes, w, h, desktop));
+    };
+    check(multiple(640, 480, {2560, 1440, 144}) == "1280x960@75", "the largest whole multiple of the picture");
+    check(multiple(640, 480, {1024, 768, 60}) == "640x480@72", "not larger than the desktop");
+    check(multiple(320, 200, {2560, 1440, 144}) == "0x0@0", "none is a mode");
+    check(multiple(0, 0, {2560, 1440, 144}) == "0x0@0", "no picture");
+}
+
+RE_TEST(win32_window_modes_pass_the_driver) {
+    // CDS_TEST asks the driver and changes nothing.
+    const std::vector<DisplayMode> modes = Window::display_modes();
+    if (modes.empty()) return;  // a session without a screen
+    DEVMODEW mode = {};
+    mode.dmSize = sizeof(mode);
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+    const DisplayMode small = re::win32::choose_mode(modes, 640, 480, 60);
+    mode.dmPelsWidth = DWORD(small.width), mode.dmPelsHeight = DWORD(small.height), mode.dmBitsPerPel = 32;
+    if (small.hz > 0) mode.dmFields |= DM_DISPLAYFREQUENCY, mode.dmDisplayFrequency = DWORD(small.hz);
+    const LONG answer = ChangeDisplaySettingsExW(nullptr, &mode, nullptr, CDS_TEST, nullptr);
+    check(answer == DISP_CHANGE_SUCCESSFUL, "the driver takes " + to_text(small) + ": " + std::to_string(answer));
+}
+
+RE_TEST(win32_window_exclusive) {
+    const std::vector<DisplayMode> modes = Window::display_modes();
+    if (modes.empty()) return;
+    const DisplayRecorder display;
+    const std::string largest = size_text(modes.front()), smallest = size_text(modes.back());
+    on_own_desktop([&] {
+        Window w("anvil test", 640, 480);
+        w.pump_messages();
+        const HWND h = w.handle();
+        const RECT before = window_rect(w);
+        w.set_exclusive_size(modes.back().width, modes.back().height);
+        w.set_fullscreen_kind(WindowMode::Exclusive);
+        check(DisplayRecorder::take().empty() && w.exclusive_width() == 0, "a window leaves the display alone");
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        w.handle_message(WM_SYSKEYDOWN, VK_RETURN, 1 | kAltHeld);
+        check(DisplayRecorder::take() == smallest, "Alt+Enter sets the mode");
+        check(w.exclusive_width() == modes.back().width && w.exclusive_height() == modes.back().height, "and tells it");
+
+        w.handle_message(WM_ACTIVATEAPP, FALSE, 0);
+        check(DisplayRecorder::take() == "back" && w.minimized() && w.exclusive_width() == 0,
+              "another program in front: the desktop has its mode, the window is minimised");
+        check(w.mode() == WindowMode::Exclusive, "the mode of the window stays");
+        w.pump_messages();
+        w.handle_message(WM_ACTIVATEAPP, FALSE, 0);
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        check(DisplayRecorder::take().empty(), "nothing inside the activation");
+        w.pump_messages();
+        check(DisplayRecorder::take() == smallest && !w.minimized() && w.exclusive_width() > 0,
+              "after it the mode is set again");
+        w.pump_messages();
+        w.handle_message(WM_ACTIVATE, WA_ACTIVE, 0);
+        w.pump_messages();
+        check(DisplayRecorder::take().empty(), "and only once");
+
+        w.set_exclusive_size(modes.front().width, modes.front().height);
+        check(DisplayRecorder::take() == largest, "a new size counts at once");
+        w.set_mode(WindowMode::Borderless);
+        check(DisplayRecorder::take() == "back" && w.exclusive_width() == 0, "borderless: the desktop's mode");
+        w.set_mode(WindowMode::Exclusive);
+        w.set_mode(WindowMode::Windowed);
+        check(DisplayRecorder::take() == largest + ", back", "the window: the desktop's mode");
+        const RECT after = window_rect(w);
+        check(EqualRect(&after, &before) != FALSE, "and the old place: " + to_text(after));
+
+        w.set_mode(WindowMode::Exclusive);
+        DisplayRecorder::take();
+        SendMessageW(h, WM_CLOSE, 0, 0);
+        check(!w.pump_messages() && DisplayRecorder::take().empty(), "closed, the window is still there");
+    });
+    check(DisplayRecorder::take() == "back", "the destructor gives the display back");
+}
+
+RE_TEST(win32_window_exclusive_left_at_once) {
+    const DisplayRecorder display;
+    on_own_desktop([] {
+        Window w("anvil test", 640, 480);
+        w.pump_messages();
+        w.handle_message(WM_ACTIVATEAPP, FALSE, 0);
+        w.set_mode(WindowMode::Exclusive);
+        check(DisplayRecorder::take().empty(), "not while another program is in front");
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        w.handle_message(WM_ACTIVATEAPP, FALSE, 0);
+        ShowWindow(w.handle(), SW_SHOWMINNOACTIVE);
+        w.pump_messages();
+        check(DisplayRecorder::take().empty() && w.minimized(), "left again before the message came");
+    });
+}
+
+RE_TEST(win32_window_exclusive_refused) {
+    const std::vector<DisplayMode> modes = Window::display_modes();
+    if (modes.empty()) return;
+    const DisplayRecorder display(DISP_CHANGE_BADMODE);
+    on_own_desktop([&] {
+        Window w("anvil test", 640, 480);
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        w.set_exclusive_size(modes.back().width, modes.back().height);
+        w.set_mode(WindowMode::Exclusive);
+        const RECT full = window_rect(w), screen = monitor_of(w).rcMonitor;
+        check(w.mode() == WindowMode::Exclusive && w.exclusive_width() == 0, "the choice stays, no mode is set");
+        check(EqualRect(&full, &screen) != FALSE, "it covers the monitor as it is");
+        w.pump_messages();
+        w.handle_message(WM_ACTIVATEAPP, FALSE, 0);
+        check(!w.minimized(), "without a mode of its own it stays");
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        w.pump_messages();
+        check(DisplayRecorder::take() == size_text(modes.back()), "asked once, not with every activation");
+    });
+}
+
+RE_TEST(win32_window_exclusive_only_recorded) {
+    const DisplayRecorder display;
+    const Background background;
+    Window w("anvil test", 640, 480);
+    w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+    w.set_mode(WindowMode::Exclusive);
+    w.set_exclusive_size(640, 480);
+    w.pump_messages();
+    check(w.mode() == WindowMode::Exclusive && w.exclusive_width() == 0, "recorded");
+    check(DisplayRecorder::take().empty(), "background mode never changes the display");
+}
+
+// ---- Picture ----
+
+RE_TEST(win32_window_picture) {
+    const std::vector<std::uint32_t> pixels = small_picture();
+    const re::win32::Picture picture = {pixels.data(), 4, 4};
+    std::vector<std::uint32_t> backdrop;
+    for (const bool integer : {true, false}) {
+        for (const SIZE size : {SIZE{470, 350}, SIZE{200, 330}, SIZE{64, 64}, SIZE{3, 3}}) {
+            const int w = int(size.cx), h = int(size.cy);
+            const std::string what = std::to_string(w) + "x" + std::to_string(h) + (integer ? " whole" : " fitted");
+            const Canvas black(w, h), blurred(w, h);
+            re::win32::draw_picture(black.dc(), picture, {w, h, integer, false}, nullptr, backdrop);
+            re::win32::draw_picture(blurred.dc(), picture, {w, h, integer, true}, nullptr, backdrop);
+            GdiFlush();
+            if (w >= 4) {
+                check_cells(w, h, integer, [&](int x, int y) { return black.at(x, y); }, what);
+                check_cells(w, h, integer, [&](int x, int y) { return blurred.at(x, y); }, what + " blurred");
+            }
+            const re::ViewRect r = re::fit_view(4, 4, w, h, integer);
+            int not_black = 0, not_blurred = 0;
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) continue;
+                    not_black += black.at(x, y) != 0;
+                    not_blurred += blurred.at(x, y) == 0 || blurred.at(x, y) == 0xFF00FF;
+                }
+            }
+            check(not_black == 0 && not_blurred == 0, what + ": the borders are black or blurred");
+        }
+    }
+}
+
+RE_TEST(win32_window_picture_panel) {
+    re::perf::Display perf;
+    perf.set_level(re::perf::Level::Detailed);
+    const std::vector<std::uint32_t> pixels = small_picture();
+    std::vector<std::uint32_t> backdrop;
+    constexpr int kW = 900, kH = 720;
+    const re::perf::Image* panel = perf.image(kW, kH);
+    check(panel != nullptr, "a panel");
+    if (!panel) return;
+    const Canvas with(kW, kH), without(kW, kH);
+    const re::win32::View view = {kW, kH, true, true};
+    re::win32::draw_picture(with.dc(), {pixels.data(), 4, 4}, view, panel, backdrop);
+    re::win32::draw_picture(without.dc(), {pixels.data(), 4, 4}, view, nullptr, backdrop);
+    GdiFlush();
+    int changed = 0, wrong = 0;
+    const std::vector<std::uint32_t> plain(without.pixels(), without.pixels() + kW * kH);
+    re::perf::blend(*panel, without.pixels(), kW, kH, kW);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            wrong += with.at(x, y) != without.at(x, y);
+            changed += with.at(x, y) != (plain[std::size_t(y) * kW + std::size_t(x)] & 0xFFFFFF);
+        }
+    }
+    check(changed > 0 && wrong == 0, "the panel lies over the finished picture: " + std::to_string(wrong) + " wrong");
+}
+
+RE_TEST(win32_window_present) {
+    on_own_desktop([] {
+        Window w("anvil test", 470, 350);
+        w.pump_messages();
+        const std::vector<std::uint32_t> pixels = small_picture();
+        const auto color_at = [&](int x, int y) {
+            const HDC dc = GetDC(w.handle());
+            const COLORREF c = GetPixel(dc, x, y);
+            ReleaseDC(w.handle(), dc);
+            return c == CLR_INVALID ? 0xFFFFFFFFu
+                                    : std::uint32_t(GetRValue(c)) << 16 | GetGValue(c) << 8 | GetBValue(c);
+        };
+        w.present(nullptr, 4, 4);
+        w.present(pixels.data(), 0, 4);
+        w.present(pixels.data(), 4, 4);
+        check(color_at(235, 175) != 0xFFFFFFFFu, "the window can be read");
+        for (const bool integer : {true, false}) {
+            w.set_presentation(integer, false);
+            w.present(pixels.data(), 4, 4);
+            check_cells(470, 350, integer, color_at, integer ? "whole" : "fitted");
+            check(color_at(0, 175) == 0, "black borders");
+            // The way back uses the same rectangle.
+            w.handle_message(WM_MOUSEMOVE, 0, MAKELPARAM(235, 175));
+            int x = 0, y = 0;
+            w.mouse_in(4, 4, x, y);
+            check(color_at(235, 175) == (pixels[std::size_t(y) * 4 + std::size_t(x)] & 0xFFFFFF), "mouse_in() fits");
+        }
+        w.set_presentation(true, true);
+        w.present(pixels.data(), 4, 4);
+        check(color_at(0, 175) != 0, "blurred borders");
+
+        re::perf::Display perf;
+        perf.set_level(re::perf::Level::Small);
+        perf.set_corner(re::perf::Corner::TopLeft);
+        const std::vector<std::uint32_t> white(470 * 350, 0xFFFFFFFFu);
+        w.set_overlay(&perf);
+        w.present(white.data(), 470, 350);
+        check(color_at(4, 4) != 0xFFFFFF && color_at(400, 300) == 0xFFFFFF, "the panel lies on the picture");
+        w.set_overlay(nullptr);
+        w.present(white.data(), 470, 350);
+        check(color_at(4, 4) == 0xFFFFFF, "no display, no panel");
+    });
+}
+
+RE_TEST(win32_window_sample) {
+    const std::vector<DisplayMode> modes = Window::display_modes();
+    if (modes.empty()) return;
+    const DisplayRecorder display;
+    on_own_desktop([&] {
+        window_sample::Sample sample;
+        Window& w = sample.window();
+        w.set_exclusive_size(modes.back().width, modes.back().height);
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        check(sample.frame() && DisplayRecorder::take().empty(), "starts in a window");
+        const auto press = [&](int key) {
+            w.handle_message(WM_KEYDOWN, std::uintptr_t(key), 1);
+            w.handle_message(WM_KEYUP, std::uintptr_t(key), 1 | kReleased);
+            return sample.frame();
+        };
+        w.handle_message(WM_SYSKEYDOWN, VK_RETURN, 1 | kAltHeld);
+        check(sample.frame() && w.mode() == WindowMode::Exclusive, "Alt+Enter: exclusive");
+        w.handle_message(WM_ACTIVATEAPP, FALSE, 0);
+        check(sample.frame() && w.minimized(), "it goes on while it is away");
+        w.handle_message(WM_ACTIVATEAPP, TRUE, 0);
+        check(sample.frame() && !w.minimized(), "and comes back");
+        const std::string mode = size_text(modes.back());
+        check(DisplayRecorder::take() == mode + ", back, " + mode, "the display follows");
+        check(press('2') && w.mode() == WindowMode::Borderless, "2: borderless");
+        check(press('3') && w.mode() == WindowMode::Exclusive, "3: exclusive");
+        check(press('1') && w.mode() == WindowMode::Windowed, "1: window");
+        check(press('I') && press('B'), "other presentations");
+        check(DisplayRecorder::take() == "back, " + mode + ", back", "the display follows the keys");
+        check(!press(VK_ESCAPE), "Esc ends it");
     });
 }
