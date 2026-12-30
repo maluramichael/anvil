@@ -28,6 +28,7 @@ add_executable(anvil_test
   test_sha256.cpp
   test_sim_math.cpp
   test_smacker.cpp
+  test_user_dir.cpp
   test_video_recorder.cpp
   test_viewport.cpp
   test_wave.cpp

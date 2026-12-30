@@ -42,6 +42,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/strings.h` (`trim`, `lower`, `iequals`) |
 |  | `re/test.h` (test framework) |
 |  | `re/timeline.h` |
+|  | `re/user_dir.h` (`user_dir`, `dir_writable`, `data_dir`, `data_file`: where settings and the log go when the program folder cannot be written, the same folder for launcher and game) |
 |  | `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound) |
 |  | `re/viewport.h` (fit and blurred backdrop, no SDL) |
 |  | `re/vk.h` (virtual-key codes, `re::Rect`) |

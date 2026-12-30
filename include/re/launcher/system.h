@@ -10,6 +10,7 @@
 
 #include "re/file.h"
 #include "re/strings.h"
+#include "re/user_dir.h"
 
 namespace re::launcher {
 
@@ -37,8 +38,7 @@ using re::executable_dir;
 std::vector<std::string> process_arguments(int argc, char** argv);
 std::string env_value(const std::string& name);
 void set_env(const std::string& name, const std::string& value);  // inherited by started programs
-// %APPDATA%\app, ~/Library/Application Support/app or ~/.config/app: for settings if the program folder is read-only.
-std::string user_dir(const std::string& app);
+using re::user_dir;  // for settings if the program folder is read-only
 std::string system_language();  // "de", "en", ...
 
 using re::from_ansi;

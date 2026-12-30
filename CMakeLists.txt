@@ -37,6 +37,7 @@
 #                  strings (trim, lower, iequals)
 #                  test framework
 #                  timeline
+#                  user_dir (where files go when the program folder cannot be written)
 #                  video_recorder
 #                  viewport
 #                  vk
@@ -119,6 +120,7 @@ add_library(re_common STATIC
   src/perf.cpp
   src/png.cpp
   src/sha256.cpp
+  src/user_dir.cpp
   src/video_recorder.cpp
   src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)

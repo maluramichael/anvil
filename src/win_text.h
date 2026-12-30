@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Private to anvil: UTF-8 paths on Win32 (wide functions, so folder names outside the ANSI code page work).
+// Private to anvil: UTF-8 paths and environment on Win32 (wide functions, so folder names outside the ANSI code page
+// work).
 #pragma once
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 namespace re::detail {
@@ -35,6 +37,17 @@ inline FILE* open_file(const std::string& path, const char* mode) {
     return _wfopen(widen(path).c_str(), widen(mode).c_str());
 #else
     return std::fopen(path.c_str(), mode);
+#endif
+}
+
+// getenv in UTF-8, "" if the variable is not set.
+inline std::string env_value(const std::string& name) {
+#ifdef _WIN32
+    const wchar_t* v = _wgetenv(widen(name).c_str());
+    return v ? narrow(v) : std::string();
+#else
+    const char* v = std::getenv(name.c_str());
+    return v ? v : std::string();
 #endif
 }
 

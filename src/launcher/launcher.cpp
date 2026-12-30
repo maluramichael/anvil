@@ -119,8 +119,7 @@ void Launcher::rescan_mods() {
 
 std::string Launcher::ini_path(const IniSpec& spec) const {
     // A file in the user folder exists only if the program folder could not be written (see save).
-    const std::string user = join_path(user_dir(info.id), spec.file);
-    return !spec.beside_only && file_exists(user) ? user : join_path(dir_, spec.file);
+    return spec.beside_only ? join_path(dir_, spec.file) : re::data_file(info.id, dir_, spec.file);
 }
 
 bool Launcher::ini_allowed(size_t index) const {

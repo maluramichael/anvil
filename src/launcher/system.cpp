@@ -47,13 +47,7 @@ std::vector<std::string> process_arguments(int argc, char** argv) {
 }
 
 std::string env_value(const std::string& name) {
-#ifdef _WIN32
-    const wchar_t* v = _wgetenv(widen(name).c_str());
-    return v ? narrow(v) : std::string();
-#else
-    const char* v = std::getenv(name.c_str());
-    return v ? v : std::string();
-#endif
+    return re::detail::env_value(name);
 }
 
 void set_env(const std::string& name, const std::string& value) {
@@ -62,18 +56,6 @@ void set_env(const std::string& name, const std::string& value) {
 #else
     setenv(name.c_str(), value.c_str(), 1);
 #endif
-}
-
-std::string user_dir(const std::string& app) {
-#ifdef _WIN32
-    const std::string base = env_value("APPDATA");
-#elif defined(__APPLE__)
-    const std::string base = join_path(env_value("HOME"), "Library/Application Support");
-#else
-    std::string base = env_value("XDG_CONFIG_HOME");
-    if (base.empty()) base = join_path(env_value("HOME"), ".config");
-#endif
-    return join_path(base, app);
 }
 
 std::string system_language() {
