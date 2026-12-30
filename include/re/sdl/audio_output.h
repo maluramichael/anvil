@@ -12,6 +12,8 @@
 #include <functional>
 #include <thread>
 
+#include "re/audio_options.h"
+
 namespace re::sdl {
 
 class AudioOutput {
@@ -25,6 +27,9 @@ public:
     // missing hardware: the output then runs silently, has_output() tells.
     // silent: never open a device, whatever the environment says (tests, a "no sound" switch).
     AudioOutput(uint32_t rate, RenderFn render, const char* background_env = "ANVIL_BACKGROUND", bool silent = false);
+    // The same with the options of all platforms. ahead_ms: the largest block without a device, SDL chooses the buffer
+    // of a device itself. No default for the options, a call with two arguments would be ambiguous.
+    AudioOutput(uint32_t rate, RenderFn render, const AudioOutputOptions& options);
     ~AudioOutput();
     AudioOutput(const AudioOutput&) = delete;
     AudioOutput& operator=(const AudioOutput&) = delete;
@@ -37,9 +42,11 @@ public:
 
     // For diagnostics: frames the device has pulled (not counting the silent thread).
     uint64_t frames_written() const { return frames_written_; }
+    // Always 0: SDL does not tell when a device ran dry. Here for the same interface as re::win32::AudioOutput.
+    uint32_t underruns() const { return 0; }
 
 private:
-    void silent_loop();
+    void silent_loop(int block_ms);
     static void sdl_callback(void* self, uint8_t* stream, int bytes);
 
     uint32_t rate_;

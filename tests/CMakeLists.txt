@@ -43,6 +43,11 @@ if(TARGET re_sdl)
     test_sdl_window.cpp)
   target_link_libraries(anvil_test PRIVATE re_sdl)
 endif()
+if(TARGET re_win32)
+  target_sources(anvil_test PRIVATE
+    test_audio_output.cpp)
+  target_link_libraries(anvil_test PRIVATE re_win32)
+endif()
 if(NOT MSVC)
   # As in the games: no fused multiply-add, it rounds differently from the Windows build.
   set_source_files_properties(test_sim_math.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)

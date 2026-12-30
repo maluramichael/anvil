@@ -2,13 +2,15 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.24.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.25.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
 #
 # Targets (the old names re_common, re_lobby, re_lua_host, re_sdl keep working):
 #   anvil::core    headers:
+#                  audio_options (what a game sets on its sound output)
+#                  audio_output (re::AudioOutput: anvil::win32 on Windows, anvil::sdl elsewhere; link that target)
 #                  background
 #                  bytes (checked reading of little-endian data)
 #                  com_ptr
@@ -44,9 +46,11 @@
 #   anvil::video   the picture of Smacker films, frame by frame (re/smacker.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h), OpenGL 3.3
 #                  functions, shader program, frame and stream buffer (re/gl/*.h)
+#   anvil::win32   Windows platform layer (only on Windows, XP and up): sound output on DirectSound
+#                  (re/win32/audio_output.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.24.0 LANGUAGES CXX)
+project(anvil VERSION 0.25.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -173,6 +177,9 @@ anvil_warnings(re_lobby)
 
 if(ANVIL_SDL)
   add_subdirectory(sdl)
+endif()
+if(WIN32)
+  add_subdirectory(win32)
 endif()
 
 # Launcher view (re/launcher/box_view.h): target_link_libraries(<target> PRIVATE anvil::launcher_ui). Whoever links names

@@ -8,6 +8,7 @@
 #include <SDL.h>
 #include <SDL_opengl.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -19,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "audio_output_cases.h"
 #include "re/perf.h"
 #include "re/sdl/audio_output.h"
 #include "re/sdl/window.h"
@@ -869,6 +871,23 @@ RE_TEST(sdl_audio_silent_parameter) {
     check(!out.has_output() && out.latency_seconds() == 0.0, "silent: no output");
     for (int i = 0; i < 50 && frames == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     check(frames > 0 && out.frames_written() == 0, "silent: the callback runs, no device pulls frames");
+}
+
+RE_TEST(sdl_audio_paced_pull) {
+    Env env(false);
+    re::audio_cases::check_paced_pull<re::sdl::AudioOutput>();
+}
+
+RE_TEST(sdl_audio_options) {
+    // Silence::Never opens a device in background mode too, the default does not.
+    Env env(true);
+    re::AudioOutputOptions options;
+    const re::sdl::AudioOutput background(44100, [](int16_t*, size_t) {}, options);
+    check(!background.has_output(), "background mode: no output");
+    options.silence = re::Silence::Never;
+    const re::sdl::AudioOutput never_silent(
+        44100, [](int16_t* s, size_t n) { std::fill(s, s + n * 2, int16_t(0)); }, options);
+    check(never_silent.has_output() && never_silent.underruns() == 0, "never silent: the dummy driver plays");
 }
 
 RE_TEST(sdl_audio_exception) {

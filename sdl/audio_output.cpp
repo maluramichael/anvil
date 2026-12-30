@@ -4,7 +4,6 @@
 
 #include <SDL.h>
 
-#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <stdexcept>
@@ -12,21 +11,28 @@
 #include <utility>
 #include <vector>
 
-#include "re/background.h"
+#include "../src/audio_pull.h"
 #include "re/log.h"
 
 namespace re::sdl {
 namespace {
 constexpr int kDeviceFrames = 1024;  // about 23 ms at 44.1 kHz
+
+AudioOutputOptions options_of(const char* background_env, bool silent) {
+    AudioOutputOptions options;
+    options.background_env = background_env;
+    if (silent) options.silence = Silence::Always;
+    return options;
+}
 }  // namespace
 
 AudioOutput::AudioOutput(uint32_t rate, RenderFn render, const char* background_env, bool silent)
+    : AudioOutput(rate, std::move(render), options_of(background_env, silent)) {}
+
+AudioOutput::AudioOutput(uint32_t rate, RenderFn render, const AudioOutputOptions& options)
     : rate_(rate ? rate : 44100), render_(std::move(render)) {
     try {
-        if (silent) throw std::runtime_error("silent");
-        // Background mode: test runs stay silent, the callback keeps running as without output.
-        if (re::background_mode(background_env ? background_env : "ANVIL_BACKGROUND"))
-            throw std::runtime_error("background mode");
+        if (const char* why = audio_pull::silence_reason(options)) throw std::runtime_error(why);
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) throw std::runtime_error(SDL_GetError());
         SDL_AudioSpec want = {}, have = {};
         want.freq = int(rate_);
@@ -50,7 +56,7 @@ AudioOutput::AudioOutput(uint32_t rate, RenderFn render, const char* background_
     } catch (const std::exception& e) {
         re::log_line("Audio off (runs silently): %s", e.what());
     }
-    if (!output_) silent_thread_ = std::thread([this] { silent_loop(); });
+    if (!output_) silent_thread_ = std::thread([this, block_ms = options.ahead_ms] { silent_loop(block_ms); });
 }
 
 AudioOutput::~AudioOutput() {
@@ -79,23 +85,11 @@ void AudioOutput::sdl_callback(void* self, uint8_t* stream, int bytes) {
     }
 }
 
-void AudioOutput::silent_loop() {
-    using Clock = std::chrono::steady_clock;
-    const auto start = Clock::now();
-    uint64_t done = 0;
+void AudioOutput::silent_loop(int block_ms) {
+    audio_pull::PacedPull paced(rate_, block_ms);
     std::vector<int16_t> scratch;
     while (!stop_) {
-        const uint64_t due = uint64_t(std::chrono::duration<double>(Clock::now() - start).count() * rate_);
-        if (due > done) {
-            // After a long stall (breakpoint, suspend) do not render minutes at once.
-            const size_t frames = size_t(std::min<uint64_t>(due - done, rate_));
-            scratch.assign(frames * 2, 0);
-            try {
-                render_(scratch.data(), frames);
-            } catch (...) {  // NOLINT(bugprone-empty-catch): silence is better than the end of the game
-            }
-            done = due;
-        }
+        paced.pull_due(render_, scratch, [this] { return stop_.load(); });
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
