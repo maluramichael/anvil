@@ -125,14 +125,21 @@ constexpr int16_t kExcerpt[200] = {
     0,      0,      0,      0,      0,      0,      0,      0,      0,      0,      0,      0,      0,      0,
     0,      0,      0,      0};
 
+#if defined(__APPLE__) && defined(__aarch64__)
+constexpr bool kHashBuild = true;
+#else
+constexpr bool kHashBuild = false;
+#endif
+
 }  // namespace
 
 RE_TEST(mixer_same_samples_as_before) {
     Mixer m;
     const std::vector<int16_t> out = play_scene<Mixer, SoundClip, SoundParams>(m);
-#if defined(__APPLE__) && defined(__aarch64__)
-    check(fnv1a(out) == kSceneHash, "scene: the same samples as the mixer before (" + std::to_string(fnv1a(out)) + ")");
-#endif
+    const uint32_t hash = fnv1a(out);
+    check(!kHashBuild || hash == kSceneHash,
+          "scene: hash " + std::to_string(hash) + ", " +
+              (kHashBuild ? "the same samples as before" : "not fixed for this build"));
     int off = 0;
     for (size_t i = 0; i < 200; ++i)
         if (std::abs(int(out[i * kExcerptStep]) - int(kExcerpt[i])) > 1) ++off;
