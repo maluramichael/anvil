@@ -29,6 +29,7 @@ add_executable(anvil_test
   test_mp3.cpp
   test_perf.cpp
   test_png.cpp
+  test_setup.cpp
   test_sha256.cpp
   test_sim_math.cpp
   test_smacker.cpp
@@ -46,6 +47,7 @@ target_link_libraries(anvil_test PRIVATE
   re_lobby
   re_lua_host
   re_mp3
+  re_setup
   re_video)
 # The "game" that test_launcher_start.cpp starts.
 add_executable(anvil_test_game launcher_start_game.cpp)
@@ -54,6 +56,14 @@ target_link_libraries(anvil_test_game PRIVATE re_common)
 anvil_warnings(anvil_test_game)
 add_dependencies(anvil_test anvil_test_game)
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_GAME_DIR="$<TARGET_FILE_DIR:anvil_test_game>")
+# The setup program that test_setup.cpp installs and uninstalls.
+if(WIN32)
+  add_executable(anvil_test_setup setup_program.cpp)
+  target_link_libraries(anvil_test_setup PRIVATE re_setup)
+  anvil_warnings(anvil_test_setup)
+  add_dependencies(anvil_test anvil_test_setup)
+  target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_SETUP="$<TARGET_FILE:anvil_test_setup>")
+endif()
 # The pictures of the launcher view; ANVIL_UPDATE_PICTURES=1 writes them anew.
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures"
   ANVIL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")

@@ -62,6 +62,8 @@
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
 #   anvil::video   Smacker films, picture and sound (re/smacker.h), only built when linked
+#   anvil::setup   installer core without a window: files, links, Apps entry, uninstall (re/setup.h). Windows only, except
+#                  full_path and places_for; only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map, game pads (re/sdl/*.h),
 #                  OpenGL 3.3 functions, shader program, frame and stream buffer (re/gl/*.h)
 #   anvil::win32   Windows platform layer (only on Windows, XP and up): window with a software picture and full screen
@@ -121,6 +123,7 @@ add_library(re_common STATIC
   src/inflate.cpp
   src/ini.cpp
   src/key_names.cpp
+  src/launcher/command.cpp  # re/launcher/command.h: anvil::setup quotes with it too
   src/log.cpp
   src/mod_manifest.cpp
   src/os.cpp
@@ -161,7 +164,6 @@ endif()
 
 # Launcher core (re/launcher/launcher.h): the game derives from re::launcher::Launcher, a view draws the model.
 add_library(re_launcher STATIC EXCLUDE_FROM_ALL
-  src/launcher/command.cpp
   src/launcher/launcher.cpp
   src/launcher/model.cpp
   src/launcher/mods.cpp
@@ -178,6 +180,19 @@ if(WIN32)
   target_link_libraries(re_launcher PUBLIC shell32 advapi32)
 endif()
 anvil_warnings(re_launcher)
+
+# Installer core (re/setup.h): target_link_libraries(<target> PRIVATE anvil::setup). install() and uninstall() need Windows.
+add_library(re_setup STATIC EXCLUDE_FROM_ALL
+  src/setup/install.cpp
+  src/setup/paths.cpp)
+add_library(anvil::setup ALIAS re_setup)
+target_compile_definitions(re_setup PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv
+target_link_libraries(re_setup PUBLIC re_common)
+if(WIN32)
+  target_sources(re_setup PRIVATE src/setup/install_win32.cpp)
+  target_link_libraries(re_setup PUBLIC shell32 ole32 uuid advapi32 user32)
+endif()
+anvil_warnings(re_setup)
 
 # MP3 (re/mp3.h): target_link_libraries(<target> PRIVATE anvil::mp3).
 add_library(re_mp3 STATIC EXCLUDE_FROM_ALL
