@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Abbildung der virtuellen Fläche auf den Schirm und die Maus zurück: ein Faktor für beide
-// Achsen, ganzzahlig mit 10-%-Regel (aufrunden, solange höchstens 10 % überstehen) und 25-%-Grenze (nie um mehr als
-// ein Viertel verkleinern), Ursprung auf ganzen Pixeln. Quelle: re-sacredgold make_ui_scale, re-gruntz fit_view.
+// Mapping of the virtual area to the screen and of the mouse back: one factor for both
+// axes, integer with a 10 % rule (round up as long as at most 10 % stick out) and a 25 % limit (never shrink by more
+// than a quarter), origin on whole pixels. Source: re-sacredgold make_ui_scale, re-gruntz fit_view.
 #pragma once
 #include <cmath>
 
@@ -10,14 +10,14 @@ namespace re {
 
 struct Fit {
     float scale = 1;
-    float x = 0, y = 0;  // linke obere Ecke des Bildes auf dem Schirm, negativ beim Aufrunden
+    float x = 0, y = 0;  // top left corner of the picture on the screen, negative when rounding up
 
     float to_virtual_x(float screen_x) const { return (screen_x - x) / scale; }
     float to_virtual_y(float screen_y) const { return (screen_y - y) / scale; }
 };
 
-// max_scale 0: keine Grenze. allow_crop false für Flächen, die bis an den Rand Anzeige oder Knöpfe tragen (feste
-// Menüs): dann wird nie so aufgerundet, dass etwas abgeschnitten wird.
+// max_scale 0: no limit. allow_crop false for areas that carry display or buttons right up to the edge (fixed
+// menus): then it never rounds up such that something gets cut off.
 inline Fit fit(int screen_w, int screen_h, int virt_w, int virt_h, bool integer_scale, float max_scale = 0,
                bool allow_crop = true) {
     Fit f;

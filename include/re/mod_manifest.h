@@ -1,54 +1,54 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #pragma once
-// Mod-Manifest mod.ini, der Teil, den jedes Spiel gleich liest: Beschreibung für die
-// Modloader-Liste im Launcher und der Einstieg für Lua (script, api).
+// Mod manifest mod.ini, the part every game reads the same way: description for the
+// modloader list in the launcher and the entry point for Lua (script, api).
 //
 //   [mod]
-//   name = Lebensbalken
+//   name = Health bars
 //   version = 1.0
 //   author = Name
-//   description = Ein Satz für die Liste im Launcher
+//   description = One sentence for the list in the launcher
 //   min_engine = 0.15
 //   script = main.lua
 //   api = 1
 //
-// Schlüssel ohne Rücksicht auf Groß-/Kleinschreibung, Abschnittszeilen [..] und Kommentare (; #) werden
-// übergangen, der erste Treffer eines Schlüssels gilt, umschließende Anführungszeichen fallen weg, ein
-// UTF-8-BOM am Anfang ist erlaubt. Unbekannte Schlüssel stören nicht (ein Spiel darf eigene haben).
+// Keys are case-insensitive, section lines [..] and comments (; #) are
+// skipped, the first hit of a key counts, surrounding quotation marks are removed, a
+// UTF-8 BOM at the start is allowed. Unknown keys do no harm (a game may have its own).
 #include <string>
 
 namespace re {
 
 struct ModManifest {
     std::string name, version, author, description, min_engine;
-    std::string script;  // Pfad der Lua-Datei im Mod-Ordner, leer: der Mod hat kein Skript
-    std::string api;     // Version der Lua-Schnittstelle, für die der Mod geschrieben ist
+    std::string script;  // path of the Lua file in the mod folder, empty: the mod has no script
+    std::string api;     // version of the Lua interface the mod was written for
 
     static ModManifest parse(const std::string& ini_text);
 };
 
-// Ob und wie ein Mod sein Skript laden darf.
+// Whether and how a mod may load its script.
 enum class ScriptStatus {
-    None,        // kein script: reiner Datenmod
-    Ok,          // lädt
-    BadPath,     // script ist kein Pfad innerhalb des Mod-Ordners (absolut, "..", Laufwerk, Gerätename ...)
-    ApiMissing,  // script ohne api
-    ApiInvalid,  // api ist keine Versionsnummer aus Zahlen und Punkten
-    ApiTooNew,   // api ist neuer als die der Engine: nicht ladbar
+    None,        // no script: pure data mod
+    Ok,          // loads
+    BadPath,     // script is not a path inside the mod folder (absolute, "..", drive, device name ...)
+    ApiMissing,  // script without api
+    ApiInvalid,  // api is not a version number made of digits and dots
+    ApiTooNew,   // api is newer than that of the engine: cannot be loaded
 };
 
-// host_api: die Version der Lua-Schnittstelle dieser Engine. Ältere api lädt (die Schnittstelle wächst nur).
+// host_api: the version of the Lua interface of this engine. An older api loads (the interface only grows).
 ScriptStatus script_status(const std::string& script, const std::string& api, const std::string& host_api);
-// Kurzer englischer Text für Launcher und Log ("needs Lua API 2 (this is 1)"); leer bei None und Ok.
+// Short English text for launcher and log ("needs Lua API 2 (this is 1)"); empty for None and Ok.
 std::string script_status_text(ScriptStatus status, const std::string& api, const std::string& host_api);
 
-// Vergleicht Versionsnummern aus Zahlen mit Punkten ("1" < "1.1" < "2"; fehlende Teile zählen 0, ab der ersten
-// Nicht-Ziffer außer '.' ist Schluss). < 0, 0, > 0 wie strcmp.
+// Compares version numbers made of digits with dots ("1" < "1.1" < "2"; missing parts count as 0, it stops at the first
+// non-digit other than '.'). < 0, 0, > 0 like strcmp.
 int compare_versions(const std::string& a, const std::string& b);
 
-// true für relative Pfade ohne "..", Laufwerk, ':', Wurzel, Gerätenamen (con, nul, ...) und ohne Punkt oder
-// Leerzeichen am Ende eines Teils; '/' und '\\' trennen. Für Dateinamen, die ein Mod angibt.
+// true for relative paths without "..", drive, ':', root, device names (con, nul, ...) and without a dot or
+// space at the end of a part; '/' and '\\' separate. For file names that a mod specifies.
 bool is_safe_relative_path(const std::string& path);
 
 }  // namespace re

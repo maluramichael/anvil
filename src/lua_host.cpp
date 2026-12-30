@@ -17,10 +17,10 @@ extern "C" {
 #include "lualib.h"
 }
 
-// Regel für alle Funktionen, die Lua aufruft (lua_CFunction): Lua meldet Fehler per longjmp, das überspringt
-// Destruktoren. Darum steht dort keine Variable mit Destruktor (std::string, std::vector) über einem Aufruf, der
-// einen Fehler auslösen kann (luaL_check*, lua_push*, lua_call, luaL_error). Das C++ steckt in Hilfsfunktionen
-// ohne Lua-Aufruf, die keine Ausnahme nach außen lassen.
+// Rule for all functions that Lua calls (lua_CFunction): Lua reports errors by longjmp, which skips
+// destructors. So there is no variable with a destructor (std::string, std::vector) there across a call that
+// can raise an error (luaL_check*, lua_push*, lua_call, luaL_error). The C++ lives in helper functions
+// without a Lua call that let no exception out.
 
 namespace re {
 
@@ -54,12 +54,12 @@ LuaValue LuaValue::make_text(std::string v) {
 
 namespace {
 
-constexpr int kTick = 256;  // Befehle zwischen zwei Aufrufen des Zählers
+constexpr int kTick = 256;  // instructions between two calls of the counter
 constexpr size_t kMaxNameLength = 64;
 constexpr int kMaxLogLines = 100;
 constexpr size_t kMaxLogLine = 1024;
-char g_handlers_key;        // Adresse als Schlüssel in der Registry: Ereignisname -> Liste der Handler
-size_t g_total_in_use = 0;  // Bytes aller Maschinen (nur für Tests, siehe LuaHost::total_memory_in_use)
+char g_handlers_key;        // address as key in the registry: event name -> list of handlers
+size_t g_total_in_use = 0;  // bytes of all machines (for tests only, see LuaHost::total_memory_in_use)
 
 struct HostState;
 HostState* state_of(lua_State* L);
@@ -68,28 +68,28 @@ struct HostState {
     LuaHostOptions opt;
     lua_State* L = nullptr;
 
-    // Allokator
+    // allocator
     size_t used = 0, peak = 0, limit = 0;
-    bool deny_pending = false;  // eine Anforderung wurde abgelehnt und Lua hat sie noch nicht erfolgreich wiederholt
+    bool deny_pending = false;  // an allocation was refused and Lua has not yet repeated it successfully
     void* deny_ptr = nullptr;
     size_t deny_osize = 0, deny_nsize = 0;
     bool mem_hit = false;
 
-    // Befehlszähler
+    // instruction counter
     uint64_t spent = 0, last_spent = 0;
     bool instr_hit = false;
 
-    // Zustand
+    // state
     bool in_call = false;
     bool faulted = false;
     LuaReport fault;
     int log_budget = 0;
-    unsigned callback_errors = 0;  // Ausnahmen aus Rückrufen des Spiels, vom Host abgefangen
+    unsigned callback_errors = 0;  // exceptions from callbacks of the game, caught by the host
     uint32_t rng_state = 1;
     std::map<std::string, size_t> handlers;
     std::deque<LuaNative> natives;
 
-    // Übergabe an Funktionen, die Lua ruft (statt lokaler Variablen mit Destruktor, siehe oben).
+    // Handover to functions that Lua calls (instead of local variables with a destructor, see above).
     std::vector<LuaValue> native_args;
     LuaValue native_result;
     std::string native_error;
@@ -98,7 +98,7 @@ struct HostState {
         try {
             if (opt.random) return opt.random();
         } catch (...) {
-            ++callback_errors;  // der Zufall des Spiels darf nicht werfen; dann gilt die eigene Folge
+            ++callback_errors;  // the game's randomness must not throw; if it does, the own sequence applies
         }
         uint32_t x = rng_state ? rng_state : 1;
         x ^= x << 13;
@@ -115,7 +115,7 @@ struct HostState {
         return false;
     }
 
-    // 0 angemeldet, 1 zu viele Handler, 2 kein Speicher.
+    // 0 registered, 1 too many handlers, 2 no memory.
     int count_handler(const char* name, size_t len) noexcept {
         try {
             size_t& n = handlers[std::string(name, len)];
@@ -133,7 +133,7 @@ struct HostState {
         try {
             opt.log(std::string(s, std::min(len, kMaxLogLine)));
         } catch (...) {
-            ++callback_errors;  // ein werfender Empfänger darf Lua nicht durchbrechen
+            ++callback_errors;  // a throwing receiver must not break through Lua
         }
     }
 
@@ -148,11 +148,11 @@ HostState* state_of(lua_State* L) {
     return static_cast<HostState*>(ud);
 }
 
-// ---------- Allokator mit Grenze ----------
+// ---------- Allocator with a limit ----------
 
 void* limited_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
     HostState* h = static_cast<HostState*>(ud);
-    if (nsize == 0) {  // freigeben (gelingt immer)
+    if (nsize == 0) {  // free (always succeeds)
         if (ptr) {
             h->used -= osize;
             g_total_in_use -= osize;
@@ -160,12 +160,12 @@ void* limited_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
         }
         return nullptr;
     }
-    const size_t old = ptr ? osize : 0;  // bei ptr == nullptr steht in osize die Art des Objekts
+    const size_t old = ptr ? osize : 0;  // with ptr == nullptr, osize holds the kind of the object
     if (nsize > old && h->limit) {
         const size_t grow = nsize - old;
         if (h->used > h->limit || grow > h->limit - h->used) {
-            // Lua räumt nach einer Ablehnung auf und wiederholt dieselbe Anforderung: erst die zweite Ablehnung
-            // derselben Anforderung zählt als Überschreitung.
+            // Lua cleans up after a refusal and repeats the same allocation: only the second refusal
+            // of the same allocation counts as exceeding the limit.
             if (h->deny_pending && h->deny_ptr == ptr && h->deny_osize == osize && h->deny_nsize == nsize) {
                 h->mem_hit = true;
             } else {
@@ -178,7 +178,7 @@ void* limited_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
         }
     }
     void* p = std::realloc(ptr, nsize);
-    if (!p) return nsize <= old ? ptr : nullptr;  // Verkleinern darf nie scheitern
+    if (!p) return nsize <= old ? ptr : nullptr;  // shrinking must never fail
     h->used = h->used - old + nsize;
     g_total_in_use = g_total_in_use - old + nsize;
     h->peak = std::max(h->peak, h->used);
@@ -186,13 +186,13 @@ void* limited_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
     return p;
 }
 
-// ---------- Befehlszähler ----------
+// ---------- Instruction counter ----------
 
 void count_hook(lua_State* L, lua_Debug*) {
     HostState* h = state_of(L);
     h->spent += h->instr_hit ? 1 : kTick;
     if (h->instr_hit || (h->opt.max_instructions && h->spent > h->opt.max_instructions)) {
-        // Ab jetzt zählt jeder Befehl: ein pcall in der Schleife fängt den Fehler nur bis zum nächsten Befehl.
+        // From now on every instruction counts: a pcall in the loop catches the error only until the next instruction.
         h->instr_hit = true;
         lua_sethook(L, count_hook, LUA_MASKCOUNT, 1);
         luaL_error(L, "instruction limit exceeded");
@@ -201,7 +201,7 @@ void count_hook(lua_State* L, lua_Debug*) {
 
 int panic_handler(lua_State* L) {
     const char* m = lua_tostring(L, -1);
-    std::fprintf(stderr, "Lua-Host: Fehler außerhalb eines geschützten Aufrufs: %s\n", m ? m : "?");
+    std::fprintf(stderr, "Lua host: error outside a protected call: %s\n", m ? m : "?");
     std::abort();
 }
 
@@ -215,7 +215,7 @@ int message_handler(lua_State* L) {
     return 1;
 }
 
-// ---------- Werte ----------
+// ---------- Values ----------
 
 void push_value(lua_State* L, const LuaValue& v) {
     switch (v.type) {
@@ -237,7 +237,7 @@ void push_value(lua_State* L, const LuaValue& v) {
     }
 }
 
-// Liest den Wert bei idx ohne Umwandlung (keine Lua-Fehler möglich). false für Tabellen, Funktionen usw.
+// Reads the value at idx without conversion (no Lua errors possible). false for tables, functions etc.
 bool read_value(lua_State* L, int idx, LuaValue* out) noexcept {
     try {
         switch (lua_type(L, idx)) {
@@ -265,7 +265,7 @@ bool read_value(lua_State* L, int idx, LuaValue* out) noexcept {
     }
 }
 
-// ---------- Funktionen für Mods ----------
+// ---------- Functions for mods ----------
 
 int l_log(lua_State* L) {
     HostState* h = state_of(L);
@@ -273,7 +273,7 @@ int l_log(lua_State* L) {
     luaL_Buffer b;
     luaL_buffinit(L, &b);
     for (int i = 1; i <= n; ++i) {
-        if (i > 1) luaL_addchar(&b, '\t');  // vor luaL_tolstring: luaL_addvalue erwartet den Wert ganz oben
+        if (i > 1) luaL_addchar(&b, '\t');  // before luaL_tolstring: luaL_addvalue expects the value on top
         luaL_tolstring(L, i, nullptr);
         luaL_addvalue(&b);
     }
@@ -294,9 +294,9 @@ int l_register_handler(lua_State* L) {
     const int counted = h->count_handler(name, len);
     if (counted == 1) return luaL_error(L, "register_handler: too many handlers for '%s'", name);
     if (counted == 2) return luaL_error(L, "not enough memory");
-    lua_rawgetp(L, LUA_REGISTRYINDEX, &g_handlers_key);  // 3: Ereignisname -> Liste
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &g_handlers_key);  // 3: event name -> list
     lua_pushvalue(L, 1);
-    lua_rawget(L, 3);  // 4: Liste
+    lua_rawget(L, 3);  // 4: list
     if (lua_isnil(L, 4)) {
         lua_pop(L, 1);
         lua_createtable(L, 4, 0);
@@ -319,7 +319,7 @@ int l_random(lua_State* L) {
     }
     if (n == 1) {
         up = luaL_checkinteger(L, 1);
-        if (up == 0) {  // wie math.random(0): eine ganze Zufallszahl
+        if (up == 0) {  // like math.random(0): a random integer
             lua_pushinteger(L, static_cast<lua_Integer>(h->next_random()));
             return 1;
         }
@@ -339,8 +339,8 @@ int l_random(lua_State* L) {
     return 1;
 }
 
-// Ruft die Rückgabe der Funktion des Spiels: Argumente und Ergebnis liegen im Zustand, nicht auf dem Stapel von C++.
-// 0 gut, -1 Fehlertext in native_error, sonst die Nummer des Arguments, dessen Art nicht unterstützt wird.
+// Calls the return of the game's function: arguments and result live in the state, not on the C++ stack.
+// 0 good, -1 error text in native_error, otherwise the number of the argument whose kind is not supported.
 int run_native(HostState* h, LuaNative* fn, lua_State* L, int nargs) noexcept {
     h->native_args.clear();
     try {
@@ -355,7 +355,7 @@ int run_native(HostState* h, LuaNative* fn, lua_State* L, int nargs) noexcept {
         try {
             h->native_error = e.what();
         } catch (...) {
-            ++h->callback_errors;  // kein Speicher für den Text: der Fehler bleibt ohne Text
+            ++h->callback_errors;  // no memory for the text: the error stays without text
         }
         return -1;
     } catch (...) {
@@ -374,10 +374,10 @@ int l_native(lua_State* L) {
     return 1;
 }
 
-// load nur im Textmodus: der Aufrufer darf den Modus nicht wählen (kein Bytecode, der die Prüfungen von Lua umgeht).
+// load in text mode only: the caller must not choose the mode (no bytecode that bypasses Lua's checks).
 int sandbox_load(lua_State* L) {
     const int top = lua_gettop(L);
-    lua_pushvalue(L, lua_upvalueindex(1));  // das ursprüngliche load
+    lua_pushvalue(L, lua_upvalueindex(1));  // the original load
     lua_pushvalue(L, 1);
     if (top >= 2)
         lua_pushvalue(L, 2);
@@ -389,10 +389,11 @@ int sandbox_load(lua_State* L) {
     return lua_gettop(L) - top;
 }
 
-// setmetatable ohne __gc: Lua ruft Finalizer mit abgeschaltetem Haken auf (lgc.c, GCTM setzt allowhook = 0), der
-// Befehlszähler griffe dort nicht, und lua_close (beim Ende der Sitzung) führt alle offenen Finalizer aus. Ein Mod mit
-// `__gc = function() while true do end end` hielte das Spiel an. Lua merkt einen Wert nur im Augenblick von
-// setmetatable für die Finalisierung vor; ohne __gc in diesem Augenblick bleibt ein später ergänztes __gc wirkungslos.
+// setmetatable without __gc: Lua calls finalizers with the hook switched off (lgc.c, GCTM sets allowhook = 0), the
+// instruction counter would not take effect there, and lua_close (at the end of the session) runs all open finalizers.
+// A mod with
+// `__gc = function() while true do end end` would stop the game. Lua marks a value for finalisation only at the moment
+// of setmetatable; without __gc at that moment, a __gc added later has no effect.
 int sandbox_setmetatable(lua_State* L) {
     const int top = lua_gettop(L);
     if (lua_istable(L, 2)) {
@@ -401,13 +402,13 @@ int sandbox_setmetatable(lua_State* L) {
         if (!lua_isnil(L, -1)) return luaL_error(L, "__gc metamethods are not allowed");
         lua_pop(L, 1);
     }
-    lua_pushvalue(L, lua_upvalueindex(1));  // das ursprüngliche setmetatable
+    lua_pushvalue(L, lua_upvalueindex(1));  // the original setmetatable
     for (int i = 1; i <= top; ++i) lua_pushvalue(L, i);
     lua_call(L, top, LUA_MULTRET);
     return lua_gettop(L) - top;
 }
 
-// ---------- Aufbau und Aufrufe (laufen unter lua_pcall) ----------
+// ---------- Setup and calls (run under lua_pcall) ----------
 
 void clear_field(lua_State* L, const char* table, const char* field) {
     lua_getglobal(L, table);
@@ -430,7 +431,7 @@ int setup_cfn(lua_State* L) {
     luaL_requiref(L, LUA_UTF8LIBNAME, luaopen_utf8, 1);
     lua_pop(L, 1);
 
-    // Was Dateien lädt, den Zufall oder die Uhr der Lua-Bibliothek nutzt, fällt weg.
+    // Whatever loads files or uses the randomness or clock of the Lua library is left out.
     for (const char* name : {"dofile", "loadfile", "warn"}) {
         lua_pushnil(L);
         lua_setglobal(L, name);
@@ -517,8 +518,7 @@ int emit_cfn(lua_State* L) {
     lua_rawget(L, -2);
     if (!lua_istable(L, -1)) return 0;
     const int list = lua_gettop(L);
-    const lua_Integer n =
-        static_cast<lua_Integer>(lua_rawlen(L, list));  // Anmeldungen während des Aufrufs zählen nicht
+    const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, list));  // registrations during the call do not count
     const int nargs = static_cast<int>(c->args->size());
     for (lua_Integer i = 1; i <= n; ++i) {
         luaL_checkstack(L, nargs + 3, "too many arguments");
@@ -553,7 +553,7 @@ void HostState::stop(LuaFault kind, const std::string& where, const std::string&
         try {
             opt.report(fault);
         } catch (...) {
-            ++callback_errors;  // der Empfänger der Meldung wirft: der Mod ist trotzdem gestoppt
+            ++callback_errors;  // the receiver of the report throws: the mod is stopped anyway
         }
     }
 }

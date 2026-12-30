@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Hintergrundmodus für Testläufe, während jemand am Rechner arbeitet oder spielt.
-// Ein: Umgebungsvariable <SPIEL>_BACKGROUND (jeder Wert außer leer und "0"). Im Projekt:
-//   inline bool background_mode() { return re::background_mode("SPIEL_BACKGROUND"); }
-// Wirkung, überall wo die Engine sonst Vordergrund nähme: Fenster ohne Aktivierung außerhalb aller Bildschirme
-// (kBackgroundPos, dazu HWND_BOTTOM) oder minimiert, kein Vollbild, Alt+Enter wirkungslos, Maus nie einfangen, kein
-// Ton, keine MessageBox, ini weder lesen noch schreiben.
+// Background mode for test runs while somebody is working or playing on the machine.
+// On: environment variable <GAME>_BACKGROUND (any value except empty and "0"). In the project:
+//   inline bool background_mode() { return re::background_mode("GAME_BACKGROUND"); }
+// Effect, wherever the engine would otherwise take the foreground: window without activation outside all screens
+// (kBackgroundPos, plus HWND_BOTTOM) or minimised, no fullscreen, Alt+Enter has no effect, never capture the mouse, no
+// sound, no MessageBox, neither read nor write the ini.
 #pragma once
 #include <cstdlib>
 #include <cstring>
 
 namespace re {
 
-// "Hinten" allein reicht nicht: auf freiem Desktop oder zweitem Monitor ist das Fenster voll sichtbar. x und y so
-// setzen (SetWindowPos ohne SWP_NOMOVE); Test: MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) == nullptr.
+// "Behind" alone is not enough: on an empty desktop or a second monitor the window is fully visible. Set x and y like
+// this (SetWindowPos without SWP_NOMOVE); test: MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) == nullptr.
 constexpr int kBackgroundPos = -32000;
 
 inline bool background_mode(const char* env_name) {

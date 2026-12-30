@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Testrahmen. Jede tests/test_*.cpp registriert Fälle mit
-// RE_TEST(name) { ... } und prüft mit re::test::check(bedingung, text). Fälle bekommen den Spielordner als
-// game_dir. RE_TEST_DATA(name) für Fälle, die Spieldaten brauchen: fehlen sie (GitHub), werden sie übersprungen und
-// als "skipped" gemeldet, nicht als bestanden. RE_TEST_NEEDS(name, "pfad") für andere Voraussetzungen (z. B. lokale
-// Aufnahmen des Originals): übersprungen, wenn Datei oder Ordner fehlen. main() liefert src/test_main.cpp.
+// Test framework. Every tests/test_*.cpp registers cases with
+// RE_TEST(name) { ... } and checks with re::test::check(condition, text). Cases get the game folder as
+// game_dir. RE_TEST_DATA(name) for cases that need game data: if it is missing (GitHub), they are skipped and
+// reported as "skipped", not as passed. RE_TEST_NEEDS(name, "path") for other prerequisites (e.g. local
+// recordings of the original): skipped if the file or folder is missing. main() comes from src/test_main.cpp.
 #pragma once
 #include <string>
 #include <vector>
@@ -17,7 +17,7 @@ struct Entry {
     const char* name;
     TestFn fn;
     bool needs_data;
-    const char* needs_path;  // nullptr: keine
+    const char* needs_path;  // nullptr: none
 };
 
 inline std::vector<Entry>& registry() {
@@ -33,8 +33,8 @@ struct Registrar {
 
 void check(bool ok, const std::string& what);
 
-// Fortschrittszahl für tools/progress.py: done von total unter einem festen Schlüssel. Nur aufrufen, wenn der Fall
-// die Zahl selbst nachgewiesen hat.
+// Progress number for tools/progress.py: done of total under a fixed key. Only call it if the case
+// has proven the number itself.
 void progress(const std::string& key, long long done, long long total);
 
 }  // namespace re::test

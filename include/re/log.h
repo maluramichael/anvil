@@ -5,7 +5,7 @@
 
 namespace re {
 
-// Schreibt in die Logdatei (log_open) und in den Debugger-Ausgabestrom (Windows) bzw. nach stderr (sonst).
+// Writes to the log file (log_open) and to the debugger output stream (Windows) or to stderr (elsewhere).
 void log_open(const std::string& path);
 void log_line(const char* fmt, ...);
 

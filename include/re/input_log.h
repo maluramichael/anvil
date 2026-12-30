@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Aufzeichnung der Eingaben je Logiktick: Ein Schnappschuss ist der Weg dorthin, nicht der
-// Speicherabzug. Kopf mit allem, was zum Wiederholen nötig ist (Start, Saat, Hash der Spieldaten, Hz, logische
-// Auflösung), danach die Eingabe jedes Ticks als Lauflängen. Was eine Eingabe ist (Pad-Bits, Befehle), bestimmt das
-// Spiel: eine Zeile ohne Zeilenumbruch, leer heißt "nichts".
+// Recording of the inputs per logic tick: a snapshot is the way there, not the
+// memory dump. Header with everything needed to replay (start, seed, hash of the game data, Hz, logical
+// resolution), then the input of every tick as run lengths. What an input is (pad bits, commands) is decided by the
+// game: one line without a line break, empty means "nothing".
 //
 //   re-input 1
 //   hz=60
@@ -13,7 +13,7 @@
 //   120
 //   3 up a
 //
-// Werte aus dem Kopf sind fremde Eingaben: nie ungeprüft als Pfad verwenden.
+// Values from the header are foreign input: never use them as a path unchecked.
 #pragma once
 #include <cstdint>
 #include <cstdlib>
@@ -26,7 +26,7 @@ namespace re {
 
 class InputLog {
 public:
-    static constexpr std::uint64_t kMaxTicks = 10'000'000;  // gut 46 Stunden bei 60 Hz
+    static constexpr std::uint64_t kMaxTicks = 10'000'000;  // a good 46 hours at 60 Hz
 
     std::map<std::string, std::string> header;
 
@@ -41,7 +41,7 @@ public:
     std::uint64_t ticks() const { return ticks_; }
     const std::vector<std::pair<std::uint64_t, std::string>>& runs() const { return runs_; }
 
-    // Eingabe des Ticks, leer hinter dem Ende. Zum Wiederholen am Stück besser über runs() laufen.
+    // Input of the tick, empty past the end. To replay in one go, better walk over runs().
     std::string at(std::uint64_t tick) const {
         for (const auto& run : runs_) {
             if (tick < run.first) return run.second;
@@ -59,7 +59,7 @@ public:
         return out;
     }
 
-    // false bei fremdem Format, kaputter Zeile oder mehr als kMaxTicks; out ist dann unverändert.
+    // false for a foreign format, a broken line or more than kMaxTicks; out is then unchanged.
     static bool parse(const std::string& text, InputLog& out) {
         InputLog log;
         std::size_t pos = 0;

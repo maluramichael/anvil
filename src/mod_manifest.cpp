@@ -105,7 +105,7 @@ bool is_safe_relative_path(const std::string& path) {
         for (const char c : part)
             if (static_cast<unsigned char>(c) < 32) return false;
         if (part.back() == '.' || part.back() == ' ') return false;
-        // Gerätenamen, mit und ohne Endung ("nul.txt" öffnet unter Windows das Gerät).
+        // Device names, with and without extension ("nul.txt" opens the device on Windows).
         const std::string stem = lower(part.substr(0, part.find('.')));
         if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || stem == "conin$" || stem == "conout$")
             return false;

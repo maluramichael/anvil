@@ -1,34 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Lobby-Kern: Sitzungen anmelden und auffrischen, Ablauf nach Zeit, Liste in Seiten,
-// Vermittlung beim Beitreten (Lochstanzen), Schutz gegen Missbrauch. Ohne Netz und ohne Spielwissen: handle() bekommt
-// ein Datagramm mit Absender und liefert die Antworten. Das Spiel steckt nur im Protokoll P (Kopf, Kennung, Kodierung,
-// Sitzungsdaten); die Pakete bleiben die des Spiels. Der Server zeigt nur, wer hostet, Spielverkehr läuft nie über ihn.
-// Aus re-sacredgold engine/net/master.cpp und re-nfsu engine/net/lobby.cpp (gleicher Ablauf), baut ohne Windows-Header.
+// Lobby core: register and refresh sessions, expiry by time, list in pages,
+// brokering on join (hole punching), protection against abuse. No network and no game knowledge: handle() gets
+// a datagram with its sender and returns the replies. The game is only in the protocol P (header, identifier, encoding,
+// session data); the packets stay those of the game. The server only shows who is hosting, game traffic never runs
+// through it. From re-sacredgold engine/net/master.cpp and re-nfsu engine/net/lobby.cpp (same flow), builds without
+// Windows headers.
 //
-// Schutz:
-//   - Datagramme über P::kMaxDatagram oder ohne die Kennung des Spiels (P::accepts) werden verworfen, bevor sie das
-//     Rate-Limit kosten; kaputter Inhalt ebenso (keine Antwort).
-//   - Anfragen je IPv4-Adresse mit Eimer-Verfahren begrenzt; darüber still verworfen (keine Antwort an womöglich
-//     gefälschte Absender).
-//   - Höchstens max_sessions Sitzungen insgesamt und max_per_address je Adresse.
-//   - Eine Sitzung ändern oder abmelden darf nur, wer ihren Schlüssel kennt und von derselben Adresse kommt.
+// Protection:
+//   - Datagrams over P::kMaxDatagram or without the game's identifier (P::accepts) are dropped before they cost
+//     the rate limit; broken content likewise (no reply).
+//   - Requests per IPv4 address are limited with a token bucket; above that dropped silently (no reply to possibly
+//     forged senders).
+//   - At most max_sessions sessions in total and max_per_address per address.
+//   - Only somebody who knows its key and comes from the same address may change or unregister a session.
 //
 // Match reports (re/match_report.h) are the one packet that is the same for all games: the core reads them itself when
 // Config::report_game names the game.
 //
-// Was P liefern muss (alles static):
-//   using Address  = ...;  // Felder ip (IPv4, Host-Reihenfolge), port, Methode valid()
-//   using Datagram = ...;  // Felder addr (Address), data (std::vector<uint8_t>)
-//   using Info     = ...;  // Sitzungsdaten des Spiels mit Feld key (uint64_t)
+// What P has to provide (all static):
+//   using Address  = ...;  // fields ip (IPv4, host order), port, method valid()
+//   using Datagram = ...;  // fields addr (Address), data (std::vector<uint8_t>)
+//   using Info     = ...;  // session data of the game with field key (uint64_t)
 //   static constexpr size_t kMaxDatagram, kPageSize;
-//   bool accepts(const uint8_t*, size_t)                 Kennung des Spiels (billig, vor dem Rate-Limit)
-//   Parsed<Info> parse(const uint8_t*, size_t)           Anfrage lesen; Namen säubern und Vorgaben setzt P
+//   bool accepts(const uint8_t*, size_t)                 identifier of the game (cheap, before the rate limit)
+//   Parsed<Info> parse(const uint8_t*, size_t)           read the request; P cleans names and sets defaults
 //   std::vector<uint8_t> registered(nonce, id, refresh_seconds, const Address& seen)
 //   std::vector<uint8_t> refused(nonce, Refuse)
 //   std::vector<uint8_t> listing(nonce, page, pages, total, const std::vector<Listed<P>>&)
-//   std::vector<uint8_t> join_info(nonce, id, const Address* host)   host nullptr: unbekannte Sitzung
+//   std::vector<uint8_t> join_info(nonce, id, const Address* host)   host nullptr: unknown session
 //   std::vector<uint8_t> introduce(id, const Address& player)
 //   std::vector<uint8_t> health_request(nonce); bool health_reply(const uint8_t*, size_t, nonce)  (re/lobby_server.h)
 #pragma once
@@ -44,8 +45,8 @@
 namespace re::lobby {
 
 struct Config {
-    double expiry = 30.0;           // Sekunden ohne Lebenszeichen, dann fällt die Sitzung aus der Liste
-    uint16_t refresh_seconds = 10;  // Takt der Lebenszeichen, den der Server den Hosts nennt
+    double expiry = 30.0;           // seconds without a sign of life, then the session drops off the list
+    uint16_t refresh_seconds = 10;  // interval of the signs of life that the server tells the hosts
     size_t max_sessions = 512;
     size_t max_per_address = 4;
     double rate_per_second = 10;
@@ -64,8 +65,8 @@ struct Stats {
 
 enum class Refuse { BadRequest, PerAddress, Full, Version };
 
-// Was P::parse aus einem Datagramm liest. Ignore: kaputt (verwerfen, zählt als malformed). WrongVersion: kaputt,
-// aber mit Ablehnung beantworten (wann, entscheidet P: die Antwort darf nicht größer sein als die Anfrage).
+// What P::parse reads from a datagram. Ignore: broken (drop, counts as malformed). WrongVersion: broken,
+// but answer with a refusal (when is up to P: the reply must not be larger than the request).
 enum class Kind { Ignore, WrongVersion, Register, Unregister, List, Join };
 
 template <class Info>
@@ -92,7 +93,7 @@ struct Listed {
     uint16_t age_seconds;
 };
 
-// Eimer je Adresse: rate Marken je Sekunde, höchstens burst; jede Anfrage kostet eine.
+// Bucket per address: rate tokens per second, at most burst; every request costs one.
 class RateLimiter {
 public:
     RateLimiter(double rate, double burst, size_t max_entries) : rate_(rate), burst_(burst), max_(max_entries) {}
@@ -101,7 +102,7 @@ public:
         if (it == buckets_.end()) {
             if (buckets_.size() >= max_) {
                 prune(now);
-                if (buckets_.size() >= max_) return false;  // Tabelle voll: neue Adressen warten
+                if (buckets_.size() >= max_) return false;  // table full: new addresses wait
             }
             it = buckets_.emplace(ip, Bucket{burst_, now}).first;
         }
@@ -112,7 +113,7 @@ public:
         b.tokens -= 1.0;
         return true;
     }
-    // Vergisst Adressen, deren Eimer wieder voll ist.
+    // Forgets addresses whose bucket is full again.
     void prune(double now) {
         for (auto it = buckets_.begin(); it != buckets_.end();) {
             if (it->second.tokens + (now - it->second.last) * rate_ >= burst_)
@@ -147,7 +148,7 @@ public:
         handle(in.addr, in.data.data(), in.data.size(), now, out);
     }
 
-    // Ein Datagramm vom Absender from; Antworten an out (Ziel und Inhalt).
+    // One datagram from the sender from; replies go to out (destination and content).
     void handle(const Address& from, const uint8_t* data, size_t n, double now, std::vector<Datagram>* out) {
         ++stats_.requests;
         if (from.valid() && !cfg_.report_game.empty() && match::is_report(data, n)) {
@@ -186,7 +187,7 @@ public:
         }
     }
 
-    // Abgelaufene Sitzungen und volle Eimer vergessen (etwa jede Sekunde aufrufen).
+    // Forget expired sessions and full buckets (call about every second).
     void expire(double now) {
         const size_t before = sessions_.size();
         sessions_.erase(std::remove_if(sessions_.begin(), sessions_.end(),
@@ -255,7 +256,7 @@ private:
             ++stats_.refreshed;
         }
         s->info = std::move(req.info);
-        s->host = from;  // Adresse, wie der Server sie sieht (hinter NAT die öffentliche)
+        s->host = from;  // address as the server sees it (behind NAT the public one)
         s->last_seen = now;
         send(from, P::registered(req.nonce, s->id, cfg_.refresh_seconds, from), out);
     }
@@ -286,7 +287,7 @@ private:
         const auto it =
             std::find_if(sessions_.begin(), sessions_.end(), [&](const Session<P>& s) { return s.id == req.id; });
         send(from, P::join_info(req.nonce, req.id, it == sessions_.end() ? nullptr : &it->host), out);
-        // Der Host schickt dem Spieler daraufhin ein Paket und öffnet so seine NAT-Zuordnung (Lochstanzen).
+        // The host then sends the player a packet and thereby opens its NAT mapping (hole punching).
         if (it != sessions_.end()) send(it->host, P::introduce(req.id, from), out);
     }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Nicht-Template-Teil von re/lobby_server.h: Optionen, Adressen, Protokollzeilen, UDP-Socket (Winsock und POSIX).
+// Non-template part of re/lobby_server.h: options, addresses, log lines, UDP socket (Winsock and POSIX).
 #ifdef _WIN32
 #include <winsock2.h>
 #else
@@ -23,7 +23,7 @@ namespace re::lobby {
 namespace {
 
 struct Setting {
-    const char* suffix;  // Umgebung <PRÄFIX>_<suffix>
+    const char* suffix;  // environment <PREFIX>_<suffix>
     const char* option;
     bool flag;
 };
@@ -56,7 +56,7 @@ std::vector<std::string> collect_arguments(const ServerSpec& spec, int argc, cha
     std::vector<std::string> args;
     for (const Setting& s : kSettings) {
         const std::string name = std::string(spec.env_prefix) + "_" + s.suffix;
-        const char* v = std::getenv(name.c_str());  // NOLINT(concurrency-mt-unsafe): vor allen Threads
+        const char* v = std::getenv(name.c_str());  // NOLINT(concurrency-mt-unsafe): before all threads
         if (!v || !*v) continue;
         if (s.flag) {
             if (std::strcmp(v, "0") != 0) args.emplace_back(s.option);
@@ -78,7 +78,7 @@ Options parse_options(const ServerSpec& spec, const std::vector<std::string>& ar
         const std::string& a = args[i];
         double v = 0;
         if (a == "-bind" && i + 1 < args.size()) {
-            if (!parse_ipv4(args[++i], &o.bind_ip)) o.error = "-bind erwartet eine IPv4-Adresse (a.b.c.d)";
+            if (!parse_ipv4(args[++i], &o.bind_ip)) o.error = "-bind expects an IPv4 address (a.b.c.d)";
         } else if (a == "-port" && number(args, i, &v) && v >= 1 && v <= 65535) {
             o.port = uint16_t(v);
         } else if (a == "-expiry" && number(args, i, &v) && v >= 5) {
@@ -95,7 +95,7 @@ Options parse_options(const ServerSpec& spec, const std::vector<std::string>& ar
             o.status = v;
         } else if (a == "-http" && i + 1 < args.size()) {
             o.http = parse_endpoint(args[++i], &o.http_ip, &o.http_port);
-            if (!o.http) o.error = "-http erwartet port oder ip:port";
+            if (!o.http) o.error = "-http expects port or ip:port";
         } else if (a == "-quit" && number(args, i, &v) && v > 0) {
             o.quit = v;
         } else if (a == "-health") {
@@ -105,11 +105,11 @@ Options parse_options(const ServerSpec& spec, const std::vector<std::string>& ar
         } else if (a == "-h" || a == "-help" || a == "--help") {
             o.help = true;
         } else {
-            o.error = "unbekannte oder unvollständige Option: " + a;
+            o.error = "unknown or incomplete option: " + a;
         }
         if (!o.error.empty()) return o;
     }
-    // Die Hosts frischen mindestens dreimal je Ablaufzeit auf (re-sacredgold).
+    // The hosts refresh at least three times per expiry time (re-sacredgold).
     if (o.cfg.refresh_seconds * 2 >= o.cfg.expiry)
         o.cfg.refresh_seconds = uint16_t(o.cfg.expiry / 3 < 2 ? 2 : o.cfg.expiry / 3);
     return o;
@@ -118,13 +118,13 @@ Options parse_options(const ServerSpec& spec, const std::vector<std::string>& ar
 void print_usage(const ServerSpec& spec) {
     std::printf(
         "%s: %s\n"
-        "  %s [-bind <ip>] [-port <n>] [-expiry <s>] [-max-sessions <n>] [-max-per-address <n>] [-rate <je s>]\n"
+        "  %s [-bind <ip>] [-port <n>] [-expiry <s>] [-max-sessions <n>] [-max-per-address <n>] [-rate <per s>]\n"
         "     [-burst <n>] [-status <s>] [-http <[ip:]port>] [-quit <s>] [-log-addresses] [-health] [-help]\n"
-        "Vorgaben: 0.0.0.0, UDP %u, Ablauf 30 s, 512 Sitzungen, 4 je Adresse, 10 Anfragen je s (30 auf einmal),\n"
-        "          Statuszeile alle %g s (0 aus). -health: Exit 0, wenn der Server hier die Liste beantwortet.\n"
-        "          -http: zusätzlich HTTP (TCP) mit /health, /metrics, /hosts, nur GET; ohne die Option kein HTTP.\n"
-        "Umgebung: %s_BIND, _PORT, _EXPIRY, _MAX_SESSIONS, _MAX_PER_ADDRESS, _RATE, _BURST, _STATUS, _HTTP,\n"
-        "          _LOG_ADDRESSES (Optionen gehen vor)\n",
+        "Defaults: 0.0.0.0, UDP %u, expiry 30 s, 512 sessions, 4 per address, 10 requests per s (30 at once),\n"
+        "          status line every %g s (0 off). -health: exit 0 if the server here answers the list.\n"
+        "          -http: also HTTP (TCP) with /health, /metrics, /hosts, GET only; without the option no HTTP.\n"
+        "Environment: %s_BIND, _PORT, _EXPIRY, _MAX_SESSIONS, _MAX_PER_ADDRESS, _RATE, _BURST, _STATUS, _HTTP,\n"
+        "          _LOG_ADDRESSES (options win)\n",
         spec.program, spec.summary, spec.program, unsigned(spec.default_port), spec.default_status, spec.env_prefix);
 }
 
@@ -179,7 +179,7 @@ std::string ip_text(uint32_t ip) {
 
 std::string show_address(uint32_t ip, uint16_t port, bool full) {
     if (full) return ip_text(ip) + ":" + std::to_string(port);
-    // Letzter Teil unkenntlich: genug, um Hosts im Protokoll zu unterscheiden, ohne Adressen zu sammeln.
+    // Mask the last part: enough to tell hosts apart in the log without collecting addresses.
     const std::string s = ip_text(ip & 0xffffff00u);
     return s.substr(0, s.rfind('.')) + ".x:" + std::to_string(port);
 }
@@ -223,14 +223,14 @@ bool UdpSocket::open(uint32_t ip, uint16_t port, std::string* error) {
 #ifdef _WIN32
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
-        if (error) *error = "WSAStartup fehlgeschlagen";
+        if (error) *error = "WSAStartup failed";
         return false;
     }
     wsa_ = true;
 #endif
     const Native s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (s == kNone) {
-        if (error) *error = "kein UDP-Socket";
+        if (error) *error = "no UDP socket";
         return false;
     }
     handle_ = intptr_t(s);
@@ -239,7 +239,7 @@ bool UdpSocket::open(uint32_t ip, uint16_t port, std::string* error) {
     a.sin_addr.s_addr = htonl(ip);
     a.sin_port = htons(port);
     if (::bind(s, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
-        if (error) *error = "Port " + std::to_string(port) + " auf " + ip_text(ip) + " lässt sich nicht öffnen";
+        if (error) *error = "Port " + std::to_string(port) + " on " + ip_text(ip) + " cannot be opened";
         return false;
     }
     return true;
@@ -283,14 +283,14 @@ bool UdpSocket::receive(uint32_t* ip, uint16_t* port, std::vector<uint8_t>* data
 #endif
     const auto n =
         ::recvfrom(s, reinterpret_cast<char*>(buf), int(sizeof(buf)), 0, reinterpret_cast<sockaddr*>(&a), &len);
-    if (n < 0) return false;  // Windows: ICMP "Port nicht erreichbar" einer früheren Sendung, einfach weiter
+    if (n < 0) return false;  // Windows: ICMP "port unreachable" of an earlier send, just carry on
     *ip = ntohl(a.sin_addr.s_addr);
     *port = ntohs(a.sin_port);
     data->assign(buf, buf + n);
     return true;
 }
 
-// ---- HTTP-Port ------------------------------------------------------------------------------------------------
+// ---- HTTP port ------------------------------------------------------------------------------------------------
 
 namespace {
 
@@ -322,7 +322,7 @@ bool set_nonblocking(Native s) {
 }
 
 #if defined(MSG_NOSIGNAL)
-constexpr int kSendFlags = MSG_NOSIGNAL;  // Linux: kein SIGPIPE bei geschlossener Gegenstelle
+constexpr int kSendFlags = MSG_NOSIGNAL;  // Linux: no SIGPIPE when the peer has closed
 #else
 constexpr int kSendFlags = 0;
 #endif
@@ -415,7 +415,7 @@ std::string json_string(const std::string& text) {
             ++i;
             continue;
         }
-        // UTF-8 prüfen (kürzeste Form, keine Ersatzzeichen, höchstens U+10FFFF); sonst U+FFFD für das eine Byte.
+        // Check UTF-8 (shortest form, no surrogates, at most U+10FFFF); otherwise U+FFFD for the one byte.
         size_t len = 0;
         uint32_t cp = 0;
         if (c >= 0xc2 && c <= 0xdf) {
@@ -463,20 +463,19 @@ std::string render_metrics(const ServerSpec& spec, const Stats& s, size_t sessio
         m += std::string("# HELP ") + name + " " + help + "\n# TYPE " + name + " counter\n" + name + " " +
              std::to_string(value) + "\n";
     };
-    gauge("gm_lobby_sessions", "Sitzungen in der Liste.", std::to_string(sessions));
-    counter("gm_lobby_requests_total", "Datagramme seit dem Start (auch verworfene).", s.requests);
+    gauge("gm_lobby_sessions", "Sessions in the list.", std::to_string(sessions));
+    counter("gm_lobby_requests_total", "Datagrams since the start (including dropped ones).", s.requests);
     counter("gm_lobby_lists_total", "Listenanfragen.", s.lists);
     counter("gm_lobby_joins_total", "Beitrittsanfragen.", s.joins);
-    counter("gm_lobby_dropped_rate_total", "Wegen des Rate-Limits verworfen.", s.rate_limited);
-    counter("gm_lobby_dropped_malformed_total", "Fremd oder kaputt verworfen.", s.malformed);
-    counter("gm_lobby_registered_total", "Neue Sitzungen.", s.registered);
-    counter("gm_lobby_expired_total", "Abgelaufene Sitzungen.", s.expired);
-    counter("gm_lobby_refused_total", "Mit Ablehnung beantwortete Anfragen.", s.refused);
+    counter("gm_lobby_dropped_rate_total", "Dropped because of the rate limit.", s.rate_limited);
+    counter("gm_lobby_dropped_malformed_total", "Dropped as foreign or broken.", s.malformed);
+    counter("gm_lobby_registered_total", "New sessions.", s.registered);
+    counter("gm_lobby_expired_total", "Expired sessions.", s.expired);
+    counter("gm_lobby_refused_total", "Requests answered with a refusal.", s.refused);
     gauge("gm_lobby_seconds_since_last_packet",
-          "Sekunden seit dem letzten gültigen Paket (vor dem ersten: seit dem Start).",
-          number_text(since_valid_packet));
-    gauge("gm_lobby_uptime_seconds", "Sekunden seit dem Start.", number_text(uptime));
-    m += "# HELP gm_lobby_info Programm und Version.\n# TYPE gm_lobby_info gauge\ngm_lobby_info{program=\"" +
+          "Seconds since the last valid packet (before the first: since the start).", number_text(since_valid_packet));
+    gauge("gm_lobby_uptime_seconds", "Seconds since the start.", number_text(uptime));
+    m += "# HELP gm_lobby_info Program and version.\n# TYPE gm_lobby_info gauge\ngm_lobby_info{program=\"" +
          escape_label(spec.program) + "\",version=\"" +
          escape_label(spec.version && *spec.version ? spec.version : "unknown") + "\"} 1\n";
     return m;
@@ -537,19 +536,19 @@ bool HttpServer::open(uint32_t ip, uint16_t port, std::string* error) {
 #ifdef _WIN32
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
-        if (error) *error = "WSAStartup fehlgeschlagen";
+        if (error) *error = "WSAStartup failed";
         return false;
     }
     wsa_ = true;
 #endif
     const Native s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == kNone) {
-        if (error) *error = "kein TCP-Socket";
+        if (error) *error = "no TCP socket";
         return false;
     }
     listener_ = intptr_t(s);
 #ifndef _WIN32
-    const int on = 1;  // schneller Neustart; unter Windows würde das fremde Bindungen erlauben
+    const int on = 1;  // quick restart; on Windows this would allow foreign bindings
     ::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&on), sizeof(on));
 #endif
     sockaddr_in a{};
@@ -558,7 +557,7 @@ bool HttpServer::open(uint32_t ip, uint16_t port, std::string* error) {
     a.sin_port = htons(port);
     if (::bind(s, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0 || ::listen(s, 8) != 0 ||
         !set_nonblocking(s)) {
-        if (error) *error = "HTTP-Port " + std::to_string(port) + " auf " + ip_text(ip) + " lässt sich nicht öffnen";
+        if (error) *error = "HTTP port " + std::to_string(port) + " on " + ip_text(ip) + " cannot be opened";
         close_native(listener_);
         listener_ = -1;
         return false;
@@ -597,7 +596,7 @@ bool HttpServer::accept_one(double now) {
         return true;
     }
 #ifdef SO_NOSIGPIPE
-    const int on = 1;  // macOS und BSD: kein SIGPIPE
+    const int on = 1;  // macOS and BSD: no SIGPIPE
     ::setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&on), sizeof(on));
 #endif
     Conn conn;
@@ -620,7 +619,7 @@ void HttpServer::serve_connections(double now, const Handler& handler) {
                     if (c.in.size() > kHttpMaxHead + sizeof(buf)) break;
                     continue;
                 }
-                if (n == 0 || !would_block()) drop = true;  // Gegenstelle zu oder Fehler
+                if (n == 0 || !would_block()) drop = true;  // peer closed or error
                 break;
             }
             if (!drop) {
@@ -629,19 +628,19 @@ void HttpServer::serve_connections(double now, const Handler& handler) {
                 HeadState st = parse_request_head(c.in, &req);
                 if (st == HeadState::Incomplete && c.in.size() > kHttpMaxHead) {
                     res.status = 431;
-                    res.body = "{\"error\":\"Anfrage zu groß\"}";
+                    res.body = "{\"error\":\"request too large\"}";
                     c.out = http_wire(res);
                     c.answered = true;
                 } else if (st == HeadState::Bad) {
                     res.status = 400;
-                    res.body = "{\"error\":\"keine Anfrage\"}";
+                    res.body = "{\"error\":\"not a request\"}";
                     c.out = http_wire(res);
                     c.answered = true;
                 } else if (st == HeadState::Ok) {
                     res = handler(req);
                     if (res.body.size() > (req.path == "/metrics" ? kHttpMaxMetrics : kHttpMaxBody)) {
                         res.status = 503;
-                        res.body = "{\"error\":\"Antwort zu groß\"}";
+                        res.body = "{\"error\":\"answer too large\"}";
                     }
                     c.out = http_wire(res);
                     c.answered = true;
@@ -658,7 +657,7 @@ void HttpServer::serve_connections(double now, const Handler& handler) {
                 if (!would_block()) drop = true;
                 break;
             }
-            if (c.sent >= c.out.size()) drop = true;  // fertig: kein Keep-Alive
+            if (c.sent >= c.out.size()) drop = true;  // done: no keep-alive
         }
         if (drop) {
             if (c.answered && c.sent >= c.out.size()) {

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Die eine Zeitquelle: Die Logik zählt Ticks, Bild und Ton leiten ihre Zeit daraus ab und
-// fragen nie selbst die Uhr. Wer eine eigene Position führt (Ton, Film, Animation), meldet sich mit on_jump an;
-// Laden, Überspringen und Szenenwechsel gehen alle über jump(). Vorbild für den Fehler, den das verhindert: ein
-// Tonausgang, der seinen Startpunkt beim ersten Bild merkt und nach dem Überspringen Minuten zu spät spielt.
+// The one source of time: the logic counts ticks, picture and sound derive their time from it and
+// never ask the clock themselves. Whoever keeps a position of its own (sound, film, animation) registers with on_jump;
+// loading, skipping and scene changes all go through jump(). Model for the bug this prevents: an
+// audio output that remembers its start point at the first frame and plays minutes late after skipping.
 #pragma once
 #include <cmath>
 #include <cstddef>
@@ -15,8 +15,8 @@
 
 namespace re {
 
-// Warum gesprungen wird. Beim Szenenwechsel richtet sich der Ton neu aus (was die neue Szene schon gestartet hat,
-// bleibt), nur beim Laden wird verworfen (re-stta: sonst ginge ein beim Anlegen gestarteter Dialog verloren).
+// Why it jumped. On a scene change the sound realigns (what the new scene has already started
+// stays), only on loading it is discarded (re-stta: otherwise a dialogue started during creation would be lost).
 enum class Jump { Scene, Load, Skip };
 
 class Timeline {
@@ -25,8 +25,8 @@ public:
 
     explicit Timeline(double hz, int max_catch_up = 4) : hz_(hz), max_catch_up_(max_catch_up) {}
 
-    // Wie viele Logikschritte nach elapsed Sekunden echter Zeit fällig sind. Hängt die Schleife länger, wird nicht
-    // alles nachgeholt. speed ist der Zeitraffer. Kopflos braucht man due() nicht: einfach step() in einer Schleife.
+    // How many logic steps are due after elapsed seconds of real time. If the loop hangs longer, not
+    // everything is caught up. speed is the time lapse. Headless you do not need due(): just step() in a loop.
     int due(double elapsed, int speed = 1) {
         pending_ += elapsed * hz_;
         int n = static_cast<int>(std::floor(pending_ + 1e-6));
@@ -39,7 +39,7 @@ public:
         return n * speed;
     }
 
-    // Sekunden echter Zeit bis zum nächsten fälligen Schritt (ohne Zeitraffer), zum Warten in der Hauptschleife.
+    // Seconds of real time until the next due step (without time lapse), for waiting in the main loop.
     double until_next() const { return (1.0 - pending_) / hz_; }
 
     void step() { ++tick_; }
@@ -47,7 +47,7 @@ public:
     double hz() const { return hz_; }
     double seconds() const { return static_cast<double>(tick_) / hz_; }
 
-    // Wer kürzer lebt als die Zeitquelle, meldet sich wieder ab (JumpSubscription).
+    // Whoever lives shorter than the time source unregisters again (JumpSubscription).
     ListenerId on_jump(std::function<void(const Timeline&)> listener) {
         listeners_.emplace_back(++last_id_, std::move(listener));
         return last_id_;
@@ -59,10 +59,10 @@ public:
                 return;
             }
     }
-    Jump why() const { return why_; }  // Grund des letzten Sprungs
+    Jump why() const { return why_; }  // reason of the last jump
 
-    // Laden, Überspringen, Szenenwechsel: neuer Stand, angesammelte Zeit verfällt, alle richten sich neu aus.
-    // Führt das Spiel seinen eigenen Zähler (er springt mit jedem Spielstand), gibt es ihn hier herein.
+    // Loading, skipping, scene change: new state, accumulated time is discarded, everybody realigns.
+    // If the game keeps its own counter (it jumps with every save), pass it in here.
     void jump(std::uint64_t tick, Jump why = Jump::Scene) {
         tick_ = tick;
         why_ = why;
@@ -80,7 +80,7 @@ private:
     std::vector<std::pair<ListenerId, std::function<void(const Timeline&)>>> listeners_;
 };
 
-// Anmeldung, die sich mit ihrem Besitzer abmeldet. Muss vor der Timeline enden.
+// Registration that unregisters with its owner. Must end before the Timeline.
 class JumpSubscription {
 public:
     JumpSubscription(Timeline& timeline, std::function<void(const Timeline&)> listener)

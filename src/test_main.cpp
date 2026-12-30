@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// <spiel>_test.exe [spielordner] [filter]: führt alle registrierten Fälle aus (optional nur Namen mit filter).
-// Ohne Filter schreibt der Lauf test-results.json neben die Exe (Grundlage für tools/progress.py).
-// Hängt ein Fall länger als <SPIEL>_TEST_TIMEOUT_S Sekunden (Vorgabe 1800, 0 aus), endet der Prozess mit 124.
-// Der Prozess begrenzt zuerst seinen Speicher und läuft immer im Hintergrundmodus. Im Debug-Build (RE_CHECK=leak)
-// läuft jeder Fall zweimal, und was beim zweiten Lauf liegen bleibt, ist ein Fehler.
-// Projektangaben als Definitionen (CMake re_test_main): RE_TEST_NAME ("SACRED"), RE_TEST_DATA_FILE (Pflichtdatei
-// relativ zum Spielordner), RE_TEST_DATA_DIR (Vorgabe ".local/game").
+// <game>_test.exe [game folder] [filter]: runs all registered cases (optionally only names containing filter).
+// Without a filter the run writes test-results.json next to the exe (basis for tools/progress.py).
+// If a case hangs longer than <GAME>_TEST_TIMEOUT_S seconds (default 1800, 0 off), the process exits with 124.
+// The process first limits its memory and always runs in background mode. In a debug build (RE_CHECK=leak)
+// every case runs twice, and whatever is left over from the second run is an error.
+// Project settings as definitions (CMake re_test_main): RE_TEST_NAME ("SACRED"), RE_TEST_DATA_FILE (required file
+// relative to the game folder), RE_TEST_DATA_DIR (default ".local/game").
 #include <windows.h>
 
 #include <crtdbg.h>
@@ -27,7 +27,7 @@
 #include "re/test.h"
 
 #if !defined(RE_TEST_NAME) || !defined(RE_TEST_DATA_FILE)
-#error "RE_TEST_NAME und RE_TEST_DATA_FILE fehlen (CMake: re_test_main)"
+#error "RE_TEST_NAME and RE_TEST_DATA_FILE are missing (CMake: re_test_main)"
 #endif
 #ifndef RE_TEST_DATA_DIR
 #define RE_TEST_DATA_DIR ".local/game"
@@ -78,11 +78,11 @@ void write_results(const std::vector<std::pair<std::string, bool>>& cases, const
                      kv.second.second);
     std::fprintf(f, "\n  }\n}\n");
     std::fclose(f);
-    std::printf("Ergebnisse: %s\n", path.c_str());
+    std::printf("Results: %s\n", path.c_str());
 }
 
-// CRT-Meldungen (assert, Iteratorprüfung, /RTC1, abort, Absturz) nach stderr statt in ein Fenster: ein Dialog hielte
-// den unbeaufsichtigten Lauf an und käme in den Vordergrund (HANDBUCH.md Abschnitt 18; aus re-sacredgold).
+// CRT messages (assert, iterator check, /RTC1, abort, crash) to stderr instead of a window: a dialog would stop
+// the unattended run and come to the foreground (HANDBUCH.md section 18; from re-sacredgold).
 void quiet_crt() {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     _set_error_mode(_OUT_TO_STDERR);
@@ -95,10 +95,10 @@ void quiet_crt() {
 #endif
 }
 
-// Zeitgrenze je Fall (aus re-nfsu; ein hängender Test hat dort einmal 9 Stunden blockiert). Die letzte Zeile
-// "== <fall>" nennt den Schuldigen.
+// Time limit per case (from re-nfsu; a hanging test once blocked for 9 hours there). The last line
+// "== <case>" names the culprit.
 void CALLBACK time_up(void*, BOOLEAN) {
-    std::fputs("FAIL Zeitgrenze überschritten\n", stdout);
+    std::fputs("FAIL time limit exceeded\n", stdout);
     std::fflush(stdout);
     TerminateProcess(GetCurrentProcess(), 124);
 }
@@ -132,7 +132,7 @@ void run_case(const Entry& e, const std::string& game) {
     try {
         e.fn(game);
     } catch (const std::exception& ex) {
-        check(false, std::string(e.name) + ": Ausnahme: " + ex.what());
+        check(false, std::string(e.name) + ": exception: " + ex.what());
     }
 }
 
@@ -153,11 +153,11 @@ void progress(const std::string& key, long long done, long long total) {
 int main(int argc, char** argv) {
     re::test::quiet_crt();
     re::limit_memory(RE_TEST_NAME "_TEST_MEM_MB");
-    SetEnvironmentVariableA(RE_TEST_NAME "_BACKGROUND", "1");  // für Kindprozesse
-    _putenv_s(RE_TEST_NAME "_BACKGROUND", "1");                // für getenv im eigenen Prozess
-    // Eigener Temp-Ordner neben der Exe: Fälle legen unter %TEMP% Ordner mit festen Namen an und leeren sie vorher.
-    // Zwei Testprogramme (Worktrees, normal und ASan) löschten sich so gegenseitig die Dateien (re-sacredgold).
-    // Gilt auch für gestartete Programme. ponytail: zwei Läufe derselben Exe teilen sich den Ordner weiter.
+    SetEnvironmentVariableA(RE_TEST_NAME "_BACKGROUND", "1");  // for child processes
+    _putenv_s(RE_TEST_NAME "_BACKGROUND", "1");                // for getenv in the own process
+    // Own temp folder next to the exe: cases create folders with fixed names under %TEMP% and empty them first.
+    // Two test programs (worktrees, normal and ASan) deleted each other's files that way (re-sacredgold).
+    // Also applies to started programs. ponytail: two runs of the same exe still share the folder.
     char exe[MAX_PATH];
     const DWORD exe_len = GetModuleFileNameA(nullptr, exe, MAX_PATH);
     if (exe_len && exe_len < MAX_PATH) {
@@ -180,8 +180,8 @@ int main(int argc, char** argv) {
     const std::string filter = argc > 2 ? argv[2] : "";
     const DWORD attr = GetFileAttributesA((game + "/" RE_TEST_DATA_FILE).c_str());
     const bool have_data = attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
-    if (!have_data) std::printf("Keine Spieldaten in %s: Fälle mit Spieldaten werden übersprungen\n", game.c_str());
-    // Vor einem vollen Lauf das alte Ergebnis löschen: nach einem Absturz darf kein alter Stand aufgezeichnet werden.
+    if (!have_data) std::printf("No game data in %s: cases with game data are skipped\n", game.c_str());
+    // Delete the old result before a full run: after a crash no old state may be recorded.
     if (filter.empty()) std::remove(results_path().c_str());
     std::vector<std::pair<std::string, bool>> cases;
     std::vector<std::string> skipped;
@@ -201,14 +201,14 @@ int main(int argc, char** argv) {
         if (limit) CreateTimerQueueTimer(&timer, nullptr, time_up, nullptr, limit, 0, WT_EXECUTEONLYONCE);
         const int before = g_failures;
         const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
-        if (leaked > 0) check(false, std::string(e.name) + ": Speicherleck, " + std::to_string(leaked) + " Byte");
+        if (leaked > 0) check(false, std::string(e.name) + ": memory leak, " + std::to_string(leaked) + " bytes");
         if (timer) DeleteTimerQueueTimer(nullptr, timer, nullptr);
         const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
         std::printf("     %.1f s\n", spent.count());
         times.emplace_back(spent.count(), e.name);
         cases.emplace_back(e.name, g_failures == before);
     }
-    // Ein Lauf, in dem nichts lief, ist kein grüner Lauf (Tippfehler im Filter, Fälle nicht gelinkt).
+    // A run in which nothing ran is not a green run (typo in the filter, cases not linked).
     if (cases.empty() && skipped.empty()) check(false, "kein Testfall lief");
     print_slowest(times);
     std::printf("%s (%d Fehler, %zu übersprungen)\n", g_failures ? "FEHLGESCHLAGEN" : "BESTANDEN", g_failures,

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Testrahmen für Linux und macOS (Gegenstück zu test_main.cpp, gleiche Schnittstelle: re_test_main in CMake).
-// <spiel>_test [spielordner] [filter]: führt alle registrierten Fälle aus (optional nur Namen mit filter). Ohne Filter
-// schreibt der Lauf test-results.json neben die Datei. Hängt ein Fall länger als <SPIEL>_TEST_TIMEOUT_S Sekunden
-// (Vorgabe 1800, 0 aus), endet der Prozess mit 124. Läuft immer im Hintergrundmodus. Speichergrenze: Linux
-// RLIMIT_DATA (<SPIEL>_TEST_MEM_MB, Vorgabe 4096, nicht unter Sanitizern), macOS keine (re/mem_limit.h). Ohne die
-// Fehlerdialoge und den Debug-Heap der Windows-CRT; Lecks findet dort der AddressSanitizer.
+// Test framework for Linux and macOS (counterpart of test_main.cpp, same interface: re_test_main in CMake).
+// <game>_test [game folder] [filter]: runs all registered cases (optionally only names containing filter). Without a
+// filter the run writes test-results.json next to the file. If a case hangs longer than <GAME>_TEST_TIMEOUT_S seconds
+// (default 1800, 0 off), the process exits with 124. Always runs in background mode. Memory limit: Linux
+// RLIMIT_DATA (<GAME>_TEST_MEM_MB, default 4096, not under sanitizers), macOS none (re/mem_limit.h). Without the
+// error dialogs and the debug heap of the Windows CRT; leaks are found there by the AddressSanitizer.
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -33,7 +33,7 @@
 #include "re/test.h"
 
 #if !defined(RE_TEST_NAME) || !defined(RE_TEST_DATA_FILE)
-#error "RE_TEST_NAME und RE_TEST_DATA_FILE fehlen (CMake: re_test_main)"
+#error "RE_TEST_NAME and RE_TEST_DATA_FILE are missing (CMake: re_test_main)"
 #endif
 #ifndef RE_TEST_DATA_DIR
 #define RE_TEST_DATA_DIR ".local/game"
@@ -91,11 +91,11 @@ void write_results(const std::vector<std::pair<std::string, bool>>& cases, const
                      kv.second.second);
     std::fprintf(f, "\n  }\n}\n");
     std::fclose(f);
-    std::printf("Ergebnisse: %s\n", path.c_str());
+    std::printf("Results: %s\n", path.c_str());
 }
 
-// Zeitgrenze je Fall (aus re-nfsu; ein hängender Test hat dort einmal 9 Stunden blockiert). Die letzte Zeile
-// "== <fall>" nennt den Schuldigen. Ein Wächterfaden beendet den Prozess, wenn der Fall nicht fertig wird.
+// Time limit per case (from re-nfsu; a hanging test once blocked for 9 hours there). The last line
+// "== <case>" names the culprit. A watchdog thread ends the process if the case does not finish.
 class Watchdog {
 public:
     explicit Watchdog(unsigned long seconds) {
@@ -104,7 +104,7 @@ public:
             const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
             while (!done_) {
                 if (std::chrono::steady_clock::now() >= end) {
-                    std::fputs("FAIL Zeitgrenze überschritten\n", stdout);
+                    std::fputs("FAIL time limit exceeded\n", stdout);
                     std::fflush(stdout);
                     _exit(124);
                 }
@@ -157,7 +157,7 @@ void run_case(const Entry& e, const std::string& game) {
     try {
         e.fn(game);
     } catch (const std::exception& ex) {
-        check(false, std::string(e.name) + ": Ausnahme: " + ex.what());
+        check(false, std::string(e.name) + ": exception: " + ex.what());
     }
 }
 
@@ -178,7 +178,7 @@ void progress(const std::string& key, long long done, long long total) {
 int main(int argc, char** argv) {
     re::limit_memory(RE_TEST_NAME "_TEST_MEM_MB");
     ::setenv(RE_TEST_NAME "_BACKGROUND", "1", 1);
-    // Eigener Temp-Ordner neben der Datei: zwei Testprogramme (Worktrees) löschten sich sonst gegenseitig die Dateien.
+    // Own temp folder next to the file: otherwise two test programs (worktrees) deleted each other's files.
     const std::string temp = re::test::exe_dir() + "/test-temp";
     if (::mkdir(temp.c_str(), 0777) == 0 || errno == EEXIST) ::setenv("TMPDIR", temp.c_str(), 1);
     using namespace re::test;
@@ -190,8 +190,8 @@ int main(int argc, char** argv) {
     const std::string game = argc > 1 ? argv[1] : RE_TEST_DATA_DIR;
     const std::string filter = argc > 2 ? argv[2] : "";
     const bool have_data = is_file(re::ci_path(game + "/" RE_TEST_DATA_FILE));
-    if (!have_data) std::printf("Keine Spieldaten in %s: Fälle mit Spieldaten werden übersprungen\n", game.c_str());
-    // Vor einem vollen Lauf das alte Ergebnis löschen: nach einem Absturz darf kein alter Stand aufgezeichnet werden.
+    if (!have_data) std::printf("No game data in %s: cases with game data are skipped\n", game.c_str());
+    // Delete the old result before a full run: after a crash no old state may be recorded.
     if (filter.empty()) std::remove(results_path().c_str());
     std::vector<std::pair<std::string, bool>> cases;
     std::vector<std::string> skipped;
@@ -211,14 +211,14 @@ int main(int argc, char** argv) {
         {
             Watchdog watchdog(limit);
             const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
-            if (leaked > 0) check(false, std::string(e.name) + ": Speicherleck, " + std::to_string(leaked) + " Byte");
+            if (leaked > 0) check(false, std::string(e.name) + ": memory leak, " + std::to_string(leaked) + " bytes");
         }
         const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
         std::printf("     %.1f s\n", spent.count());
         times.emplace_back(spent.count(), e.name);
         cases.emplace_back(e.name, g_failures == before);
     }
-    // Ein Lauf, in dem nichts lief, ist kein grüner Lauf (Tippfehler im Filter, Fälle nicht gelinkt).
+    // A run in which nothing ran is not a green run (typo in the filter, cases not linked).
     if (cases.empty() && skipped.empty()) check(false, "kein Testfall lief");
     print_slowest(times);
     std::printf("%s (%d Fehler, %zu übersprungen)\n", g_failures ? "FEHLGESCHLAGEN" : "BESTANDEN", g_failures,

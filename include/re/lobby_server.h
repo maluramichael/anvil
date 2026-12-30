@@ -1,34 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 //
-// Programmrahmen eines Lobby-Servers: die Schleife um einen UDP-Socket und re::lobby::
-// Registry<P>. Das Spiel schreibt nur sein Protokoll P (re/lobby.h) und eine main:
+// Program frame of a lobby server: the loop around a UDP socket and re::lobby::
+// Registry<P>. The game only writes its protocol P (re/lobby.h) and a main:
 //     int main(int argc, char** argv) { return re::lobby::serve<MyProtocol>(kSpec, argc, argv); }
 //
-//   <programm> [-bind <ip>] [-port <n>] [-expiry <s>] [-max-sessions <n>] [-max-per-address <n>] [-rate <je s>]
+//   <program> [-bind <ip>] [-port <n>] [-expiry <s>] [-max-sessions <n>] [-max-per-address <n>] [-rate <per s>]
 //              [-burst <n>] [-status <s>] [-http <[ip:]port>] [-quit <s>] [-log-addresses] [-health] [-help]
-// Jede Option auch als Umgebungsvariable <PRÄFIX>_BIND, _PORT, _EXPIRY, _MAX_SESSIONS, _MAX_PER_ADDRESS, _RATE, _BURST,
-// _STATUS, _HTTP, _LOG_ADDRESSES (gesetzt und nicht "0"); die Kommandozeile geht vor. Ungültige Werte beenden mit 2.
-// -health fragt den Server auf dieser Maschine (Bind-Adresse, bei 0.0.0.0 127.0.0.1) nach der Liste und endet mit 0 bei
-// Antwort binnen 2 s, sonst 1: Gesundheitsprüfung im Image ohne Shell. Protokoll nach stdout; Adressen nur mit
-// -log-addresses vollständig, sonst mit unkenntlich gemachtem letzten Teil. Nichts auf der Platte.
+// Every option also as environment variable <PREFIX>_BIND, _PORT, _EXPIRY, _MAX_SESSIONS, _MAX_PER_ADDRESS, _RATE,
+// _BURST, _STATUS, _HTTP, _LOG_ADDRESSES (set and not "0"); the command line wins. Invalid values exit with 2. -health
+// asks the server on this machine (bind address, 127.0.0.1 for 0.0.0.0) for the list and exits with 0 on an answer
+// within 2 s, otherwise 1: health check in an image without a shell. Log to stdout; addresses in full only with
+// -log-addresses, otherwise with the last part masked. Nothing on disk.
 // ServerSpec::report_game turns on the match reports: counted into gm_match_*, never stored or logged one by one.
 //
-// -http öffnet zusätzlich einen kleinen HTTP-Port (TCP, Standard aus), nur GET, jede Antwort unter 4 kB, kein
-// Keep-Alive, gleiche Schleife (kein Thread, nichts blockiert die UDP-Anfragen: Verbindungen sind nicht blockierend,
-// höchstens 8, jede lebt höchstens 2 s). Gedacht für ein internes Netz (Compose, Monitoring), nicht zum
-// Veröffentlichen:
+// -http also opens a small HTTP port (TCP, off by default), GET only, every answer under 4 kB, no
+// keep-alive, same loop (no thread, nothing blocks the UDP requests: connections are non-blocking,
+// at most 8, each lives at most 2 s). Meant for an internal network (Compose, monitoring), not to be
+// published:
 //   GET /health   200 {"status":"ok","program":...,"version":...,"sessions":n,"uptime_seconds":n}
-//   GET /metrics  Prometheus-Text: gm_lobby_sessions, gm_lobby_requests_total, gm_lobby_lists_total,
-//                 gm_lobby_joins_total, gm_lobby_dropped_rate_total, gm_lobby_dropped_malformed_total (die Namen
-//                 sind fest, Dashboards verlassen sich darauf), dazu _registered_, _expired_, _refused_total,
-//                 gm_lobby_seconds_since_last_packet (gültig = nicht verworfen; vor dem ersten Paket seit dem Start),
-//                 gm_lobby_uptime_seconds, gm_lobby_info{program,version}. Ohne Label "game": das setzt der Abruf.
+//   GET /metrics  Prometheus text: gm_lobby_sessions, gm_lobby_requests_total, gm_lobby_lists_total,
+//                 gm_lobby_joins_total, gm_lobby_dropped_rate_total, gm_lobby_dropped_malformed_total (the names
+//                 are fixed, dashboards rely on them), plus _registered_, _expired_, _refused_total,
+//                 gm_lobby_seconds_since_last_packet (valid = not dropped; before the first packet since the start),
+//                 gm_lobby_uptime_seconds, gm_lobby_info{program,version}. No label "game": the scrape sets it.
 //                 With report_game also gm_match_* (docs/match-report.md), which may take the answer past 4 kB.
-//   GET /hosts    JSON der Liste ohne Adressen. Welche Felder ein Host zeigt, bestimmt allein das Protokoll mit
-//                 static void describe(const Info&, std::vector<re::lobby::HostField>*) (fehlt es: 404). Der Kern
-//                 setzt age_seconds dazu und maskiert Text selbst (JSON, UTF-8). Zu viele Einträge: truncated.
-// The status line "Stand: ..." is only for people reading the log. Monitoring gets the metrics from GET /metrics.
+//   GET /hosts    JSON of the list without addresses. Which fields a host shows is decided by the protocol alone with
+//                 static void describe(const Info&, std::vector<re::lobby::HostField>*) (missing: 404). The core
+//                 adds age_seconds and escapes text itself (JSON, UTF-8). Too many entries: truncated.
+// The status line "Status: ..." is only for people reading the log. Monitoring gets the metrics from GET /metrics.
 #pragma once
 #include <chrono>
 #include <csignal>
@@ -46,12 +46,12 @@
 namespace re::lobby {
 
 struct ServerSpec {
-    const char* program;           // Name im Protokoll und in -help, z. B. "nfsu-lobby"
-    const char* summary;           // eine Zeile für -help
-    const char* env_prefix;        // z. B. "NFSU_LOBBY"
-    uint16_t default_port;         // z. B. 26191
-    double default_status;         // Sekunden zwischen Statuszeilen, 0 aus
-    const char* version = "";      // für /health und /metrics, z. B. aus dem Build; leer: "unknown"
+    const char* program;           // name in the log and in -help, e.g. "nfsu-lobby"
+    const char* summary;           // one line for -help
+    const char* env_prefix;        // e.g. "NFSU_LOBBY"
+    uint16_t default_port;         // e.g. 26191
+    double default_status;         // seconds between status lines, 0 off
+    const char* version = "";      // for /health and /metrics, e.g. from the build; empty: "unknown"
     const char* report_game = "";  // game id of its match reports ("nfsu"), empty: none are counted
 };
 
@@ -60,29 +60,29 @@ struct Options {
     uint32_t bind_ip = 0;  // 0.0.0.0
     uint16_t port = 0;
     double status = 0, quit = 0;
-    bool http = false;  // -http gesetzt
+    bool http = false;  // -http given
     uint32_t http_ip = 0;
     uint16_t http_port = 0;
     bool log_addresses = false, health = false, help = false;
-    std::string error;  // nicht leer: Aufruf falsch, Exitcode 2
+    std::string error;  // not empty: wrong invocation, exit code 2
 };
 
-// Optionen aus der Umgebung (<PRÄFIX>_...), danach die der Kommandozeile.
+// Options from the environment (<PREFIX>_...), then those of the command line.
 std::vector<std::string> collect_arguments(const ServerSpec& spec, int argc, char** argv);
-// Reine Funktion, ohne Socket prüfbar.
+// Pure function, testable without a socket.
 Options parse_options(const ServerSpec& spec, const std::vector<std::string>& args);
 void print_usage(const ServerSpec& spec);
 
 bool parse_ipv4(const std::string& text, uint32_t* ip);
-// "port" (alle Adressen) oder "a.b.c.d:port" (Port 1 bis 65535).
+// "port" (all addresses) or "a.b.c.d:port" (port 1 to 65535).
 bool parse_endpoint(const std::string& text, uint32_t* ip, uint16_t* port);
 std::string ip_text(uint32_t ip);
-// a.b.c.d:port, ohne full mit unkenntlich gemachtem letzten Teil: a.b.c.x:port.
+// a.b.c.d:port, without full with the last part masked: a.b.c.x:port.
 std::string show_address(uint32_t ip, uint16_t port, bool full);
-// Zeile mit Zeitstempel nach stdout, sofort geschrieben.
+// Line with a timestamp to stdout, written at once.
 void log_line(const std::string& msg);
 
-// UDP über IPv4, Winsock oder POSIX; nur für den Rahmen.
+// UDP over IPv4, Winsock or POSIX; for the frame only.
 class UdpSocket {
 public:
     UdpSocket() = default;
@@ -92,16 +92,16 @@ public:
     bool open(uint32_t ip, uint16_t port, std::string* error);
     uint16_t local_port() const;
     void send(uint32_t ip, uint16_t port, const std::vector<uint8_t>& data);
-    // Wartet höchstens timeout_ms auf ein Datagramm.
+    // Waits at most timeout_ms for a datagram.
     bool receive(uint32_t* ip, uint16_t* port, std::vector<uint8_t>* data, int timeout_ms);
 
 private:
     intptr_t handle_ = -1;
-    [[maybe_unused]] bool wsa_ = false;  // nur unter Windows (WSAStartup)
+    [[maybe_unused]] bool wsa_ = false;  // only on Windows (WSAStartup)
 };
 
 namespace detail {
-inline volatile std::sig_atomic_t g_stop = 0;  // NOLINT: Signalbehandler
+inline volatile std::sig_atomic_t g_stop = 0;  // NOLINT: signal handler
 inline void on_signal(int) {
     g_stop = 1;
 }
@@ -112,10 +112,10 @@ inline double clock_seconds() {
 }
 }  // namespace detail
 
-// ---- HTTP-Port (-http) ----------------------------------------------------------------------------------------
+// ---- HTTP port (-http) ----------------------------------------------------------------------------------------
 
 struct HttpRequest {
-    std::string method, path;  // path ohne Query
+    std::string method, path;  // path without query
 };
 struct HttpResponse {
     int status = 200;
@@ -124,17 +124,17 @@ struct HttpResponse {
 };
 enum class HeadState { Incomplete, Ok, Bad };
 
-constexpr size_t kHttpMaxHead = 2048;      // größer ist keine Anfrage an uns (431)
-constexpr size_t kHttpMaxBody = 4000;      // Antworten bleiben unter 4 kB samt Kopf
+constexpr size_t kHttpMaxHead = 2048;      // anything larger is not a request for us (431)
+constexpr size_t kHttpMaxBody = 4000;      // answers stay under 4 kB including the header
 constexpr size_t kHttpMaxMetrics = 96000;  // /metrics only: the series of the match reports
 constexpr size_t kHttpMaxConnections = 8;  // more are closed at once, after finished and aborted ones made room
-constexpr double kHttpLifetime = 2.0;      // Sekunden je Verbindung, dann zu (hängende Gegenstellen)
+constexpr double kHttpLifetime = 2.0;      // seconds per connection, then closed (hanging peers)
 
-// Liest Methode und Pfad (ohne Query) aus dem Anfragekopf. Incomplete: noch kein Leerzeilenende.
+// Reads method and path (without query) from the request head. Incomplete: no empty line at the end yet.
 HeadState parse_request_head(const std::string& text, HttpRequest* out);
-// Statuszeile, Kopf und Inhalt als Bytes (Connection: close, Content-Length, kein Zwischenspeichern).
+// Status line, head and content as bytes (Connection: close, Content-Length, no caching).
 std::string http_wire(const HttpResponse& r);
-// Text als JSON-Zeichenkette mit Anführungszeichen: Steuerzeichen und \ " maskiert, kaputtes UTF-8 wird zu U+FFFD.
+// Text as a JSON string with quotation marks: control characters and \ " escaped, broken UTF-8 becomes U+FFFD.
 std::string json_string(const std::string& text);
 std::string render_health(const ServerSpec& spec, size_t sessions, double uptime);
 // gm_match_* of GET /metrics, see docs/match-report.md.
@@ -142,7 +142,7 @@ std::string render_match_metrics(const match::Totals& totals);
 std::string render_metrics(const ServerSpec& spec, const Stats& stats, size_t sessions, double uptime,
                            double since_valid_packet);
 
-// Ein Feld eines Hosts in /hosts. Das Protokoll liefert Name und Wert, der Kern maskiert.
+// One field of a host in /hosts. The protocol supplies name and value, the core escapes.
 struct HostField {
     std::string name, text;
     int64_t number = 0;
@@ -163,7 +163,7 @@ struct HostField {
 };
 
 namespace detail {
-// Hat P die optionale Funktion describe(const Info&, std::vector<HostField>*)?
+// Does P have the optional function describe(const Info&, std::vector<HostField>*)?
 template <class P, class = void>
 struct has_describe : std::false_type {};
 template <class P>
@@ -171,8 +171,8 @@ struct has_describe<P, decltype(void(P::describe(std::declval<const typename P::
                                                  std::declval<std::vector<HostField>*>())))> : std::true_type {};
 }  // namespace detail
 
-// Nicht blockierender HTTP-Server für die Schleife des Servers: pump() nimmt Verbindungen an, liest, antwortet und
-// schließt, ohne je zu warten. Nur eine Anfrage je Verbindung.
+// Non-blocking HTTP server for the server's loop: pump() accepts connections, reads, answers and
+// closes without ever waiting. Only one request per connection.
 class HttpServer {
 public:
     using Handler = std::function<HttpResponse(const HttpRequest&)>;
@@ -197,17 +197,17 @@ private:
     bool accept_one(double now);  // false: nobody waits; without a free slot the connection is closed at once
     void serve_connections(double now, const Handler& handler);
     intptr_t listener_ = -1;
-    [[maybe_unused]] bool wsa_ = false;  // nur unter Windows (WSAStartup)
+    [[maybe_unused]] bool wsa_ = false;  // only on Windows (WSAStartup)
     std::vector<Conn> conns_;
 };
 
-// Eine blockierende Anfrage an einen HTTP-Server (Tests und Prüfungen): schickt request (roh) und liest bis zum
-// Schließen oder timeout_ms. false: keine Verbindung.
+// A blocking request to an HTTP server (tests and checks): sends request (raw) and reads until
+// close or timeout_ms. false: no connection.
 bool http_exchange(uint32_t ip, uint16_t port, const std::string& request, std::string* response, int timeout_ms);
 
 struct HttpRuntime {
-    double start = 0;        // Sekunden der Uhr beim Start
-    double last_valid = -1;  // Zeit des letzten Datagramms, das weder verworfen noch gedrosselt wurde; -1: noch keines
+    double start = 0;        // seconds of the clock at start
+    double last_valid = -1;  // time of the last datagram that was neither dropped nor throttled; -1: none yet
 };
 
 template <class P>
@@ -226,7 +226,7 @@ std::string hosts_json(const ServerSpec& spec, const Registry<P>& reg, double no
             item += "," + json_string(f.name) + ":" + (f.is_number ? std::to_string(f.number) : json_string(f.text));
         }
         item += "}";
-        if (items.size() + item.size() + 200 > kHttpMaxBody) break;  // 200: Kopf der Antwort
+        if (items.size() + item.size() + 200 > kHttpMaxBody) break;  // 200: head of the answer
         if (shown) items += ",";
         items += item;
         ++shown;
@@ -236,7 +236,7 @@ std::string hosts_json(const ServerSpec& spec, const Registry<P>& reg, double no
            ",\"hosts\":[" + items + "]}";
 }
 
-// Ohne describe in P zeigt /hosts nichts: 404 (die Wahl liegt in den Überladungen, nicht in einer Bedingung).
+// Without describe in P /hosts shows nothing: 404 (the choice lies in the overloads, not in a condition).
 template <class P>
 HttpResponse hosts_page(const ServerSpec&, const Registry<P>&, double, std::false_type) {
     HttpResponse r;
@@ -251,14 +251,14 @@ HttpResponse hosts_page(const ServerSpec& spec, const Registry<P>& reg, double n
     return res;
 }
 
-// Die drei Seiten. Reine Funktion über der Liste: ohne Socket prüfbar.
+// The three pages. Pure function over the list: testable without a socket.
 template <class P>
 HttpResponse route(const ServerSpec& spec, const Registry<P>& reg, const HttpRuntime& rt, const HttpRequest& req,
                    double now) {
     HttpResponse r;
     if (req.method != "GET") {
         r.status = 405;
-        r.body = "{\"error\":\"nur GET\"}";
+        r.body = "{\"error\":\"GET only\"}";
         return r;
     }
     const double uptime = now - rt.start;
@@ -280,8 +280,8 @@ HttpResponse route(const ServerSpec& spec, const Registry<P>& reg, const HttpRun
 
 template <class P>
 int health_check(const Options& o) {
-    // Ziel: die Bind-Adresse des Servers, bei 0.0.0.0 die eigene Maschine (127.0.0.1). Der eigene Socket hört auf
-    // 127.0.0.1, außer das Ziel ist keine Loopback-Adresse (sonst ginge die Anfrage nicht hinaus).
+    // Target: the bind address of the server, for 0.0.0.0 the own machine (127.0.0.1). The own socket listens on
+    // 127.0.0.1, unless the target is not a loopback address (otherwise the request would not get out).
     const uint32_t target = o.bind_ip ? o.bind_ip : 0x7f000001u;
     const bool loopback = (target >> 24) == 127;
     UdpSocket sock;
@@ -320,8 +320,8 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
     detail::g_stop = 0;
     std::signal(SIGINT, detail::on_signal);
     std::signal(SIGTERM, detail::on_signal);
-    log_line(std::string(spec.program) + " hört auf UDP " + ip_text(o.bind_ip) + ":" +
-             std::to_string(sock.local_port()) + " (Ablauf " + std::to_string(int(o.cfg.expiry)) + " s)");
+    log_line(std::string(spec.program) + " listening on UDP " + ip_text(o.bind_ip) + ":" +
+             std::to_string(sock.local_port()) + " (expiry " + std::to_string(int(o.cfg.expiry)) + " s)");
 
     HttpServer http;
     if (o.http) {
@@ -329,7 +329,7 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
             std::fprintf(stderr, "%s: %s\n", spec.program, err.c_str());
             return 1;
         }
-        log_line(std::string(spec.program) + " hört auf HTTP " + ip_text(o.http_ip) + ":" +
+        log_line(std::string(spec.program) + " listening on HTTP " + ip_text(o.http_ip) + ":" +
                  std::to_string(http.local_port()));
     }
 
@@ -340,7 +340,7 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
     double last_expire = start, last_status = start;
     HttpRuntime rt;
     rt.start = start;
-    // Mit HTTP öfter aufwachen, damit Anfragen nicht bis zu 250 ms warten.
+    // With HTTP wake up more often so that requests do not wait up to 250 ms.
     const int wait_ms = o.http ? 40 : 250;
     while (!detail::g_stop) {
         uint32_t ip = 0;
@@ -359,30 +359,30 @@ int serve(const ServerSpec& spec, int argc, char** argv) {
                 rt.last_valid = now;
             for (const auto& d : out) sock.send(d.addr.ip, d.addr.port, d.data);
             if (reg.sessions().size() != before)
-                log_line(std::string(reg.sessions().size() > before ? "Sitzung angemeldet von "
-                                                                    : "Sitzung abgemeldet von ") +
+                log_line(std::string(reg.sessions().size() > before ? "Session registered by "
+                                                                    : "Session unregistered by ") +
                          show_address(ip, port, o.log_addresses) + " (" + std::to_string(reg.sessions().size()) +
-                         " in der Liste)");
+                         " in the list)");
         }
         if (now - last_expire >= 1.0) {
             last_expire = now;
             const uint64_t ex = reg.stats().expired;
             reg.expire(now);
             if (reg.stats().expired != ex)
-                log_line(std::to_string(reg.stats().expired - ex) + " Sitzung(en) abgelaufen, " +
-                         std::to_string(reg.sessions().size()) + " in der Liste");
+                log_line(std::to_string(reg.stats().expired - ex) + " session(s) expired, " +
+                         std::to_string(reg.sessions().size()) + " in the list");
         }
         if (o.http) http.pump(now, [&](const HttpRequest& req) { return route<P>(spec, reg, rt, req, now); });
         if (o.status > 0 && now - last_status >= o.status) {
             last_status = now;
             const Stats& s = reg.stats();
-            log_line("Stand: " + std::to_string(reg.sessions().size()) + " Sitzungen, Anfragen " +
-                     std::to_string(s.requests) + ", Listen " + std::to_string(s.lists) + ", Beitritte " +
-                     std::to_string(s.joins) + ", verworfen " + std::to_string(s.rate_limited) + " (Rate) " +
-                     std::to_string(s.malformed) + " (kaputt)");
+            log_line("Status: " + std::to_string(reg.sessions().size()) + " sessions, requests " +
+                     std::to_string(s.requests) + ", lists " + std::to_string(s.lists) + ", joins " +
+                     std::to_string(s.joins) + ", dropped " + std::to_string(s.rate_limited) + " (Rate) " +
+                     std::to_string(s.malformed) + " (broken)");
         }
     }
-    log_line(std::string(spec.program) + " beendet");
+    log_line(std::string(spec.program) + " stopped");
     return 0;
 }
 
