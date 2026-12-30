@@ -25,6 +25,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/file.h` (files and folders with UTF-8 paths, search without regard to case, the program folder) |
 |  | `re/gamepad.h` (`GamepadState` in the numbers of XInput, `stick` with a dead zone, `pressed`) |
 |  | `re/inflate.h` (deflate and zlib streams without zlib, CRC-32, Adler-32) |
+|  | `re/ini.h` (`IniFile`: a settings file that keeps comments, unknown keys, order and encoding; typed values, `IniRules` per game) |
 |  | `re/input_log.h` |
 |  | `re/key_names.h` (`key_name`, `key_from_name`: virtual-key codes as ini files and menus write them) |
 |  | `re/leak_check.h` |
@@ -69,7 +70,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.34.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.35.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```

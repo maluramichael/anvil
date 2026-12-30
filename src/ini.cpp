@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-#include "re/launcher/ini.h"
+#include "re/ini.h"
 
 #include <cstdint>
+#include <locale>
+#include <sstream>
 
-#include "re/launcher/system.h"
+#include "re/file.h"
+#include "re/strings.h"
 
-namespace re::launcher {
+namespace re {
 namespace {
 
 #ifdef _WIN32
@@ -80,7 +83,27 @@ std::string to_utf16(const std::string& text) {
     return out;
 }
 
+// The whole text as one number, false for anything else ("12abc", "", out of range).
+template <typename T>
+bool number_of(const std::string& text, T* out) {
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    T value{};
+    if (!(in >> value) || in.peek() != std::istringstream::traits_type::eof()) return false;
+    *out = value;
+    return true;
+}
+
 }  // namespace
+
+bool IniFile::same(const std::string& a, const std::string& b) const {
+    return rules_.exact_keys ? a == b : iequals(a, b);
+}
+
+void IniFile::set_utf16(bool on) {
+    new_utf16_ = on;
+    if (fresh_) utf16_ = bom_ = on;
+}
 
 void IniFile::parse(const std::string& source) {
     lines_.clear();
@@ -99,6 +122,8 @@ void IniFile::parse(const std::string& source) {
         lines_.push_back(line);
         pos = nl + 1;
     }
+    fresh_ = source.empty();
+    if (fresh_) utf16_ = bom_ = new_utf16_;
 }
 
 bool IniFile::load(const std::string& path) {
@@ -110,7 +135,8 @@ bool IniFile::load(const std::string& path) {
 
 std::string IniFile::text() const {
     std::string out = bom_ && !utf16_ ? "\xEF\xBB\xBF" : "";
-    for (const std::string& line : lines_) out += line + (eol_.empty() ? kEol : eol_);
+    const std::string eol = !eol_.empty() ? eol_ : rules_.line_end ? rules_.line_end : kEol;
+    for (const std::string& line : lines_) out += line + eol;
     return utf16_ ? to_utf16(out) : out;
 }
 
@@ -120,30 +146,68 @@ bool IniFile::save(const std::string& path) const {
 
 std::optional<IniFile::Found> IniFile::find(const std::string& section, const std::string& key) const {
     std::string current, name;
+    std::optional<Found> match;
     for (size_t i = 0; i < lines_.size(); ++i) {
         const std::string& line = lines_[i];
         if (section_of(line, &name)) {
             current = name;
             continue;
         }
-        if (!iequals(current, section)) continue;
+        if (!same(current, section)) continue;
         const size_t eq = line.find('=');
         const size_t first = line.find_first_not_of(" \t");
         if (eq == std::string::npos || first == std::string::npos || line[first] == ';' || line[first] == '#') continue;
-        if (!iequals(trim(line.substr(0, eq)), key)) continue;
+        if (!same(trim(line.substr(0, eq)), key)) continue;
         size_t value = line.find_first_not_of(" \t", eq + 1);
         if (value == std::string::npos) value = line.size();
-        return Found{i, value};
+        match = Found{i, value};
+        if (!rules_.last_wins) break;
     }
-    return std::nullopt;
+    return match;
 }
 
 std::optional<std::string> IniFile::get(const std::string& section, const std::string& key) const {
     const auto found = find(section, key);
     if (!found) return std::nullopt;
     std::string v = trim(lines_[found->line].substr(found->value));
-    if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+    if (!rules_.keep_quotes && v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
     return ansi_ && !bom_ ? from_ansi(v) : v;
+}
+
+int IniFile::get_int(const std::string& section, const std::string& key, int fallback) const {
+    const auto v = get(section, key);
+    int out = 0;
+    return v && number_of(*v, &out) ? out : fallback;
+}
+
+bool IniFile::get_bool(const std::string& section, const std::string& key, bool fallback) const {
+    const auto v = get(section, key);
+    if (!v) return fallback;
+    const std::string word = lower(*v);
+    if (word == "1" || word == "true" || word == "yes" || word == "on") return true;
+    if (word == "0" || word == "false" || word == "no" || word == "off") return false;
+    return fallback;
+}
+
+double IniFile::get_float(const std::string& section, const std::string& key, double fallback) const {
+    const auto v = get(section, key);
+    double out = 0;
+    return v && number_of(*v, &out) ? out : fallback;
+}
+
+bool IniFile::set_int(const std::string& section, const std::string& key, int value) {
+    return set(section, key, std::to_string(value));
+}
+
+bool IniFile::set_bool(const std::string& section, const std::string& key, bool value) {
+    return set(section, key, value ? "1" : "0");
+}
+
+bool IniFile::remove(const std::string& section, const std::string& key) {
+    const auto found = find(section, key);
+    if (!found) return false;
+    lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(found->line));
+    return true;
 }
 
 bool IniFile::set(const std::string& section, const std::string& key, const std::string& value) {
@@ -151,7 +215,8 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
     for (const char c : value)
         if (c != '\r' && c != '\n' && c != '\0') v += c;
     // Quotes keep outer spaces (and outer quotes) as they are, the way the Windows profile functions read them.
-    if (!v.empty() && (v.front() == ' ' || v.back() == ' ' || (v.size() > 1 && v.front() == '"' && v.back() == '"')))
+    if (!rules_.keep_quotes && !v.empty() &&
+        (v.front() == ' ' || v.back() == ' ' || (v.size() > 1 && v.front() == '"' && v.back() == '"')))
         v = '"' + v + '"';
     if (ansi_ && !bom_) {
         std::string bytes;
@@ -163,22 +228,24 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
         line = line.substr(0, found->value) + v;
         return true;
     }
-    // A new key: after the last non-empty line of its section, in the style of the first assignment of the file.
-    bool spaced = true;
-    for (const std::string& line : lines_) {
-        const size_t eq = line.find('=');
-        if (eq == std::string::npos || eq == 0) continue;
-        spaced = line[eq - 1] == ' ';
-        break;
+    // A new key: after the last non-empty line of its section.
+    std::string separator = rules_.separator;
+    if (separator == " = ") {
+        for (const std::string& line : lines_) {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos || eq == 0) continue;
+            if (line[eq - 1] != ' ') separator = "=";
+            break;
+        }
     }
-    const std::string entry = key + (spaced ? " = " : "=") + v;
+    const std::string entry = key + separator + v;
     std::string current, name;
     bool have = section.empty();
     size_t at = 0;
     for (size_t i = 0; i < lines_.size(); ++i) {
         const bool header = section_of(lines_[i], &name);
         if (header) current = name;
-        if (!iequals(current, section)) continue;
+        if (!same(current, section)) continue;
         have = true;
         if (header || !trim(lines_[i]).empty()) at = i + 1;
     }
@@ -191,4 +258,4 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
     return true;
 }
 
-}  // namespace re::launcher
+}  // namespace re

@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.34.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.35.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -20,6 +20,7 @@
 #                  file (files and folders, UTF-8 paths)
 #                  gamepad (state of a game pad as XInput numbers it, dead zone, newly pressed buttons)
 #                  inflate (deflate and zlib streams without zlib, CRC-32, Adler-32)
+#                  ini (settings file that keeps what it does not know, typed values)
 #                  input_log
 #                  key_names (virtual-key code to name and back)
 #                  leak_check
@@ -60,7 +61,7 @@
 #                  (re/win32/gamepad.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.34.0 LANGUAGES CXX)
+project(anvil VERSION 0.35.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -109,6 +110,7 @@ add_library(re_common STATIC
   src/deflate.cpp
   src/file.cpp
   src/inflate.cpp
+  src/ini.cpp
   src/key_names.cpp
   src/log.cpp
   src/mod_manifest.cpp
@@ -137,7 +139,6 @@ anvil_warnings(re_lua_host)
 # Launcher core (re/launcher/launcher.h): the game derives from re::launcher::Launcher, a view draws the model.
 add_library(re_launcher STATIC EXCLUDE_FROM_ALL
   src/launcher/command.cpp
-  src/launcher/ini.cpp
   src/launcher/launcher.cpp
   src/launcher/model.cpp
   src/launcher/mods.cpp
