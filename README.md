@@ -18,6 +18,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/audio_output.h` (`re::AudioOutput`: the one of `anvil::win32` on Windows, of `anvil::sdl` elsewhere, link that target) |
 |  | `re/background.h` |
 |  | `re/bytes.h` (`ByteView`, `ByteReader`: reading little-endian data, every read checked) |
+|  | `re/clock.h` (`tick_ms`, `now_seconds`, `high_res_counter`, `sleep_ms`, `process_id`) |
 |  | `re/com_ptr.h` (move-only owner of a COM object) |
 |  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 |  | `re/inflate.h` (deflate and zlib streams without zlib, CRC-32, Adler-32) |
@@ -28,6 +29,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/log.h` |
 |  | `re/mem_limit.h` |
 |  | `re/menu.h` |
+|  | `re/os.h` (`<windows.h>` on Windows, elsewhere `DWORD`, `RECT`, the `VK_` codes and a few calls; `re::command_line()`: the arguments in UTF-8) |
 |  | `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below) |
 |  | `re/scale.h` |
 |  | `re/sim_math.h` (angle functions with the same bits on Windows, macOS and Linux) |
@@ -60,7 +62,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.25.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.26.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```

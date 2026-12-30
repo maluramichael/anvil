@@ -24,6 +24,7 @@
 
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
+#include "re/os.h"
 
 namespace re::launcher {
 namespace {
@@ -276,19 +277,8 @@ std::string executable_dir() {
 }
 
 std::vector<std::string> process_arguments(int argc, char** argv) {
-    std::vector<std::string> out;
-#ifdef _WIN32
-    (void)argc;
-    (void)argv;
-    int n = 0;
-    wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n);
-    if (!w) return out;
-    for (int i = 1; i < n; ++i) out.push_back(narrow(w[i]));
-    LocalFree(w);
-#else
-    for (int i = 1; i < argc; ++i) out.emplace_back(argv[i]);
-#endif
-    return out;
+    re::set_command_line(argc, argv);
+    return re::command_line();
 }
 
 std::string env_value(const std::string& name) {
