@@ -1,25 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Software mixer without a device: sum, clipping, loop, pan, categories, rate conversion, voice limit, peaks, and one
-// fixed scene that has to give the same samples as the mixer it came from.
+// fixed scene that has to give the same samples as the mixer it came from. Streams: loop, end, intro, a feed that runs
+// empty, position, errors, two threads.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include "re/clock.h"
+#include "re/file.h"
 #include "re/mixer.h"
+#include "re/pcm_feed.h"
 #include "re/sim_math.h"
 #include "re/test.h"
 
 using re::Mixer;
 using re::MixerConfig;
+using re::PcmFeed;
+using re::PcmSource;
 using re::SoundClip;
 using re::SoundHandle;
 using re::SoundParams;
+using re::WaveStream;
 using re::test::check;
 
 namespace {
@@ -45,6 +55,30 @@ SoundParams in(int category, bool loop = false) {
     p.category = category;
     p.loop = loop;
     return p;
+}
+
+std::shared_ptr<WaveStream> make_stream(uint32_t rate, uint16_t channels, const std::vector<int16_t>& samples) {
+    return std::make_shared<WaveStream>(re::encode_wav(samples.data(), samples.size() / channels, channels, rate));
+}
+
+// The left side of the output.
+std::vector<int16_t> left_of(const std::vector<int16_t>& stereo) {
+    std::vector<int16_t> out;
+    for (size_t i = 0; i < stereo.size(); i += 2) out.push_back(stereo[i]);
+    return out;
+}
+
+std::string text(const std::vector<int16_t>& samples) {
+    std::string out;
+    for (const int16_t v : samples) out += std::to_string(v) + " ";
+    return out;
+}
+
+// A ramp from 1 on: every sample says where it is.
+std::vector<int16_t> ramp(size_t frames) {
+    std::vector<int16_t> out(frames);
+    for (size_t i = 0; i < frames; ++i) out[i] = int16_t(i + 1);
+    return out;
 }
 
 // scene begin
@@ -354,4 +388,379 @@ RE_TEST(mixer_peaks) {
     render(m, 1);
     m.take_peaks(left, right);
     check(left == 32767 && right == 32767, "a clipped -32768 counts as 32767");
+}
+
+// Longer than what the mixer reads ahead, and three rounds in blocks of an odd size.
+RE_TEST(mixer_stream_loop) {
+    Mixer m;
+    constexpr size_t kFrames = 10000;
+    const SoundHandle h = m.play(make_stream(44100, 1, ramp(kFrames)), in(kMusic, true));
+    std::vector<int16_t> out;
+    while (out.size() < 3 * kFrames) {
+        const std::vector<int16_t> part = left_of(render(m, 441));
+        out.insert(out.end(), part.begin(), part.end());
+    }
+    size_t off = 0;
+    for (size_t i = 0; i < out.size(); ++i)
+        if (out[i] != int16_t(i % kFrames + 1)) ++off;
+    check(off == 0 && m.playing(h), "after the last sample comes the first (" + std::to_string(off) + " off)");
+}
+
+// With and without a loop, at another rate and with rounds as short as one frame: the same samples as the clip.
+RE_TEST(mixer_stream_same_as_clip) {
+    struct Case {
+        uint32_t rate;
+        uint16_t channels;
+        size_t frames;
+        bool loop;
+    };
+    for (const Case c : {Case{11025, 1, 6000, false}, Case{22050, 2, 5000, true}, Case{48000, 2, 9000, true},
+                         Case{96000, 1, 20000, false}, Case{192000, 1, 3, true}, Case{22050, 1, 1, true}}) {
+        const auto clip = sine_clip<SoundClip>(c.rate, c.channels, c.frames, 440, 14000);
+        Mixer a, b;
+        const SoundHandle ha = a.play(clip, in(kEffects, c.loop));
+        const SoundHandle hb = b.play(make_stream(c.rate, c.channels, clip->samples), in(kEffects, c.loop));
+        bool same = true;
+        for (size_t at = 0, piece = 333; at < 40000; at += piece, piece = piece * 7 % 4999 + 17)
+            same = same && render(a, piece) == render(b, piece) && a.playing(ha) == b.playing(hb);
+        check(same, "stream like clip: " + std::to_string(c.rate) + " Hz, " + std::to_string(c.frames) + " frames" +
+                        (c.loop ? ", loop" : ""));
+    }
+}
+
+RE_TEST(mixer_stream_end) {
+    Mixer m;
+    auto stream = make_stream(44100, 1, {1, 2, 3});
+    const std::weak_ptr<WaveStream> alive = stream;
+    const SoundHandle h = m.play(std::move(stream));
+    check(m.playing(h) && !alive.expired(), "the mixer keeps the stream");
+    const std::vector<int16_t> out = left_of(render(m, 5));
+    check(out == std::vector<int16_t>({1, 2, 3, 0, 0}), "a stream plays once, then silence: " + text(out));
+    check(!m.playing(h) && m.voice_count() == 0 && alive.expired(), "its end frees the voice and the stream");
+
+    m.play(make_stream(44100, 1, {1, 2, 3}));
+    render(m, 3);
+    check(m.voice_count() == 0, "it ends with the block that has the last frame");
+    check(m.play(make_stream(44100, 1, {})) == 0, "an empty stream does not start");
+    check(m.play(std::shared_ptr<PcmSource>()) == 0, "no source, no sound");
+    check(m.play(make_stream(44100, 1, {1}), in(4)) == 0, "no category 4");
+}
+
+RE_TEST(mixer_stream_from_file) {
+    const std::vector<int16_t> samples = ramp(5000);
+    const std::string path = re::join_path(re::executable_dir(), "mixer_stream.wav");
+    check(re::write_file(path, re::encode_wav(samples.data(), samples.size(), 1, 44100)), "file written");
+    {
+        Mixer m;
+        m.play(std::make_shared<WaveStream>(std::make_shared<const re::MappedFile>(path)));
+        check(left_of(render(m, 5000)) == samples, "streams from a mapped file");
+        auto middle = std::make_shared<WaveStream>(std::make_shared<const re::MappedFile>(path));
+        middle->decoder().seek(4000);
+        m.play(middle);
+        check(render(m, 1)[0] == 4001, "a source plays from where it stands");
+    }
+    check(re::remove_file(path), "the file is closed again");
+    bool refused = false;
+    try {
+        const WaveStream broken(std::vector<uint8_t>{1, 2, 3});
+    } catch (const std::exception&) {
+        refused = true;
+    }
+    check(refused, "no WAV file: an exception");
+}
+
+// Film sound: another thread is late.
+RE_TEST(mixer_feed) {
+    Mixer m;
+    const auto feed = std::make_shared<PcmFeed>(44100, uint16_t(1));
+    const SoundHandle h = m.play(feed, in(kMusic));
+    check(h != 0 && render(m, 4) == std::vector<int16_t>(8, 0) && m.playing(h), "empty and open: silent, still there");
+    check(feed->underruns() == 1 && feed->frames_played() == 0, "one gap per render, nothing played");
+    const int16_t first[] = {1, 2, 3, 4};
+    feed->push(first, 4);
+    check(feed->queued() == 4 && feed->frames_pushed() == 4, "waiting for the mixer");
+    std::vector<int16_t> out = left_of(render(m, 2));
+    check(out == std::vector<int16_t>({1, 2}) && feed->underruns() == 1, "comes back after push: " + text(out));
+    check(feed->queued() == 0 && feed->frames_played() == 2, "fetched 4, played 2");
+    // The last frame waits for its neighbour: the mixer needs both to calculate between them.
+    out = left_of(render(m, 4));
+    check(out == std::vector<int16_t>({3, 0, 0, 0}) && feed->underruns() == 2, "too little: " + text(out));
+    const int16_t second[] = {5, 6};
+    feed->push(second, 2);
+    feed->close();
+    feed->push(first, 4);
+    check(feed->closed() && !feed->drained() && feed->frames_pushed() == 6, "closed: takes nothing more");
+    out = left_of(render(m, 5));
+    check(out == std::vector<int16_t>({4, 5, 6, 0, 0}), "goes on without a loss: " + text(out));
+    check(feed->drained() && !m.playing(h) && feed->frames_played() == 6 && feed->underruns() == 2,
+          "drained ends the voice, that is no gap");
+    check(m.play(feed) == 0, "a drained feed does not start again");
+    bool refused = false;
+    try {
+        const PcmFeed bad(44100, 3);
+    } catch (const std::exception&) {
+        refused = true;
+    }
+    check(refused, "three channels are refused");
+}
+
+// The picture of a film follows frames_played(): it must never run ahead by what the mixer only read.
+RE_TEST(mixer_feed_played) {
+    for (const uint32_t rate : {11025u, 22050u, 44100u, 48000u}) {
+        Mixer m;
+        const auto feed = std::make_shared<PcmFeed>(rate, uint16_t(2));
+        const std::vector<int16_t> second(size_t(rate) * 2, 100);
+        feed->push(second.data(), rate);
+        m.play(feed);
+        bool behind = true;
+        uint64_t written = 0;
+        for (size_t piece = 1; written < 40000; piece = piece * 5 % 997 + 1) {
+            render(m, piece);
+            written += piece;
+            // Rounded up: at a higher rate than the output a step passes more than one frame.
+            const uint64_t heard = (written * rate + 44099) / 44100;
+            behind = behind && feed->frames_played() <= heard && feed->frames_played() + 2 >= heard;
+        }
+        check(behind, "played is what render wrote, " + std::to_string(rate) + " Hz");
+    }
+}
+
+RE_TEST(mixer_intro) {
+    {
+        Mixer m;
+        const SoundHandle h = m.play(make_stream(44100, 1, {1, 2, 3}), make_stream(44100, 1, {7, 8}), in(kMusic, true));
+        std::vector<int16_t> out = left_of(render(m, 4));
+        const std::vector<int16_t> rest = left_of(render(m, 4));
+        out.insert(out.end(), rest.begin(), rest.end());
+        check(out == std::vector<int16_t>({1, 2, 3, 7, 8, 7, 8, 7}) && m.playing(h),
+              "intro 1 2 3, then the loop 7 8 across two blocks: " + text(out));
+    }
+    // From 22050 Hz mono to 44100 Hz stereo under the same handle.
+    for (const bool loop : {true, false}) {
+        Mixer m;
+        auto intro = make_stream(22050, 1, {100, 200});
+        const std::weak_ptr<WaveStream> alive = intro;
+        const SoundHandle h = m.play(std::move(intro), make_stream(44100, 2, {1, -1, 2, -2, 3, -3}), in(kMusic, loop));
+        const std::vector<int16_t> head = render(m, 5);
+        check(head == std::vector<int16_t>({100, 100, 150, 150, 200, 200, 200, 200, 1, -1}) && m.playing(h),
+              "another rate and stereo without a gap: " + text(head));
+        check(alive.expired(), "the intro is freed when it is over");
+        const std::vector<int16_t> tail = render(m, 3);
+        const std::vector<int16_t> want =
+            loop ? std::vector<int16_t>({2, -2, 3, -3, 1, -1}) : std::vector<int16_t>({2, -2, 3, -3, 0, 0});
+        check(tail == want && m.playing(h) == loop,
+              std::string(loop ? "the second part loops: " : "without loop the voice ends: ") + text(tail));
+    }
+    {
+        // 66150 Hz: two output frames pass three of the source, so the intro ends within a step.
+        Mixer m;
+        m.play(make_stream(66150, 1, {10, 20}), make_stream(22050, 1, {100, 200, 300}), in(kMusic));
+        const std::vector<int16_t> out = left_of(render(m, 4));
+        // Third output frame: 1 source frame behind the end of the intro is a third of a frame of the second part.
+        check(out == std::vector<int16_t>({10, 20, 133, 183}), "the rest of the step counts in time: " + text(out));
+    }
+    {
+        Mixer m;
+        const SoundHandle h = m.play(make_stream(44100, 1, {1, 2}), nullptr, in(kMusic, true));
+        const std::vector<int16_t> out = left_of(render(m, 4));
+        check(out == std::vector<int16_t>({1, 2, 1, 2}) && m.playing(h), "without a second part the first one loops");
+        check(m.play(nullptr, make_stream(44100, 1, {1})) == 0, "no intro, no sound");
+    }
+    {
+        Mixer m;
+        const SoundHandle h = m.play(make_stream(44100, 1, {1, 2}), make_stream(44100, 1, {7}), in(kMusic));
+        const std::vector<int16_t> head = left_of(render(m, 2));
+        check(head == std::vector<int16_t>({1, 2}) && m.playing(h), "the intro ends with the block: the voice stays");
+        check(render(m, 1)[0] == 7 && !m.playing(h), "and goes on with the second part");
+    }
+}
+
+RE_TEST(mixer_stream_position) {
+    Mixer m;
+    const SoundHandle h = m.play(make_stream(22050, 1, std::vector<int16_t>(22050, 1)), in(kMusic, true));
+    check(m.position_ms(h) == 0, "starts at 0 ms");
+    render(m, 4410);
+    check(m.position_ms(h) == 100, "100 ms after 4410 frames (" + std::to_string(m.position_ms(h)) + ")");
+    render(m, 39689);
+    check(m.position_ms(h) == 999,
+          "999 ms at the last frame, the next round is already read (" + std::to_string(m.position_ms(h)) + ")");
+    render(m, 11027);
+    check(m.position_ms(h) == 250, "after the rewind it counts from 0 (" + std::to_string(m.position_ms(h)) + ")");
+
+    const SoundHandle song = m.play(make_stream(44100, 1, std::vector<int16_t>(4410, 1)),
+                                    make_stream(22050, 1, std::vector<int16_t>(4410, 1)));
+    render(m, 4410 + 2206);
+    check(m.position_ms(song) == 50,
+          "the part after the intro counts from its own start (" + std::to_string(m.position_ms(song)) + ")");
+}
+
+namespace {
+
+// Gives the numbers 1, 2, 3 ... in pieces, and does what a test asks for.
+class OddSource : public PcmSource {
+public:
+    uint32_t rate() const override { return 44100; }
+    uint16_t channels() const override { return 1; }
+    size_t read(int16_t* out, size_t frames) override {
+        if (given == throw_at) throw std::runtime_error("broken on purpose");
+        const size_t n = (std::min)({frames, piece, total - given});
+        for (size_t i = 0; i < n; ++i) out[i] = int16_t(++given);
+        return n;
+    }
+    bool ended() const override { return given == total; }
+    bool rewind() override {
+        ++rewinds;
+        if (!can_rewind) return false;
+        given = 0;
+        if (empty_after_rewind) total = 0;
+        return true;
+    }
+
+    size_t piece = 3, total = 1000, throw_at = SIZE_MAX, given = 0;
+    bool can_rewind = true, empty_after_rewind = false;
+    int rewinds = 0;
+};
+
+}  // namespace
+
+RE_TEST(mixer_source_rules) {
+    {
+        Mixer m;
+        const auto source = std::make_shared<OddSource>();
+        m.play(source);
+        check(left_of(render(m, 1000)) == ramp(1000) && m.voice_count() == 0, "small pieces are no gap");
+    }
+    {
+        Mixer m;
+        const auto broken = std::make_shared<OddSource>();
+        broken->throw_at = 6;
+        const SoundHandle h = m.play(broken);
+        const SoundHandle other = m.play(make_clip(44100, 1, std::vector<int16_t>(100, 1000)));
+        const std::vector<int16_t> out = left_of(render(m, 10));
+        check(!m.playing(h) && m.playing(other) && out[9] == 1000, "an exception ends only this voice: " + text(out));
+        check(broken.use_count() == 1, "and frees the source");
+    }
+    {
+        Mixer m;
+        const auto stuck = std::make_shared<OddSource>();
+        stuck->total = 2;
+        stuck->can_rewind = false;
+        const SoundHandle h = m.play(stuck, in(kMusic, true));
+        const std::vector<int16_t> out = left_of(render(m, 4));
+        check(out == std::vector<int16_t>({1, 2, 0, 0}) && !m.playing(h) && stuck->rewinds > 0,
+              "a source that cannot rewind plays once: " + text(out));
+    }
+    {
+        Mixer m;
+        const auto once = std::make_shared<OddSource>();
+        once->total = 2;
+        once->empty_after_rewind = true;
+        const SoundHandle h = m.play(once, in(kMusic, true));
+        render(m, 4);
+        check(!m.playing(h) && once->rewinds == 1, "nothing after the rewind: the voice ends instead of hanging");
+    }
+}
+
+// A source whose release calls the mixer: with the lock still held that would hang or fail.
+RE_TEST(mixer_stream_released_outside_the_lock) {
+    class Last : public OddSource {
+    public:
+        Last(Mixer& mixer, int& count) : mixer_(mixer), count_(count) {}
+        ~Last() override {
+            std::atomic<bool> free{false};
+            std::thread other([&] {
+                mixer_.voice_count();
+                free = true;
+            });
+            for (int i = 0; i < 200 && !free; ++i) re::sleep_ms(5);
+            if (free) {
+                other.join();
+                ++count_;
+            } else {
+                other.detach();  // it hangs at the lock: the test fails, but goes on
+            }
+        }
+
+    private:
+        Mixer& mixer_;
+        int& count_;
+    };
+    MixerConfig config;
+    config.max_voices = 1;
+    Mixer m(config);
+    int freed = 0;
+    const auto start = [&](size_t total = 1000) {
+        auto s = std::make_shared<Last>(m, freed);
+        s->total = total;
+        return m.play(std::move(s));
+    };
+    m.stop(start());
+    check(freed == 1, "stop");
+    start();
+    m.stop_all();
+    check(freed == 2, "stop_all");
+    start();
+    m.stop_category(kEffects);
+    check(freed == 3, "stop_category");
+    start();
+    start(5);
+    check(freed == 4, "displaced by a new voice");
+    render(m, 10);
+    check(freed == 5 && m.voice_count() == 0, "played to the end");
+    m.play(make_clip(44100, 1, {1, 2}), in(kEffects, true));
+    check(start() == 0 && freed == 6, "refused because only a loop plays");
+}
+
+RE_TEST(mixer_stream_voices) {
+    MixerConfig config;
+    config.max_voices = 1;
+    Mixer m(config);
+    const SoundHandle song = m.play(make_stream(44100, 1, ramp(10)), make_stream(44100, 1, ramp(10)), in(kMusic, true));
+    check(m.play(make_clip(44100, 1, {1})) == 0 && m.playing(song), "a looped song is not displaced during its intro");
+    m.set_gains(song, 1.0f, 0.0f);
+    m.set_category_volume(kMusic, 2.0f);
+    const std::vector<int16_t> out = render(m, 1);
+    check(out[0] == 2 && out[1] == 0, "gains and category volume count for streams");
+
+    const auto feed = std::make_shared<PcmFeed>(44100, uint16_t(1));
+    m.stop_all();
+    const SoundHandle speech = m.play(feed, in(kSpeech));
+    m.set_hold(true);
+    render(m, 10);
+    check(m.playing(speech) && feed->underruns() == 0, "a held voice reads nothing, so it has no gap");
+}
+
+// The game thread starts and stops while the thread of the sound output renders and a third one feeds.
+RE_TEST(mixer_two_threads) {
+    Mixer m;
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> blocks{0};
+    std::thread output([&] {
+        std::vector<int16_t> out(441 * 2);
+        while (!stop) {
+            m.render(out.data(), 441);
+            ++blocks;
+            re::sleep_ms(1);  // a sound output pauses too; without it the other thread hardly ever gets the lock
+        }
+    });
+    const auto feed = std::make_shared<PcmFeed>(22050, uint16_t(1));
+    const std::vector<int16_t> samples = ramp(700);
+    m.play(feed, in(kMusic, true));
+    uint64_t started = 0;
+    const double begin = re::now_seconds();
+    while (re::now_seconds() - begin < 2.0) {
+        const SoundHandle a = m.play(make_stream(22050, 1, samples), in(kEffects, started % 2 == 0));
+        const SoundHandle b = m.play(make_stream(44100, 1, samples), make_stream(11025, 2, samples), in(kMusic, true));
+        feed->push(samples.data(), samples.size());
+        m.position_ms(b);
+        if (a) ++started;
+        m.stop(b);
+        if (started % 16 == 0) m.stop_category(kEffects);
+    }
+    stop = true;
+    output.join();
+    check(started > 0 && blocks > 0 && feed->frames_played() <= feed->frames_pushed(),
+          std::to_string(started) + " started in 2 s, " + std::to_string(blocks) + " blocks");
+    m.stop_all();
+    check(m.voice_count() == 0 && feed.use_count() == 1, "all streams are freed");
 }

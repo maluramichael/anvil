@@ -47,8 +47,9 @@
 #                  window (re::Window: anvil::win32 on Windows, anvil::sdl elsewhere; link that target)
 #                  window_types (modes, options and input events of the window classes)
 #                  wire (bytes of network datagrams and clean_name, never throws)
-#   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), and the software mixer
-#                  (re/mixer.h), only built when linked
+#   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), the software mixer for
+#                  clips and streams (re/mixer.h) and sound that another thread hands over (re/pcm_feed.h), only built
+#                  when linked
 #   anvil::text    text in a font of the system (re/system_font.h) with fontconfig and FreeType, Linux only
 #                  (ANVIL_TEXT=ON), only built when linked
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
@@ -209,10 +210,11 @@ target_include_directories(re_mp3 PUBLIC include)
 target_include_directories(re_mp3 SYSTEM PRIVATE third_party/dr_libs)
 anvil_warnings(re_mp3)
 
-# WAV files (re/wave.h) and the software mixer (re/mixer.h): target_link_libraries(<target> PRIVATE anvil::audio).
-# No system library.
+# WAV files (re/wave.h), the software mixer (re/mixer.h) and sound from another thread for it (re/pcm_feed.h):
+# target_link_libraries(<target> PRIVATE anvil::audio). No system library.
 add_library(re_audio STATIC EXCLUDE_FROM_ALL
   src/mixer.cpp
+  src/pcm_feed.cpp
   src/wave.cpp)
 add_library(anvil::audio ALIAS re_audio)
 target_link_libraries(re_audio PUBLIC re_common Threads::Threads)  # re/lock.h: std::mutex outside Windows

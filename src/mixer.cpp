@@ -6,6 +6,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <string>
+#include <utility>
+
+#include "re/log.h"
 
 namespace re {
 namespace {
@@ -18,13 +23,95 @@ float limit_pan(float pan) {
     return (std::max)(-1.0f, (std::min)(1.0f, pan));
 }
 
+enum class Supply : uint8_t { Ready, Starved, Ended };
+
 }  // namespace
+
+WaveStream::WaveStream(std::shared_ptr<const MappedFile> file)
+    : file_(std::move(file)), decoder_(WaveInfo::parse(file_->view())) {}
+
+WaveStream::WaveStream(std::vector<uint8_t> bytes)
+    : bytes_(std::move(bytes)), decoder_(WaveInfo::parse({bytes_.data(), bytes_.size()})) {}
+
+// The buffer holds the frames from base_ on that were read and are not passed yet. It works without the length of the
+// source: more is read only when the read position or its neighbour for the interpolation is missing.
+class Mixer::Stream {
+public:
+    explicit Stream(std::shared_ptr<PcmSource> source)
+        : source_(std::move(source)), channels_(source_->channels()), buffer_(kRoom * channels_) {}
+
+    std::unique_ptr<Stream> next;  // follows when this one has ended
+
+    uint32_t rate() const { return source_->rate(); }
+    uint16_t channels() const { return channels_; }
+    size_t count() const { return count_; }
+    const int16_t* frame(size_t i) const { return &buffer_[i * channels_]; }
+
+    // Makes sure that the buffer holds the frame at pos (fixed point 32.32) and the one after it, if there is one. pos
+    // moves with the frames that leave the buffer in front.
+    Supply fill(uint64_t& pos, bool loop) {
+        for (;;) {
+            const size_t at = size_t(pos >> 32);
+            if (at + 1 < count_) return Supply::Ready;
+            drop((std::min)(at, count_), pos);
+            if (!source_->ended()) {
+                const size_t got = source_->read(&buffer_[count_ * channels_], kRoom - count_);
+                count_ += got;
+                if (got > 0) continue;
+                if (!source_->ended()) return Supply::Starved;
+            }
+            // A round without a single frame would never end.
+            const bool empty_round = base_ + count_ == round_;
+            if (!loop || empty_round || !source_->rewind()) return over(pos) ? Supply::Ended : Supply::Ready;
+            last_round_ = round_;
+            round_ = base_ + count_;
+        }
+    }
+
+    // Everything is played and nothing will come. Asks the source, but reads nothing.
+    bool finished(uint64_t pos) const { return over(pos) && source_->ended(); }
+
+    void report(uint64_t pos) { source_->played(passed(pos)); }
+    void report_starved() { source_->starved(); }
+
+    // In frames from the start of the round that is heard. A new round begins at most one frame after pos (the
+    // neighbour for the interpolation), so the start of the round before is enough.
+    uint64_t position(uint64_t pos) const {
+        const uint64_t at = passed(pos);
+        return at - (at >= round_ ? round_ : last_round_);
+    }
+
+private:
+    static constexpr size_t kRoom = 4096;  // frames, 93 ms at 44100 Hz
+
+    bool over(uint64_t pos) const { return size_t(pos >> 32) >= count_; }
+    // Frames of all rounds before pos. A large step may put pos behind the last frame.
+    uint64_t passed(uint64_t pos) const { return base_ + (std::min)(size_t(pos >> 32), count_); }
+
+    void drop(size_t frames, uint64_t& pos) {
+        std::copy(buffer_.begin() + std::ptrdiff_t(frames * channels_),
+                  buffer_.begin() + std::ptrdiff_t(count_ * channels_), buffer_.begin());
+        count_ -= frames;
+        base_ += frames;
+        pos -= uint64_t(frames) << 32;
+    }
+
+    std::shared_ptr<PcmSource> source_;
+    uint16_t channels_;
+    std::vector<int16_t> buffer_;
+    size_t count_ = 0;         // frames in the buffer
+    uint64_t base_ = 0;        // frames of all rounds before the buffer
+    uint64_t round_ = 0;       // where the newest round begins, counted like base_
+    uint64_t last_round_ = 0;  // where the one before it began
+};
 
 Mixer::Mixer(const MixerConfig& config) : config_(config) {
     if (config_.rate == 0) config_.rate = 44100;
     config_.categories = (std::max)(1, (std::min)(32, config_.categories));
     category_volume_.assign(size_t(config_.categories), 1.0f);
 }
+
+Mixer::~Mixer() = default;
 
 Mixer::Voice* Mixer::find(SoundHandle h) {
     for (Voice& v : voices_)
@@ -41,23 +128,49 @@ const Mixer::Voice* Mixer::find(SoundHandle h) const {
 SoundHandle Mixer::play(std::shared_ptr<const SoundClip> clip, const SoundParams& params) {
     if (!clip || clip->frames() == 0 || clip->rate == 0 || clip->channels > 2 || !has_category(params.category))
         return 0;
+    Voice v;
+    v.step = step_of(clip->rate);
+    Streams gone;
     const LockGuard guard(lock_);
     if (once_per_frame_ && !params.loop && has_bit(config_.once_per_frame, params.category)) {
         if (std::find(started_.begin(), started_.end(), clip.get()) != started_.end()) return 0;
         started_.push_back(clip.get());
     }
+    v.clip = std::move(clip);
+    return add(std::move(v), params, gone);
+}
+
+SoundHandle Mixer::play(std::shared_ptr<PcmSource> source, const SoundParams& params) {
+    return play(std::move(source), nullptr, params);
+}
+
+SoundHandle Mixer::play(std::shared_ptr<PcmSource> intro, std::shared_ptr<PcmSource> then, const SoundParams& params) {
+    const auto usable = [](const PcmSource& s) { return s.rate() != 0 && s.channels() >= 1 && s.channels() <= 2; };
+    if (!intro || !usable(*intro) || intro->ended() || !has_category(params.category)) return 0;
+    if (then && !usable(*then)) return 0;
+    Voice v;
+    v.step = step_of(intro->rate());
+    v.stream = std::make_unique<Stream>(std::move(intro));
+    if (then && !then->ended()) v.stream->next = std::make_unique<Stream>(std::move(then));
+    Streams gone;
+    const LockGuard guard(lock_);
+    return add(std::move(v), params, gone);
+}
+
+SoundHandle Mixer::add(Voice v, const SoundParams& params, Streams& gone) {
     if (voices_.size() >= config_.max_voices) {
         auto it = std::find_if(voices_.begin(), voices_.end(),
-                               [this](const Voice& v) { return !v.loop && has_bit(config_.evictable, v.category); });
-        if (it == voices_.end()) return 0;
+                               [this](const Voice& o) { return !o.loop && has_bit(config_.evictable, o.category); });
+        if (it == voices_.end()) {
+            take_stream(v, gone);
+            return 0;
+        }
+        take_stream(*it, gone);
         voices_.erase(it);
     }
-    Voice v;
     v.handle = next_handle_++;
     if (next_handle_ == 0) next_handle_ = 1;
     v.category = params.category;
-    v.step = (uint64_t(clip->rate) << 32) / config_.rate;
-    v.clip = std::move(clip);
     v.volume = params.volume;
     v.pan = limit_pan(params.pan);
     v.loop = params.loop;
@@ -65,22 +178,33 @@ SoundHandle Mixer::play(std::shared_ptr<const SoundClip> clip, const SoundParams
     return voices_.back().handle;
 }
 
+void Mixer::take_stream(Voice& v, Streams& gone) {
+    if (v.stream) gone.push_back(std::move(v.stream));
+}
+
+template <class Match>
+void Mixer::remove_voices(Match match, Streams& gone) {
+    for (Voice& v : voices_)
+        if (match(v)) take_stream(v, gone);
+    voices_.erase(std::remove_if(voices_.begin(), voices_.end(), match), voices_.end());
+}
+
 void Mixer::stop(SoundHandle h) {
+    Streams gone;
     const LockGuard guard(lock_);
-    voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [h](const Voice& v) { return v.handle == h; }),
-                  voices_.end());
+    remove_voices([h](const Voice& v) { return v.handle == h; }, gone);
 }
 
 void Mixer::stop_all() {
+    Streams gone;
     const LockGuard guard(lock_);
-    voices_.clear();
+    remove_voices([](const Voice&) { return true; }, gone);
 }
 
 void Mixer::stop_category(int category) {
+    Streams gone;
     const LockGuard guard(lock_);
-    voices_.erase(
-        std::remove_if(voices_.begin(), voices_.end(), [category](const Voice& v) { return v.category == category; }),
-        voices_.end());
+    remove_voices([category](const Voice& v) { return v.category == category; }, gone);
 }
 
 bool Mixer::playing(SoundHandle h) const {
@@ -121,7 +245,9 @@ void Mixer::set_gains(SoundHandle h, float left, float right) {
 int Mixer::position_ms(SoundHandle h) const {
     const LockGuard guard(lock_);
     const Voice* v = h ? find(h) : nullptr;
-    return v ? int((v->pos >> 32) * 1000 / v->clip->rate) : -1;
+    if (!v) return -1;
+    if (v->stream) return int(v->stream->position(v->pos) * 1000 / v->stream->rate());
+    return int((v->pos >> 32) * 1000 / v->clip->rate);
 }
 
 void Mixer::set_master_volume(float v) {
@@ -154,15 +280,19 @@ void Mixer::next_frame() {
     started_.clear();
 }
 
+Mixer::Gains Mixer::gains_of(const Voice& v) const {
+    const float cat = category_volume_[size_t(v.category)];
+    if (v.direct) return {v.left * cat, v.right * cat};
+    // Linear balance: the middle plays both sides fully, all the way left only the left one.
+    return {v.volume * cat * (std::min)(1.0f, 1.0f - v.pan), v.volume * cat * (std::min)(1.0f, 1.0f + v.pan)};
+}
+
 bool Mixer::mix_voice(Voice& v, size_t frames) {
     const SoundClip& c = *v.clip;
     const size_t n = c.frames();
     const uint64_t end = uint64_t(n) << 32;
     const size_t ch = c.channels;
-    const float cat = category_volume_[size_t(v.category)];
-    // Linear balance: the middle plays both sides fully, all the way left only the left one.
-    const float gl = v.direct ? v.left * cat : v.volume * cat * (std::min)(1.0f, 1.0f - v.pan);
-    const float gr = v.direct ? v.right * cat : v.volume * cat * (std::min)(1.0f, 1.0f + v.pan);
+    const Gains gain = gains_of(v);
     const float scale = 1.0f / 4294967296.0f;
     for (size_t i = 0; i < frames; ++i) {
         if (v.pos >= end) {
@@ -178,22 +308,74 @@ bool Mixer::mix_voice(Voice& v, size_t frames) {
         const int16_t* pb = &c.samples[b * ch];
         const float l = pa[0] + (pb[0] - pa[0]) * t;
         const float r = ch == 2 ? pa[1] + (pb[1] - pa[1]) * t : l;
-        mix_[i * 2] += l * gl;
-        mix_[i * 2 + 1] += r * gr;
+        mix_[i * 2] += l * gain.left;
+        mix_[i * 2 + 1] += r * gain.right;
         v.pos += v.step;
     }
     return v.pos < end || v.loop;
 }
 
+bool Mixer::mix_stream(Voice& v, size_t frames, Streams& gone) {
+    const Gains gain = gains_of(v);
+    const float scale = 1.0f / 4294967296.0f;
+    for (size_t i = 0; i < frames; ++i) {
+        Supply supply = v.stream->fill(v.pos, v.loop && !v.stream->next);
+        if (supply == Supply::Ended && v.stream->next) {
+            // Without a gap: the part of the step that reaches beyond the end counts at the rate of the next stream.
+            const uint64_t rest = v.pos - (uint64_t(v.stream->count()) << 32);
+            v.stream->report(v.pos);
+            std::unique_ptr<Stream> next = std::move(v.stream->next);
+            v.pos = rest * next->rate() / v.stream->rate();
+            v.step = step_of(next->rate());
+            take_stream(v, gone);
+            v.stream = std::move(next);
+            supply = v.stream->fill(v.pos, v.loop);
+        }
+        if (supply == Supply::Starved) v.stream->report_starved();
+        if (supply != Supply::Ready) {
+            v.stream->report(v.pos);
+            return supply == Supply::Starved;
+        }
+        const Stream& s = *v.stream;
+        const size_t a = size_t(v.pos >> 32);
+        const float t = float(uint32_t(v.pos)) * scale;
+        const int16_t* pa = s.frame(a);
+        const int16_t* pb = a + 1 < s.count() ? s.frame(a + 1) : pa;
+        const float l = pa[0] + (pb[0] - pa[0]) * t;
+        const float r = s.channels() == 2 ? pa[1] + (pb[1] - pa[1]) * t : l;
+        mix_[i * 2] += l * gain.left;
+        mix_[i * 2 + 1] += r * gain.right;
+        v.pos += v.step;
+    }
+    v.stream->report(v.pos);
+    return v.loop || v.stream->next || !v.stream->finished(v.pos);
+}
+
 void Mixer::render(int16_t* stereo_out, size_t frames) {
+    Streams gone;
+    std::vector<std::string> errors;
+    render_locked(stereo_out, frames, gone, errors);
+    for (const std::string& e : errors) log_line("mixer: a stream broke off: %s", e.c_str());
+}
+
+void Mixer::render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std::vector<std::string>& errors) {
     const LockGuard guard(lock_);
     mix_.assign(frames * 2, 0.0f);
     for (size_t i = 0; i < voices_.size();) {
-        if (hold_ && has_bit(config_.held, voices_[i].category)) {
-            ++i;
-        } else if (mix_voice(voices_[i], frames)) {
+        Voice& v = voices_[i];
+        bool on = true;
+        if (!hold_ || !has_bit(config_.held, v.category)) {
+            try {
+                on = v.stream ? mix_stream(v, frames, gone) : mix_voice(v, frames);
+            } catch (const std::exception& e) {
+                on = false;
+                errors.emplace_back(e.what());
+            }
+        }
+        if (on) {
             ++i;
         } else {
+            take_stream(v, gone);
             voices_.erase(voices_.begin() + std::ptrdiff_t(i));
         }
     }

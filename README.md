@@ -53,7 +53,8 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/window_types.h` (window modes and options, input events, display modes; no SDL, no `<windows.h>`) |
 |  | `re/wire.h` (`re::net::WireWriter`, `WireReader`, `clean_name`: bytes of network datagrams, never throws) |
 | `anvil::audio` | `re/wave.h` (WAV with PCM and IMA ADPCM, mono or stereo: `WaveInfo`, streaming `WaveDecoder`, `decode_wave`, `encode_wav`, one `ImaState` for every ADPCM container) |
-|  | `re/mixer.h` (software mixer: many clips at once to 16 bit stereo, volume, pan, loop, categories with their own volume, voice limit, peaks; no device needed) |
+|  | `re/mixer.h` (software mixer: many clips and streams at once to 16 bit stereo; a stream is any `PcmSource`, for a WAV file `WaveStream`, on request with an intro before the loop; volume, pan, loop, categories with their own volume, voice limit, peaks; no device needed) |
+|  | `re/pcm_feed.h` (`PcmFeed`: a stream that another thread fills, such as the sound of a film; counts what was played and every gap) |
 | `anvil::text` | `re/system_font.h` (`re::SystemFont`: text in a font of the system, width and coverage pixel by pixel). Linux only so far, with fontconfig and FreeType (`-DANVIL_TEXT=ON`). |
 | `anvil::video` | `re/smacker.h` (Smacker films, SMK2 and SMK4: `parse_smacker_header`, `SmackerDecoder` frame by frame with ring frame, 8 bit indices and a palette; sound of up to seven tracks as 16 bit PCM, per frame through a callback or a whole track with `decode_audio`; `find_smacker_movies` for several films in one file) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
