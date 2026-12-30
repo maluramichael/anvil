@@ -76,18 +76,19 @@ Shown read(D3d9Presenter& presenter) {
     return shown;
 }
 
-// Every pixel is where re/viewport.h puts it, with black around the picture.
-void check_exact(D3d9Presenter& presenter, bool integer, const std::string& what) {
+// Every pixel of the square picture is where re/viewport.h puts it, with black around it.
+void check_exact(D3d9Presenter& presenter, const std::vector<std::uint32_t>& picture, int size, bool integer,
+                 const std::string& what) {
     const Shown shown = read(presenter);
-    const re::ViewRect r = re::fit_view(4, 4, shown.w, shown.h, integer);
+    const re::ViewRect r = re::fit_view(size, size, shown.w, shown.h, integer);
     int wrong = 0;
     for (int py = 0; py < shown.h; ++py) {
         for (int px = 0; px < shown.w; ++px) {
             std::uint32_t want = kBlack;
             if (px >= r.x && py >= r.y && px < r.x + r.w && py < r.y + r.h) {
                 int x = 0, y = 0;
-                re::window_to_image(r, 4, 4, px, py, x, y);
-                want = kPicture[std::size_t(y) * 4 + std::size_t(x)] | 0xFF000000;
+                re::window_to_image(r, size, size, px, py, x, y);
+                want = picture[std::size_t(y) * std::size_t(size) + std::size_t(x)] | 0xFF000000;
             }
             wrong += shown.at(px, py) != want;
         }
@@ -138,7 +139,7 @@ RE_TEST(present_d3d9_picture) {
     check(!presenter.present(nullptr, 4, 4) && !presenter.present(kPicture.data(), 0, 4), "no picture, nothing shown");
 
     check(show(presenter), "shown");
-    check_exact(presenter, false, "fitted");
+    check_exact(presenter, kPicture, 4, false, "fitted");
     const Shown shown = read(presenter);
     const re::ViewRect r = re::fit_view(4, 4, shown.w, shown.h, false);
     check(shown.at(r.x, 0) == kRed && shown.at(r.x + r.w - 1, 0) == kGreen && shown.at(r.x, shown.h - 1) == kBlue &&
@@ -159,8 +160,12 @@ RE_TEST(present_d3d9_options) {
     D3d9PresentOptions options = without_vsync();
     options.integer_scale = true;
     presenter.set_options(options);
-    check(show(presenter), "shown with a whole factor");
-    check_exact(presenter, true, "whole factor");
+    // Factor 8, every pixel has another colour. Not 64 with the small picture: the device of the CI machines finds the
+    // edge of a texel less exactly than to 1/128, half a window pixel there.
+    std::vector<std::uint32_t> fine(std::size_t(32) * 32);
+    for (std::size_t i = 0; i < fine.size(); ++i) fine[i] = std::uint32_t(i * 0x1F3D5B + 0x204060);
+    check(presenter.present(fine.data(), 32, 32), "shown with a whole factor");
+    check_exact(presenter, fine, 32, true, "whole factor");
     check(read(presenter).at(160, 256) == kBlack, "a whole factor leaves the last line free");
 
     options.blur_borders = true;
@@ -224,7 +229,7 @@ RE_TEST(present_d3d9_resized) {
     check(show(presenter), "shown in the new size");
     const Shown shown = read(presenter);
     check(shown.w == client.right && shown.h == client.bottom && shown.w != 320, "the picture has the new size");
-    check_exact(presenter, false, "new size");
+    check_exact(presenter, kPicture, 4, false, "new size");
 }
 
 RE_TEST(present_d3d9_lost_device) {
@@ -247,7 +252,7 @@ RE_TEST(present_d3d9_lost_device) {
 
     ScriptedCalls::reset = D3D_OK;
     check(show(presenter) && ScriptedCalls::resets == 2, "the device is back");
-    check_exact(presenter, false, "after the reset");
+    check_exact(presenter, kPicture, 4, false, "after the reset");
     check(show(presenter) && ScriptedCalls::resets == 2, "one reset is enough");
 }
 
