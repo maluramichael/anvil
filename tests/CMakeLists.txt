@@ -8,6 +8,7 @@ add_executable(anvil_test
   test_common.cpp
   test_key_names.cpp
   test_bytes.cpp
+  test_clock_os.cpp
   test_deflate.cpp
   test_inflate.cpp
   test_launcher.cpp

@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.26.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.27.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -14,6 +14,7 @@
 #                  background
 #                  bytes (checked reading of little-endian data)
 #                  com_ptr
+#                  clock (milliseconds, monotonic seconds, sleep, process id)
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  deflate (writes zlib streams without zlib)
 #                  inflate (deflate and zlib streams without zlib, CRC-32, Adler-32)
@@ -24,6 +25,7 @@
 #                  log
 #                  mem_limit
 #                  menu
+#                  os (the types, key codes and calls of <windows.h> everywhere, the command line in UTF-8)
 #                  perf
 #                  scale
 #                  sim_math (angle functions with the same bits on Windows, macOS and Linux)
@@ -51,7 +53,7 @@
 #                  (re/win32/audio_output.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.26.0 LANGUAGES CXX)
+project(anvil VERSION 0.27.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -96,17 +98,22 @@ function(anvil_warnings target)
 endfunction()
 
 add_library(re_common STATIC
+  src/clock.cpp
   src/deflate.cpp
   src/inflate.cpp
   src/key_names.cpp
   src/log.cpp
   src/mod_manifest.cpp
+  src/os.cpp
   src/perf.cpp
   src/video_recorder.cpp
   src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv
+if(WIN32)
+  target_link_libraries(re_common PUBLIC shell32)  # re/os.h: CommandLineToArgvW
+endif()
 anvil_warnings(re_common)
 
 # Lua host for mods: target_link_libraries(<target> PRIVATE anvil::lua). Without that neither Lua nor the host is built
