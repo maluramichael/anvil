@@ -1613,9 +1613,10 @@ struct Pass {
             add(id, b, [im, answer, question] {
                 if (question) im->answer = answer;
                 if (im->dialogs.empty()) return;
-                const std::string back = im->dialogs.front().back;
+                const Dialog closed = im->dialogs.front();
                 im->dialogs.pop_front();
-                im->focus = im->dialogs.empty() ? back : "dlg:0";
+                im->focus = im->dialogs.empty() ? closed.back : "dlg:0";
+                if (answer == 1 && closed.act) closed.act();
             });
         }
         c.restore();

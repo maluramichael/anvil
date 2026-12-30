@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "re/clock.h"
 #include "re/launcher/command.h"
 #include "re/log.h"
 
@@ -471,6 +472,8 @@ bool Launcher::report(const std::vector<Problem>& problems) {
 }
 
 bool Launcher::play(const std::vector<std::string>& extra) {
+    // Pressed again while the launcher is about to close: the game is already starting, a second one is not wanted.
+    if (game_ended_ && !game_ended_() && close_after_play()) return true;
     const std::string blocker = play_blocker();
     if (!blocker.empty()) {
         notify(Severity::Error, blocker);
@@ -485,6 +488,8 @@ bool Launcher::play(const std::vector<std::string>& extra) {
     if (switches_.background) {
         r.wait = r.inherit_output = true;
         r.timeout_ms = kBackgroundTimeoutMs;
+    } else {
+        r.watch = start_watch_ms > 0;
     }
     re::log_line("%s: %s %s", info.id.c_str(), r.exe.c_str(), join_command_line(r.args).c_str());
     const RunResult result = run_engine(r);
@@ -497,12 +502,38 @@ bool Launcher::play(const std::vector<std::string>& extra) {
         notify(Severity::Error, tr("The game did not end in time."));
         return false;
     }
-    if (!switches_.background && close_after_play()) view_.close();
+    if (switches_.background) return true;
+    game_ended_ = result.ended;
+    watch_until_ = re::now_seconds() + start_watch_ms / 1000.0;
+    if (!game_ended_ && close_after_play()) view_.close();
     return true;
 }
 
+void Launcher::tick(bool busy) {
+    if (!game_ended_) return;
+    const std::optional<int> code = game_ended_();
+    if (!code && re::now_seconds() < watch_until_) return;
+    game_ended_ = nullptr;
+    if (code && *code != 0)
+        start_failed(*code);
+    else if (!busy && !unsaved() && close_after_play())  // stays open for a person who went on working in it
+        view_.close();
+}
+
+void Launcher::start_failed(int exit_code) {
+    engine_exit_code_ = exit_code;
+    re::log_line("%s: the game ended right after the start, exit code %d", info.id.c_str(), exit_code);
+    if (info.log_file.empty()) {
+        notify(Severity::Error, tr("The game ended right after the start."));
+        return;
+    }
+    const std::string path = re::data_file(info.id, dir_, info.log_file);
+    view_.offer(Severity::Error, tr("The game ended right after the start. The log says why: %1", {path}),
+                tr("Open the log"), [path] { open_path(path); });
+}
+
 bool Launcher::may_close() {
-    if (switches_.background || (!model.dirty() && !(use_mods_ && mods.dirty()))) return true;
+    if (switches_.background || !unsaved()) return true;
     const int answer = choose(tr("Save the changes?"), {tr("Save"), tr("Discard"), tr("Cancel")}, 2);
     return answer == 1 || (answer == 0 && save());
 }

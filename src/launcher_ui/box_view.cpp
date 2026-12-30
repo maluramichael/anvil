@@ -112,6 +112,10 @@ void add_german(Texts& texts) {
         {"Command line", "Befehlszeile"},
         {"This key cannot be used.", "Diese Taste geht nicht."},
         {"Type it like 1600 x 1000.", "So tippen: 1600 x 1000."},
+        {"The game ended right after the start.", "Das Spiel hat sich gleich nach dem Start beendet."},
+        {"The game ended right after the start. The log says why: %1",
+         "Das Spiel hat sich gleich nach dem Start beendet. Der Grund steht im Protokoll: %1"},
+        {"Open the log", "Protokoll öffnen"},
         {"Wait until this is done.", "Bitte warten, bis das fertig ist."},
         {"%1 is also used by %2.", "%1 ist auch bei %2 belegt."},
         {"Stopped.", "Angehalten."},
@@ -223,6 +227,16 @@ void BoxView::Impl::say(const std::string& text, bool bad) {
     note = text;
     note_bad = bad;
     note_left = kNoteSeconds;
+    dirty = true;
+}
+
+// Behind the ones that are already open.
+void BoxView::Impl::add_dialog(Dialog dialog) {
+    dialog.back = dialogs.empty() ? focus : dialogs.back().back;
+    dialogs.push_back(std::move(dialog));
+    focus = "dlg:0";
+    open.clear();
+    end_edit();
     dirty = true;
 }
 
@@ -488,6 +502,7 @@ BoxView::~BoxView() {
 void BoxView::attach(Launcher& launcher) {
     impl_->launcher = &launcher;
     add_german(launcher.texts);
+    launcher.start_watch_ms = kStartWatchMs;
     impl_->dirty = true;
 }
 
@@ -564,6 +579,7 @@ void BoxView::tick(double seconds) {
         m.dirty = true;  // the disc and its text
         if (m.job->done) m.finish_job();
     }
+    if (m.launcher) m.launcher->tick(m.busy());
 }
 
 void BoxView::set_motion(bool on) {
@@ -978,16 +994,22 @@ void BoxView::message(Severity severity, const std::string& text) {
         m.inbox.push_back([this, severity, text] { message(severity, text); });
         return;
     }
-    if (severity == Severity::Error) {
-        const std::string back = m.dialogs.empty() ? m.focus : m.dialogs.back().back;
-        m.dialogs.push_back({m.tr("Problem"), text, {m.tr("Close")}, true, false, 0, back});
-        m.focus = "dlg:0";
-        m.open.clear();
-        m.end_edit();
-        m.dirty = true;
-    } else {
+    if (severity == Severity::Error)
+        m.add_dialog({m.tr("Problem"), text, {m.tr("Close")}, true, false, 0, ""});
+    else
         m.say(text, severity == Severity::Warning);
+}
+
+void BoxView::offer(Severity severity, const std::string& text, const std::string& action,
+                    const std::function<void()>& act) {
+    Impl& m = *impl_;
+    if (std::this_thread::get_id() != m.ui_thread) {
+        std::lock_guard<std::mutex> guard(m.inbox_lock);
+        m.inbox.push_back([this, severity, text, action, act] { offer(severity, text, action, act); });
+        return;
     }
+    const bool error = severity == Severity::Error;
+    m.add_dialog({m.tr(error ? "Problem" : "Done"), text, {m.tr("Close"), action}, error, false, 0, "", act});
 }
 
 int BoxView::ask(const std::string& question, const std::vector<std::string>& answers, int fallback) {

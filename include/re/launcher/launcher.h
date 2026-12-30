@@ -39,7 +39,13 @@ struct Info {
     std::string env_prefix;            // "GRUNTZ": GRUNTZ_BACKGROUND, set for the engine too
     std::vector<std::string> engines;  // exe names beside the launcher without ".exe", the first that exists wins
     bool ansi_paths = false;           // the engine opens files with the ANSI functions of Windows
+    // The game's log, shown when the game ends right after the start: an absolute path, or a name that is looked up
+    // with re::data_file(id, <folder of the launcher>, log_file). Empty: no path is shown.
+    std::string log_file{};
 };
+
+// How long the launcher watches the game after Play before it closes itself, see Launcher::start_watch_ms.
+constexpr int kStartWatchMs = 10000;
 
 struct IniSpec {
     std::string id;          // IniRef::ini
@@ -79,6 +85,11 @@ public:
                              const std::string& start) = 0;
     virtual bool screenshot(const std::string& file) = 0;  // the picture of the window, without showing it
     virtual void close() = 0;
+    // A message with a button that does something. A view without such a button shows the plain sentence.
+    virtual void offer(Severity severity, const std::string& text, const std::string& /*action*/,
+                       const std::function<void()>& /*act*/) {
+        message(severity, text);
+    }
 };
 
 // The launcher's own texts; a game adds its labels and may replace any of them. Keys are the English texts.
@@ -132,6 +143,13 @@ public:
     virtual bool may_close();                                                // asks about unsaved changes
     bool install_mod(const std::string& zip, Progress* progress = nullptr);  // progress: from a worker thread
     void reset_defaults(const std::string& page = "*");
+
+    // Play watches the game for this time and only then closes the launcher: a game that ends with an error meanwhile
+    // gets a message instead. 0: closes at once. Only for a view that calls tick() from its loop; BoxView does and sets
+    // kStartWatchMs.
+    int start_watch_ms = 0;
+    // busy: an action runs on another thread, so the launcher must not close now.
+    void tick(bool busy = false);
 
     Status status();  // the line under the Play button
     // The label of `c` as a message about it and `other` names it: with the group if the two are in different ones
@@ -206,6 +224,8 @@ private:
     int choose(const std::string& question, const std::vector<std::string>& answers, int fallback);
     void rescan_mods();
     bool report(const std::vector<Problem>& problems);
+    bool unsaved() const { return model.dirty() || (use_mods_ && mods.dirty()); }
+    void start_failed(int exit_code);
     std::vector<Preset> presets(const std::vector<std::string>& args);
 
     View& view_;
@@ -215,6 +235,8 @@ private:
     FolderState folder_state_;
     bool use_mods_ = false;
     int engine_exit_code_ = 0;
+    std::function<std::optional<int>()> game_ended_;  // while the game is watched, see RunResult::ended
+    double watch_until_ = 0;                          // re::now_seconds()
 };
 
 }  // namespace re::launcher

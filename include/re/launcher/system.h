@@ -5,6 +5,8 @@
 // nothing above Windows XP.
 #pragma once
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,8 +40,8 @@ using re::executable_dir;
 std::vector<std::string> process_arguments(int argc, char** argv);
 std::string env_value(const std::string& name);
 void set_env(const std::string& name, const std::string& value);  // inherited by started programs
-using re::user_dir;  // for settings if the program folder is read-only
-std::string system_language();  // "de", "en", ...
+using re::user_dir;                                               // for settings if the program folder is read-only
+std::string system_language();                                    // "de", "en", ...
 
 using re::from_ansi;
 using re::to_ansi;
@@ -52,6 +54,7 @@ struct Run {
     bool capture = false;         // collect stdout and stderr (implies wait)
     bool inherit_output = false;  // hand down the own stdout and stderr (unattended runs)
     int timeout_ms = 0;           // with wait: kill after this time, 0: no limit
+    bool watch = false;           // without wait: RunResult::ended tells later whether the program still runs
 };
 
 struct RunResult {
@@ -60,6 +63,9 @@ struct RunResult {
     int exit_code = -1;
     std::string error;  // why it did not start, from the system
     std::string output;
+    // With watch: nothing while the program runs, then its exit code (-1 after a signal). Returns at once and never
+    // ends the program, letting go of it does not either.
+    std::function<std::optional<int>()> ended{};
 };
 
 RunResult run(const Run& r);

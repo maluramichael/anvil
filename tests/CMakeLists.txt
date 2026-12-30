@@ -15,6 +15,7 @@ add_executable(anvil_test
   test_inflate.cpp
   test_ini.cpp
   test_launcher.cpp
+  test_launcher_start.cpp
   test_launcher_ui.cpp
   test_lobby.cpp
   test_lobby_protocol.cpp
@@ -42,6 +43,13 @@ target_link_libraries(anvil_test PRIVATE
   re_lua_host
   re_mp3
   re_video)
+# The "game" that test_launcher_start.cpp starts.
+add_executable(anvil_test_game launcher_start_game.cpp)
+target_include_directories(anvil_test_game PRIVATE ../include)
+target_link_libraries(anvil_test_game PRIVATE re_common)
+anvil_warnings(anvil_test_game)
+add_dependencies(anvil_test anvil_test_game)
+target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_GAME_DIR="$<TARGET_FILE_DIR:anvil_test_game>")
 # The pictures of the launcher view; ANVIL_UPDATE_PICTURES=1 writes them anew.
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures"
   ANVIL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")

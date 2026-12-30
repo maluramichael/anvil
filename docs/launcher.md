@@ -95,7 +95,8 @@ has no control. The test names the developer switches that stay on the command l
   that passes `check_folder()`. A found folder is remembered with the first save, a `-data` folder is not.
   Helpers: `find_nocase`, `missing_file`, `gog_path`, `setup_entry`, `registry_value`, `steam_game`.
 - **Start**: the engine beside the launcher, working folder the launcher's, no console window. A failed start is
-  reported with the system's reason. In background mode Play waits (5 minutes at most) and returns the engine's
+  reported with the system's reason, a game that ends at once with a sentence
+  ([below](#when-the-game-ends-at-once)). In background mode Play waits (5 minutes at most) and returns the engine's
   exit code.
 - **Mods**: folders with `mod.ini`, order and on/off in `load_order.txt` (top line wins, `# folder` is off).
   Missing folders and mods that need a newer engine or script API are marked. File conflicts by default. The list
@@ -108,6 +109,44 @@ has no control. The test names the developer switches that stay on the command l
   Views pass labels through `launcher.texts()`.
 - **Unattended**: with `-background` (or `<PREFIX>_BACKGROUND=1`, handed on to the engine) no dialog opens and no
   ini or load order is read or written, except the file named with `-ini` and files with `read_unattended`.
+
+## Where files go
+
+`re/user_dir.h` (in `anvil::core`, so the game itself needs no launcher) says where settings and the log go when the
+program folder cannot be written: installed under Program Files, a read-only medium. **Launcher and game pass the same
+id, `Info::id`**, so both mean the same folder.
+
+| Function | Gives |
+|---|---|
+| `re::user_dir(id)` | `%APPDATA%\id`, `~/Library/Application Support/id`, elsewhere `$XDG_CONFIG_HOME/id` or `~/.config/id` |
+| `re::dir_writable(dir)` | whether a file can be created there (it tries) |
+| `re::data_dir(id, program_dir)` | the folder to **write** to: `program_dir`, else the user folder, which is created then |
+| `re::data_file(id, program_dir, name)` | the file to **read**: the one in the user folder if it exists, else the one beside the program |
+| `re::choose_data_dir(program_dir, user_dir, writable)` | the rule behind `data_dir`, without touching the disk |
+
+A file in the user folder keeps winning when the program folder can be written again. So a program that changes a file
+writes it back to where `data_file` found it, as `Launcher::save` does, and takes `data_dir` when that fails or the file
+is new.
+
+Only for files that would lie beside the program and cannot. Saves that already have a place in a user folder stay
+there, whatever folder that is: such a game passes that folder itself, and nothing of the players is moved.
+
+## When the game ends at once
+
+After Play the launcher watches the game for ten seconds (`kStartWatchMs`) before it closes itself. The window goes on
+working meanwhile, and the game is never ended by the watch.
+
+- The game ends in that time with an exit code other than 0: the launcher stays open and says "The game ended right
+  after the start. The log says why: ..." with the button "Open the log". `engine_exit_code()` returns the code.
+- `Info::log_file` names the log: an absolute path, or a name that is looked up with `re::data_file`. If it is empty, the
+  sentence is only "The game ended right after the start."
+- The game ends with 0 or still runs: the launcher closes if `close_after_play()` says so. It stays open if the person
+  changed something in it meanwhile or an action still runs.
+- Play pressed again in that time starts no second game, unless the launcher stays open after Play anyway.
+
+Unattended runs wait for the game as before. `-play` without `-background` opens no window and does not watch.
+
+A game that overrides `run_engine` hands on `Run::watch` and `RunResult::ended`, else the launcher closes at once.
 
 ## Switches of every launcher
 
@@ -147,7 +186,9 @@ Exit codes: 0 ok, 1 failed, 2 bad arguments, 3 no usable game data.
 
 The view draws `model` and `mods`, calls `set`, `press`, `save`, `play`, `may_close` and `install_mod`, and
 implements `View`: `refresh`, `show`, `message`, `ask`, `pick`, `screenshot`, `close`. Layout, fonts, colours, icon,
-key capture and the worker thread for `long_running` buttons are its job. anvil ships one: [launcher-ui.md](launcher-ui.md).
+key capture and the worker thread for `long_running` buttons are its job. `offer` (a message with a button) is optional,
+the default shows the plain sentence. A view that calls `Launcher::tick()` from its loop sets `start_watch_ms`; without
+that the launcher closes right after Play. anvil ships one: [launcher-ui.md](launcher-ui.md).
 `status()` is the line under Play, `command_preview()` the command line.
 
 ## Coverage of the existing launchers

@@ -52,7 +52,8 @@ struct Dialog {
     bool error = false;
     bool question = false;  // ask() waits for it
     int fallback = 0;
-    std::string back;  // what had the focus before
+    std::string back;             // what had the focus before
+    std::function<void()> act{};  // of the second button, see BoxView::offer
 };
 
 // A long running action on its own thread.
@@ -147,6 +148,7 @@ struct BoxView::Impl {
     int top_layer() const;
     const Item* item(const std::string& id) const;
     void say(const std::string& text, bool bad);
+    void add_dialog(Dialog dialog);
     void go(bool to_page, const std::string& page_id);
     void leave_page();  // back to the main view, the focus on the page's piece
     void focus_first();

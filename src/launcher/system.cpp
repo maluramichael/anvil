@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
@@ -136,7 +137,16 @@ RunResult run(const Run& r) {
         if (GetExitCodeProcess(pi.hProcess, &exit_code)) result.exit_code = static_cast<int>(exit_code);
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    if (r.watch && !r.wait && !r.capture) {
+        const std::shared_ptr<void> process(pi.hProcess, [](HANDLE h) { CloseHandle(h); });
+        result.ended = [process]() -> std::optional<int> {
+            DWORD exit_code = 0;
+            if (WaitForSingleObject(process.get(), 0) != WAIT_OBJECT_0) return std::nullopt;
+            return GetExitCodeProcess(process.get(), &exit_code) ? static_cast<int>(exit_code) : -1;
+        };
+    } else {
+        CloseHandle(pi.hProcess);
+    }
     if (read_end) CloseHandle(read_end);
     return result;
 }
@@ -169,7 +179,7 @@ RunResult run(const Run& r) {
         return result;
     }
     fcntl(failed[1], F_SETFD, FD_CLOEXEC);  // closes by itself when exec works
-    // ponytail: a program that is not waited for stays a zombie until the launcher ends, which is right after Play.
+    // ponytail: a program that is not waited for stays a zombie until the launcher ends, which is soon after Play.
     const pid_t pid = fork();
     if (pid == 0) {
         std::vector<std::string> all = r.args;
@@ -228,6 +238,14 @@ RunResult run(const Run& r) {
         if (WIFEXITED(status)) result.exit_code = WEXITSTATUS(status);
     }
     if (r.capture) close(out[0]);
+    if (result.started && r.watch && !r.wait && !r.capture) {
+        // The system hands out the status only once, so it is kept.
+        result.ended = [pid, code = std::optional<int>()]() mutable {
+            int status = 0;
+            if (!code && waitpid(pid, &status, WNOHANG) == pid) code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+            return code;
+        };
+    }
     return result;
 }
 

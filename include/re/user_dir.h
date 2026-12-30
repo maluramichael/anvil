@@ -27,9 +27,9 @@ std::string choose_data_dir(const std::string& program_dir, const std::string& u
 // The folder to write to: program_dir or, if that cannot be written, user_dir(app_id), which is created then.
 std::string data_dir(const std::string& app_id, const std::string& program_dir);
 
-// The file to read: the one in user_dir(app_id) if it exists there, else the one in program_dir (also if it is missing).
-// A file in the user folder keeps winning when program_dir can be written again: who changes a file writes it back to
-// where it was read and takes data_dir only when that fails or the file is new.
+// The file to read: the one in user_dir(app_id) if it exists there, else the one in program_dir (also if it is
+// missing). A file in the user folder keeps winning when program_dir can be written again: who changes a file writes it
+// back to where it was read and takes data_dir only when that fails or the file is new.
 std::string data_file(const std::string& app_id, const std::string& program_dir, const std::string& name);
 
 }  // namespace re

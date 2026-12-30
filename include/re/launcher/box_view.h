@@ -100,8 +100,8 @@ public:
     BoxView(const BoxView&) = delete;
     BoxView& operator=(const BoxView&) = delete;
 
-    void attach(Launcher& launcher);
-    Theme& theme();  // a colour may follow a setting: change it in Launcher::changed
+    void attach(Launcher& launcher);  // also turns on the watch over a started game (Launcher::start_watch_ms)
+    Theme& theme();                   // a colour may follow a setting: change it in Launcher::changed
     void add_custom(const std::string& control_id, std::shared_ptr<CustomControl> control);
 
     // ---- the window's side ----
@@ -135,6 +135,8 @@ public:
                      const std::string& start) override;
     bool screenshot(const std::string& file) override;
     void close() override;
+    void offer(Severity severity, const std::string& text, const std::string& action,
+               const std::function<void()>& act) override;
 
 protected:
     // The name a pressed key is stored under. Override if the engine spells keys differently.
