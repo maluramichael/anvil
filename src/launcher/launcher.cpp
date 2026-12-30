@@ -30,6 +30,10 @@ bool matches(const std::vector<std::string>& args, size_t at, const std::vector<
            std::equal(words.begin(), words.end(), args.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
+bool same_name(const IniRef& ref, const std::string& section, const std::string& key) {
+    return iequals(ref.section, section) && iequals(ref.key, key);
+}
+
 }  // namespace
 
 Switches parse_switches(const std::vector<std::string>& args) {
@@ -150,6 +154,49 @@ bool Launcher::write_value(const Control& c, IniFile& ini, const std::string& in
     return ok;
 }
 
+std::optional<std::string> Launcher::read_former(const Control& c, const IniFile& ini,
+                                                 const std::optional<std::string>& stored) {
+    const IniRef& now = c.ini[0];
+    for (const FormerName& old : c.former) {
+        std::optional<std::string> value;
+        if (stored) {
+            // Names are found in any case. A line that is not spelled like the name of today was written under the old
+            // one, so its value is still an old value.
+            const std::string spelling = ini.spelling(now.section, now.key);
+            if (same_name(now, old.section, old.key) && old.key != now.key && !spelling.empty() && spelling != now.key)
+                value = stored;
+        } else {
+            value = read_value(c, ini, {now.ini, old.section, old.key});
+            if (value && !old.height_key.empty()) {
+                const auto height = read_value(c, ini, {now.ini, old.section, old.height_key});
+                value = height ? std::optional<std::string>(*value + "x" + *height) : std::nullopt;
+            }
+        }
+        if (value) value = c.convert(old, *value);
+        if (value) return value;
+    }
+    return std::nullopt;
+}
+
+void Launcher::drop_former(const Control& c, IniFile& ini) const {
+    const std::string& file = c.ini[0].ini;
+    for (const FormerName& old : c.former)
+        for (const std::string* key : {&old.key, &old.height_key}) {
+            if (key->empty()) continue;
+            // The old name can be a name of today, of this control in another case or of another control: that line
+            // stays.
+            bool in_use = false;
+            for (const Control& other : model.controls())
+                for (const IniRef& ref : other.ini) {
+                    if (ref.ini != file || !same_name(ref, old.section, *key)) continue;
+                    in_use = true;
+                    if (&other == &c) ini.respell(ref.section, ref.key);
+                }
+            while (!in_use && ini.remove(old.section, *key)) {
+            }
+        }
+}
+
 void Launcher::load_inis(bool keep_changed) {
     std::map<std::string, IniFile> files;
     for (size_t i = 0; i < inis_.size(); ++i) {
@@ -173,6 +220,13 @@ void Launcher::load_inis(bool keep_changed) {
                 stored = *stored + "x" + *height;
             else
                 stored.reset();
+        }
+        c.from_former = false;
+        if (file != files.end() && !developer_page(c.page)) {
+            if (auto old = read_former(c, file->second, stored)) {
+                stored = std::move(old);
+                c.from_former = true;
+            }
         }
         std::string value = stored ? *stored : c.initial;
         if (c.kind == Kind::Check) {
@@ -215,12 +269,14 @@ bool Launcher::save() {
             for (const IniRef& ref : c.ini) here = here || ref.ini == spec.id;
             // A found folder is remembered with the first save, one named with -data is for this start only.
             const bool folder_control = c.id == "game_dir" && !c.value.empty() && switches_.data.empty();
-            if (!here || !(c.changed() || folder_control || (spec.write_all && !existed))) continue;
+            const bool moves = c.from_former && (c.id != "game_dir" || folder_control);
+            if (!here || !(c.changed() || moves || folder_control || (spec.write_all && !existed))) continue;
             if (!write_value(c, ini, spec.id)) {
                 report(
                     {{c.id, c.page, tr("%1: \"%2\" has characters the game cannot read.", {texts(c.label), c.value})}});
                 return false;
             }
+            if (c.ini[0].ini == spec.id) drop_former(c, ini);
         }
         if (ini.text() == before || ini.save(path)) continue;
         const std::string fallback = join_path(user_dir(info.id), spec.file);
@@ -235,6 +291,7 @@ bool Launcher::save() {
         return false;
     }
     model.commit();
+    for (Control& c : model.controls()) c.from_former = false;
     return true;
 }
 

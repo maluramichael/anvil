@@ -9,6 +9,7 @@
 #pragma once
 #include <deque>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,6 +44,15 @@ struct IniRef {
     std::string ini;  // id of an IniSpec of the launcher
     std::string section;
     std::string key;
+};
+
+// A name the setting had in an older version, in the same file as the first IniRef. See Control::formerly.
+struct FormerName {
+    std::string section, key;
+    std::string height_key{};                                      // a size in two keys: `key` is the width
+    std::vector<std::pair<std::string, std::string>> value_map{};  // old value, new value
+    double old_max = 0;                                            // above 0: a number from 0 to old_max
+    bool size = false;                                             // "1280x720" or "1280,720"
 };
 
 enum class Form {
@@ -82,6 +92,8 @@ struct Control {
     std::string forbidden;               // Text: characters that may not occur
     std::vector<IniRef> ini;             // where it is stored; further refs get the same value (hooks can differ)
     bool size_pair = false;              // "WxH" split into the two refs, see stored_size
+    std::vector<FormerName> former;      // tried in this order if the file has no value under `ini`
+    bool from_former = false;            // the value came from an older name: the next save moves it
     Switch arg;
     bool has_arg = false;
     bool read_only = false;
@@ -103,6 +115,15 @@ struct Control {
     // One "1920x1080" control for two keys; "0x0" means automatic.
     Control& stored_size(const std::string& ini_id, const std::string& section, const std::string& width_key,
                          const std::string& height_key);
+    // The setting had another name: its value is read from there once, the next save writes the new name and removes
+    // the old line. Several calls are tried in the order given. A value that is not in the map is taken as it is.
+    Control& formerly(const std::string& section, const std::string& key,
+                      std::vector<std::pair<std::string, std::string>> value_map = {});
+    // A number from 0 to old_max, scaled to the maximum of this slider.
+    Control& formerly_scaled(const std::string& section, const std::string& key, double old_max);
+    // For a size: one old value "1280x720" or "1280,720", or two old keys.
+    Control& formerly_joined(const std::string& section, const std::string& key);
+    Control& formerly_pair(const std::string& section, const std::string& width_key, const std::string& height_key);
     Control& as_switch(std::string name, Form form = Form::Value);
     Control& as_flag(std::vector<std::string> on_args, std::vector<std::string> off_args = {});
     Control& with_check(std::function<std::string(const Model&, const std::string&)> fn);
@@ -114,6 +135,8 @@ struct Control {
     bool changed() const { return value != loaded; }
     // The value as it goes to a file or a switch: trimmed, numbers with a point.
     std::string normalized() const;
+    // What the value of an older name means for this control, nothing if it is no number or no size.
+    std::optional<std::string> convert(const FormerName& old, const std::string& old_value) const;
 };
 
 struct Page {

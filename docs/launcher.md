@@ -80,6 +80,40 @@ one-time switch and is never remembered.
 `uncovered_switches()` and `uncovered_keys()` let a game's test fail when the engine gains a switch or ini key that
 has no control. The test names the developer switches that stay on the command line on purpose.
 
+## A setting that was renamed
+
+A player who updates keeps what was chosen: the control names its older names, all in the same ini file.
+
+```cpp
+// [video] Fullscreen=1 becomes [display] window = fullscreen; a value that is not in the map is taken as it is.
+model.add("picture", Kind::Choice, "window", "Window")
+    .with_choices({{"window", "Window"}, {"fullscreen", "Full screen"}})
+    .stored("game", "display", "window")
+    .formerly("video", "Fullscreen", {{"1", "fullscreen"}, {"0", "window"}});
+
+// MusicVolume=0.7 becomes music = 70. The number is scaled to the maximum of the slider and rounded.
+model.add("sound", Kind::Slider, "music", "Music")
+    .with_range(0, 100)
+    .stored("game", "audio", "music")
+    .formerly_scaled("sound", "MusicVolume", 1);
+
+// One old value "1280x720" or "1280,720", or two old keys, become width and height.
+model.add("picture", Kind::Choice, "size", "Resolution")
+    .stored_size("game", "display", "width", "height")
+    .formerly_joined("video", "Resolution")
+    .formerly_pair("video", "ResX", "ResY");
+```
+
+- **Reading**: `read_value` is asked for the name of today first, then for the older ones in the order given. If both are
+  in the file, the name of today wins. An old value that is no number or no size counts as missing.
+- **Saving**: the next save (also the one before Play) writes the new line and removes the old ones, although the person
+  changed nothing; `changed()` stays false and nobody is asked about unsaved changes. A line that is the name of another
+  control today is never removed.
+- **Only the case differs** (`VSync`, now `vsync`): `IniFile` finds both, so the line stays where it is and only its
+  spelling changes. As long as it has another spelling than the name of today, its value is an old one and is converted.
+  This needs the sections of the file: a launcher that reads a file without regard to them gets the value unconverted.
+- The launcher moves the value only when it saves. The engine reads the file itself and has to know the new name as well.
+
 ## Standard pages
 
 `re/launcher/standard.h` holds the pages every launcher shares. The view takes title, short line and order from it.
@@ -208,7 +242,7 @@ Exit codes: 0 ok, 1 failed, 2 bad arguments, 3 no usable game data.
 | `declare` | register ini files, pages, controls, texts; `use_mods` |
 | `launcher_switch` | own command line switches (before the ini files are read) |
 | `ini_path`, `ini_allowed` | put or skip settings files |
-| `read_value`, `write_value` | other formats in a file (several keys for one control, old names) |
+| `read_value`, `write_value` | other formats in a file (several keys for one control) |
 | `folder_candidates`, `find_folder`, `check_folder` | where the game is and whether it is usable |
 | `loaded` | fill lists from the game folder, import old settings or the registry |
 | `changed`, `pressed` | react to a control or a button |

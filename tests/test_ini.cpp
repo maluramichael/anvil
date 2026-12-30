@@ -154,3 +154,10 @@ RE_TEST(ini_ansi_keeps_bytes) {
     ini.set("", "x", "2");
     check(ini.text() == "; \xFC\r\nname=M\xFCller\r\nx=2\r\n", "every other byte stays");
 }
+
+RE_TEST(ini_respell) {
+    IniFile ini = parsed("[S]\n ; vsync = 0\n  VSync  =  \"1\"\n");
+    check(ini.spelling("s", "vsync") == "VSync" && ini.spelling("s", "none").empty(), "as the file spells it");
+    check(ini.respell("s", "vsync") && !ini.respell("s", "none"), "only a key that is there");
+    check(ini.text() == parsed("[S]\n ; vsync = 0\n  vsync  =  \"1\"\n").text(), "the rest of the line stays");
+}

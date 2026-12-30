@@ -210,6 +210,22 @@ bool IniFile::remove(const std::string& section, const std::string& key) {
     return true;
 }
 
+std::string IniFile::spelling(const std::string& section, const std::string& key) const {
+    const auto found = find(section, key);
+    if (!found) return {};
+    const std::string& line = lines_[found->line];
+    return trim(line.substr(0, line.find('=')));
+}
+
+bool IniFile::respell(const std::string& section, const std::string& key) {
+    const auto found = find(section, key);
+    if (!found) return false;
+    std::string& line = lines_[found->line];
+    const std::string old = trim(line.substr(0, line.find('=')));
+    line.replace(line.find(old), old.size(), key);
+    return true;
+}
+
 bool IniFile::set(const std::string& section, const std::string& key, const std::string& value) {
     std::string v;
     for (const char c : value)

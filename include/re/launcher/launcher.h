@@ -218,6 +218,11 @@ private:
         bool append;  // one item more for a list switch
     };
     void load_inis(bool keep_changed);
+    // The value under an older name of the control. stored: what the file has under the name of today.
+    std::optional<std::string> read_former(const Control& c, const IniFile& ini,
+                                           const std::optional<std::string>& stored);
+    // After write_value: removes the lines under the older names of the control.
+    void drop_former(const Control& c, IniFile& ini) const;
     bool apply(const std::string& id, const std::string& value);
     bool apply_set(const std::string& name, const std::string& value);  // -set
     // arguments(), then extra, then the switches that -set hands to the engine.

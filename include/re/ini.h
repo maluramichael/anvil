@@ -54,6 +54,10 @@ public:
     bool set_bool(const std::string& section, const std::string& key, bool value);  // writes 1 or 0
     // Deletes the line get() reads, false if there is none. An equal key elsewhere in the section stays.
     bool remove(const std::string& section, const std::string& key);
+    // The key as the line get() reads spells it, "" if there is none.
+    std::string spelling(const std::string& section, const std::string& key) const;
+    // Spells the key in that line the way it is given here; value, spaces and place stay. false: there is none.
+    bool respell(const std::string& section, const std::string& key);
 
 private:
     struct Found {

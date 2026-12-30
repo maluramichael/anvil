@@ -3,6 +3,7 @@
 #include "re/launcher/model.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <map>
 #include <utility>
@@ -143,6 +144,29 @@ Control& Control::stored_size(const std::string& ini_id, const std::string& sect
     size_pair = true;
     return *this;
 }
+Control& Control::formerly(const std::string& section, const std::string& key,
+                           std::vector<std::pair<std::string, std::string>> value_map) {
+    FormerName old{section, key};
+    old.value_map = std::move(value_map);
+    former.push_back(std::move(old));
+    return *this;
+}
+Control& Control::formerly_scaled(const std::string& section, const std::string& key, double old_max) {
+    FormerName old{section, key};
+    old.old_max = old_max;
+    former.push_back(std::move(old));
+    return *this;
+}
+Control& Control::formerly_joined(const std::string& section, const std::string& key) {
+    return formerly_pair(section, key, {});
+}
+Control& Control::formerly_pair(const std::string& section, const std::string& width_key,
+                                const std::string& height_key) {
+    FormerName old{section, width_key, height_key};
+    old.size = true;
+    former.push_back(std::move(old));
+    return *this;
+}
 Control& Control::as_switch(std::string name, Form form) {
     arg = Switch{};
     arg.name = std::move(name);
@@ -182,6 +206,28 @@ std::string Control::normalized() const {
     std::string v = trim(value);
     if (kind == Kind::Number || kind == Kind::Slider) std::replace(v.begin(), v.end(), ',', '.');
     return v;
+}
+
+std::optional<std::string> Control::convert(const FormerName& old, const std::string& old_value) const {
+    std::string v = trim(old_value);
+    if (old.size) {
+        std::replace(v.begin(), v.end(), ',', 'x');
+        int width = 0, height = 0;
+        if (!parse_size(v, &width, &height)) return std::nullopt;
+        return std::to_string(width) + "x" + std::to_string(height);
+    }
+    if (old.old_max > 0) {
+        std::replace(v.begin(), v.end(), ',', '.');
+        double n = 0;
+        if (!parse_number(v, &n, false)) return std::nullopt;
+        // Whole numbers, except for a slider that itself moves in smaller steps.
+        const double unit = !whole && step > 0 && step < 1 ? step : 1;
+        n = std::round(n * max / old.old_max / unit) * unit;
+        return number_text(std::min(std::max(n, min), max));
+    }
+    for (const auto& pair : old.value_map)
+        if (iequals(pair.first, v)) return pair.second;
+    return old_value;
 }
 
 Page& Model::add_page(const std::string& id, const std::string& title, bool developer) {
