@@ -205,7 +205,8 @@ bool VideoRecorder::open(const std::string& path, const VideoFormat& format) {
     }
     format_ = format;
     path_ = path;
-    video_ = path + ".video.mkv";  // mkv stays readable after an abort
+    // nut stays readable after an abort and keeps the time of a picture exact, mkv rounds it to whole milliseconds.
+    video_ = path + ".video.nut";
     sound_ = path + ".audio.s16le";
     log_ = path + ".ffmpeg.log";
     error_.clear();

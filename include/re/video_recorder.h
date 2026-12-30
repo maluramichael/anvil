@@ -7,7 +7,7 @@
 // The game keeps everything that needs its renderer or mixer: it draws the picture (captions included), renders
 // samples_due() sample pairs per picture without an audio device, and bounds the run in time.
 //
-// Files next to <path> while recording: <path>.video.mkv, <path>.audio.s16le, <path>.ffmpeg.log. Success removes them
+// Files next to <path> while recording: <path>.video.nut, <path>.audio.s16le, <path>.ffmpeg.log. Success removes them
 // (the log only when it is empty), failure keeps them. On POSIX, open() ignores SIGPIPE for the whole process.
 #pragma once
 

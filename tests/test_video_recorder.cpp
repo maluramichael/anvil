@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,11 @@ bool exists(const std::string& path) {
     return f != nullptr;
 }
 
+bool contains(const std::string& path, const std::string& part) {
+    std::ifstream file(path);
+    return std::string(std::istreambuf_iterator<char>(file), {}).find(part) != std::string::npos;
+}
+
 }  // namespace
 
 RE_TEST(video_tempo_and_pacer) {
@@ -43,15 +50,15 @@ RE_TEST(video_tempo_and_pacer) {
 
 RE_TEST(video_arguments) {
     re::VideoFormat f;
-    const auto encode = re::video_encode_args(f, "v.mkv");
+    const auto encode = re::video_encode_args(f, "v.nut");
     check(has(encode, "pad=1920:1080") && has(encode, "out_color_matrix=bt709") && has(encode, "color_trc=bt709"),
           "fitted into 1920x1080 and BT.709");
-    check(has(encode, "slow") && encode.back() == "v.mkv", "preset and target");
+    check(has(encode, "slow") && encode.back() == "v.nut", "preset and target");
     f.filter = "scale=1920:1080:flags=area";
-    const auto own = re::video_encode_args(f, "v.mkv");
+    const auto own = re::video_encode_args(f, "v.nut");
     check(has(own, "flags=area,scale=out_color_matrix=bt709") && !has(own, "pad="), "own filter, still BT.709");
     f.audio_rate = 44100;
-    const auto mux = re::video_mux_args(f, "v.mkv", "a.s16le", "out.mp4");
+    const auto mux = re::video_mux_args(f, "v.nut", "a.s16le", "out.mp4");
     check(has(mux, "44100") && has(mux, "48000") && has(mux, "copy") && mux.back() == "out.mp4", "second run");
 }
 
@@ -80,13 +87,21 @@ RE_TEST(video_records_synthetic_pictures) {
     check(samples == 32000, "one second of sound for one second of pictures (" + std::to_string(samples) + ")");
     check(rec.finish(), "finish: " + rec.error());
     check(rec.frames() == 30 && exists(path), "video written");
-    check(!exists(path + ".video.mkv") && !exists(path + ".audio.s16le"), "intermediate files removed");
+    check(!exists(path + ".video.nut") && !exists(path + ".audio.s16le"), "intermediate files removed");
+    // Picture 29 of 30 per second starts at 0.966667 s, not at the 0.967 of a millisecond clock.
+    const std::string times = "anvil video times.txt";
+    check(std::system(("ffprobe -v error -select_streams v -show_entries packet=pts_time -of csv=p=0 \"" + path +
+                       "\" > \"" + times + "\"")
+                          .c_str()) == 0,
+          "ffprobe");
+    check(contains(times, "0.966667"), "exact picture times");
+    std::remove(times.c_str());
     std::remove(path.c_str());
 
     check(rec.open(path, f), "open again: " + rec.error());
     check(!rec.frame(picture.data(), 4, nullptr) && !rec.error().empty(), "wrong picture size is refused");
     check(!rec.finish(), "a failed recording does not finish");
-    std::remove((path + ".video.mkv").c_str());
+    std::remove((path + ".video.nut").c_str());
     std::remove((path + ".audio.s16le").c_str());
     std::remove((path + ".ffmpeg.log").c_str());
 }
