@@ -20,9 +20,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y clang-19 clang-format-19 clang-tidy-19 libsdl2-dev
+      - run: sudo apt-get update && sudo apt-get install -y clang-19 clang-format-19 clang-tidy-19 libsdl2-dev libfontconfig1-dev libfreetype-dev
       - run: git ls-files '*.cpp' '*.h' ':!third_party' | xargs clang-format-19 --dry-run --Werror
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DANVIL_TEXT=ON -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - run: jq -r '.[].file' build/compile_commands.json | grep -vE '/(third_party|build)/' | sort -u | xargs -P "$(nproc)" -n 1 clang-tidy-19 -p build --quiet
 
   linux:
@@ -44,8 +44,8 @@ jobs:
     name: linux (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ffmpeg xvfb libgl1-mesa-dri
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ffmpeg xvfb libgl1-mesa-dri libfontconfig1-dev libfreetype-dev fonts-dejavu-core
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DANVIL_SDL=ON -DANVIL_TEXT=ON -DCMAKE_CXX_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
       - run: cmake --build build -j4
       # The SDL dummy drivers: the tests need neither a screen nor a sound card. Only the OpenGL tests use the virtual
       # screen (Mesa draws in software), ANVIL_TEST_GL makes a missing OpenGL a failure.
@@ -61,6 +61,8 @@ jobs:
           SDL_AUDIODRIVER: dummy
           ANVIL_TEST_GL: 1
           MESA_GL_VERSION_OVERRIDE: "3.3"
+      # ctest runs the one test anvil_test and names no case: this shows which test files are in the binary.
+      - run: build/tests/anvil_test --list
 
   macos:
     concurrency:
@@ -77,6 +79,7 @@ jobs:
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
+      - run: build/tests/anvil_test --list
 
   # Static Linux build in Alpine (musl), then the server program in a FROM-scratch image (tests/lobby_linux.sh).
   lobby-container:
@@ -127,3 +130,4 @@ jobs:
           cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 @toolset
       - run: cmake --build build --config Release -- /m:4
       - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      - run: build\tests\Release\anvil_test.exe --list

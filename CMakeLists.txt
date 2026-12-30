@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.38.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.39.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -38,6 +38,7 @@
 #                  test framework
 #                  timeline
 #                  user_dir (where files go when the program folder cannot be written)
+#                  utf8 (code points of UTF-8 and back, header only)
 #                  video_recorder
 #                  viewport
 #                  vk
@@ -46,6 +47,8 @@
 #                  wire (bytes of network datagrams and clean_name, never throws)
 #   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), and the software mixer
 #                  (re/mixer.h), only built when linked
+#   anvil::text    text in a font of the system (re/system_font.h) with fontconfig and FreeType, Linux only
+#                  (ANVIL_TEXT=ON), only built when linked
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
 #                  (re/launcher/*.h, docs/launcher.md), only built when linked
 #   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
@@ -63,7 +66,7 @@
 #                  (re/win32/gamepad.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.38.0 LANGUAGES CXX)
+project(anvil VERSION 0.39.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -73,6 +76,7 @@ endif()
 option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
 option(ANVIL_SAMPLES "Build the samples (samples/launcher, samples/window)" ${ANVIL_IS_ROOT})
 option(ANVIL_SDL "Build anvil::sdl (needs SDL2 2.0.16 or newer)" OFF)
+option(ANVIL_TEXT "Build anvil::text (Linux: needs fontconfig and FreeType)" OFF)
 option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
 
 if(ANVIL_IS_ROOT)
@@ -139,6 +143,18 @@ add_library(anvil::lua ALIAS re_lua_host)
 target_include_directories(re_lua_host PUBLIC include)
 target_link_libraries(re_lua_host PUBLIC re_common PRIVATE re_lua)
 anvil_warnings(re_lua_host)
+
+# Text in a font of the system (re/system_font.h): target_link_libraries(<target> PRIVATE anvil::text). Linux only so far.
+if(ANVIL_TEXT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(PkgConfig REQUIRED)
+  # GLOBAL: a game that links re_text from its own folder has to see the imported target.
+  pkg_check_modules(re_fonts REQUIRED IMPORTED_TARGET GLOBAL fontconfig freetype2)
+  add_library(re_text STATIC EXCLUDE_FROM_ALL src/text/system_font_freetype.cpp)
+  add_library(anvil::text ALIAS re_text)
+  target_include_directories(re_text PUBLIC include)
+  target_link_libraries(re_text PUBLIC re_common PRIVATE PkgConfig::re_fonts)
+  anvil_warnings(re_text)
+endif()
 
 # Launcher core (re/launcher/launcher.h): the game derives from re::launcher::Launcher, a view draws the model.
 add_library(re_launcher STATIC EXCLUDE_FROM_ALL

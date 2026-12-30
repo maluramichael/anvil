@@ -30,6 +30,7 @@ add_executable(anvil_test
   test_sim_math.cpp
   test_smacker.cpp
   test_user_dir.cpp
+  test_utf8.cpp
   test_video_recorder.cpp
   test_viewport.cpp
   test_wave.cpp
@@ -60,6 +61,10 @@ if(TARGET re_sdl)
     test_sdl_window.cpp)
   target_link_libraries(anvil_test PRIVATE re_sdl)
   target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_SDL)
+endif()
+if(TARGET re_text)
+  target_sources(anvil_test PRIVATE test_text.cpp)
+  target_link_libraries(anvil_test PRIVATE re_text)
 endif()
 if(TARGET re_win32)
   target_sources(anvil_test PRIVATE

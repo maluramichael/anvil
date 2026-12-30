@@ -45,12 +45,14 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/user_dir.h` (`user_dir`, `dir_writable`, `data_dir`, `data_file`: where settings and the log go when the program folder cannot be written, the same folder for launcher and game) |
 |  | `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound) |
 |  | `re/viewport.h` (fit and blurred backdrop, no SDL) |
+|  | `re/utf8.h` (`code_points`, `next_code_point`, `append_utf8`, header only) |
 |  | `re/vk.h` (virtual-key codes, `re::Rect`) |
 |  | `re/window.h` (`re::Window`: the one of `anvil::win32` on Windows, of `anvil::sdl` elsewhere, link that target) |
 |  | `re/window_types.h` (window modes and options, input events, display modes; no SDL, no `<windows.h>`) |
 |  | `re/wire.h` (`re::net::WireWriter`, `WireReader`, `clean_name`: bytes of network datagrams, never throws) |
 | `anvil::audio` | `re/wave.h` (WAV with PCM and IMA ADPCM, mono or stereo: `WaveInfo`, streaming `WaveDecoder`, `decode_wave`, `encode_wav`, one `ImaState` for every ADPCM container) |
 |  | `re/mixer.h` (software mixer: many clips at once to 16 bit stereo, volume, pan, loop, categories with their own volume, voice limit, peaks; no device needed) |
+| `anvil::text` | `re/system_font.h` (`re::SystemFont`: text in a font of the system, width and coverage pixel by pixel). Linux only so far, with fontconfig and FreeType (`-DANVIL_TEXT=ON`). |
 | `anvil::video` | `re/smacker.h` (Smacker films, SMK2 and SMK4: `parse_smacker_header`, `SmackerDecoder` frame by frame with ring frame, 8 bit indices and a palette; sound of up to seven tracks as 16 bit PCM, per frame through a callback or a whole track with `decode_audio`; `find_smacker_movies` for several films in one file) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
@@ -72,7 +74,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.38.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.39.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
@@ -92,6 +94,8 @@ statically (`-static`, `-pthread` not needed on musl).
 ```sh
 cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
+
+`anvil::text` (`-DANVIL_TEXT=ON`, Linux) needs `libfontconfig1-dev` and `libfreetype-dev`.
 
 The SDL layer (`-DANVIL_SDL=ON`) needs `libsdl2-dev` (Ubuntu) or `sdl2` (Homebrew). Its tests run on the SDL dummy
 drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, no screen or sound card needed) and set them themselves. The
