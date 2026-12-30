@@ -47,13 +47,15 @@ inline DWORD GetCurrentProcessId() {
     return static_cast<DWORD>(getpid());
 }
 
-// Compare without regard to case, as the CRT of Windows.
+// Compare without regard to case, as the CRT of Windows. The names are reserved ones on purpose: the CRT has them.
+// NOLINTBEGIN(bugprone-reserved-identifier)
 inline int _stricmp(const char* a, const char* b) {
     return strcasecmp(a, b);
 }
 inline int _strnicmp(const char* a, const char* b, size_t n) {
     return strncasecmp(a, b, n);
 }
+// NOLINTEND(bugprone-reserved-identifier)
 
 // As localtime_s of the CRT of Windows (the result comes first).
 inline int localtime_s(tm* out, const time_t* t) {
