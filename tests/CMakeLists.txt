@@ -11,6 +11,7 @@ add_executable(anvil_test
   test_clock_os.cpp
   test_deflate.cpp
   test_file.cpp
+  test_gamepad.cpp
   test_inflate.cpp
   test_launcher.cpp
   test_launcher_ui.cpp
@@ -47,6 +48,7 @@ if(TARGET re_sdl)
     test_sdl_keymap.cpp
     test_sdl_window.cpp)
   target_link_libraries(anvil_test PRIVATE re_sdl)
+  target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_SDL)
 endif()
 if(TARGET re_win32)
   target_sources(anvil_test PRIVATE
