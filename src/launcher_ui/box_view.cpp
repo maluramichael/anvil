@@ -7,6 +7,7 @@
 
 #include "box_impl.h"
 #include "re/launcher/command.h"
+#include "re/launcher/standard.h"
 #include "re/log.h"
 
 namespace re::launcher::ui {
@@ -45,24 +46,9 @@ size_t after(const std::string& s, size_t at) {
 }
 
 int rank(const std::string& page) {
-    static const char* const kOrder[] = {"game", "settings", "picture", "sound", "controls", "online"};
-    for (int i = 0; i < 6; ++i)
-        if (page == kOrder[i]) return i;
-    return page == "mods" ? 8 : page == "cheats" ? 9 : page == "workshop" ? 10 : 7;
+    const KnownPage* known = known_page(page);
+    return known ? known->rank : 7;  // a page of the game's own: before the mods
 }
-
-struct Known {
-    const char *id, *title, *line;
-};
-const Known kPages[] = {{"game", "Game", "How it plays"},
-                        {"settings", "Settings", "All settings"},
-                        {"picture", "Picture", "Window, size, detail"},
-                        {"sound", "Sound", "Volumes"},
-                        {"controls", "Controls", "Every key"},
-                        {"online", "Online", "Play with others"},
-                        {"mods", "Mods", "Load order"},
-                        {"cheats", "Cheats", "Testing and cheating"},
-                        {"workshop", "Workshop", "Tests, for one start"}};
 
 void add_german(Texts& texts) {
     static const char* const kGerman[][2] = {
@@ -169,8 +155,7 @@ std::vector<PageRef> BoxView::Impl::pages() const {
     for (const Page& p : launcher->model.visible_pages()) {
         if (p.id.empty()) continue;
         PageRef ref{p.id, launcher->texts(p.title), std::string()};
-        for (const Known& k : kPages)
-            if (p.id == k.id) ref.title = tr(k.title), ref.line = tr(k.line);
+        if (const KnownPage* k = known_page(p.id)) ref.title = tr(k->title), ref.line = tr(k->line);
         const auto line = theme.piece_lines.find(p.id);
         if (line != theme.piece_lines.end()) ref.line = launcher->texts(line->second);
         out.push_back(ref);

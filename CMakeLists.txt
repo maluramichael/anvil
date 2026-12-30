@@ -50,7 +50,8 @@
 #   anvil::text    text in a font of the system (re/system_font.h) with fontconfig and FreeType, Linux only
 #                  (ANVIL_TEXT=ON), only built when linked
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
-#                  (re/launcher/*.h, docs/launcher.md), only built when linked
+#                  (re/launcher/*.h, docs/launcher.md), only built when linked; the standard pages and their
+#                  check: re/launcher/standard.h
 #   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
 #                  window needs ANVIL_SDL=ON outside Windows. anvil_embed() puts pictures into the exe.
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
@@ -162,6 +163,7 @@ add_library(re_launcher STATIC EXCLUDE_FROM_ALL
   src/launcher/launcher.cpp
   src/launcher/model.cpp
   src/launcher/mods.cpp
+  src/launcher/standard.cpp
   src/launcher/system.cpp
   src/launcher/texts.cpp
   src/launcher/zip.cpp)

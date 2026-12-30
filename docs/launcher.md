@@ -80,6 +80,34 @@ one-time switch and is never remembered.
 `uncovered_switches()` and `uncovered_keys()` let a game's test fail when the engine gains a switch or ini key that
 has no control. The test names the developer switches that stay on the command line on purpose.
 
+## Standard pages
+
+`re/launcher/standard.h` holds the pages every launcher shares. The view takes title, short line and order from it.
+
+| Id | Title | Rank | For |
+|---|---|---|---|
+| `game` | Game | 0 | players |
+| `settings` | Settings | 1 | players: the single page of a game with few settings |
+| `picture` | Picture | 2 | players |
+| `sound` | Sound | 3 | players |
+| `controls` | Controls | 4 | players |
+| `online` | Online | 5 | players |
+| `mods` | Mods | 8 | players |
+| `cheats` | Cheats | 9 | |
+| `workshop` | Workshop | 10 | developers |
+
+`add_standard_page(model, id)` declares one with its title and developer flag. A page of the game's own goes in front of
+Mods on screen. A game puts this sentence into its launcher test:
+
+```cpp
+re::test::check(re::launcher::standard_problems(model).empty(), "the standard pages");
+```
+
+A finding is: a page outside the table, another title, another order, `settings` beside `picture`, `sound` or
+`controls`, the control `cheats` on another page than `game`, a page `cheats` or `workshop`. `own_pages` names the pages
+the game has for a reason (a second player), they are not reported as unknown, `cheats` or `workshop`. The list of rules
+is final, a later check is a function of its own, so raising the tag never turns a game's test red.
+
 ## Behaviour
 
 - **Ini files**: `IniSpec::beside_only` for a file the engine reads beside the program only (no copy in the user
@@ -158,10 +186,18 @@ A game that overrides `run_engine` hands on `Run::watch` and `RunResult::ended`,
 | `-play` | press Play |
 | `-save` | press Save |
 | `-set ID=VALUE` | set a control; ID may also be `section.key`, a switch name or `mods/FOLDER` |
+| `-set -NAME[=VALUE]` | a switch without a control: `-NAME [VALUE]` goes to the engine |
 | `-tab PAGE`, `-select ROW` | open a page (id or number), select a row (read by the view) |
 | `-dump FILE` | write the engine's command line, implies `-background` |
 | `-data FOLDER`, `-ini FILE`, `-install ZIP` | game folder, settings file, install a mod |
 | switches of controls | preset the control (`-window`, `-speed 2`, ...) |
+
+**Developer switches without a control.** `-set -level=m01 -set -autopilot` starts the engine with `-level m01
+-autopilot` after the launcher's own arguments, in the order given. Nothing is stored. A name that a control has sets
+that control; a name without `-` that nothing has is still an error.
+
+Controls on a page with `developer` are for one start: a value an older version stored for them is not read, the line in
+the file stays.
 
 Exit codes: 0 ok, 1 failed, 2 bad arguments, 3 no usable game data.
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 #include "lantern.h"
+#include "re/launcher/standard.h"
 
 #include <algorithm>
 #include <chrono>
@@ -102,7 +103,7 @@ void Lantern::declare() {
     add_ini({"game", "lantern.ini"});
     model.add("", Kind::Path, "game_dir", "Game folder").stored("game", "game", "folder").as_switch("-data");
 
-    model.add_page("game", "Game");
+    add_standard_page(model, "game");
     model.add("game", Kind::Choice, "difficulty", "Weather")
         .with_choices({{"calm", "Calm"}, {"breezy", "Breezy"}, {"storm", "Stormy"}})
         .with_default("breezy")
@@ -133,7 +134,7 @@ void Lantern::declare() {
         .in_group("Keeper")
         .stored("game", "launcher", "close_on_play");
 
-    model.add_page("picture", "Picture");
+    add_standard_page(model, "picture");
     model.add("picture", Kind::Choice, "resolution", "Resolution")
         .with_choices({{"0x0", "Automatic"},
                        {"1280x720", "1280 x 720"},
@@ -170,7 +171,7 @@ void Lantern::declare() {
         .stored("game", "picture", "brightness")
         .as_switch("-gamma");
 
-    model.add_page("sound", "Sound");
+    add_standard_page(model, "sound");
     const char* const volumes[][3] = {{"music", "Music", "70"}, {"effects", "Effects", "80"}, {"waves", "Waves", "60"}};
     for (const auto& v : volumes)
         model.add("sound", Kind::Slider, v[0], v[1])
@@ -183,14 +184,14 @@ void Lantern::declare() {
         .in_group("Behaviour")
         .stored("game", "sound", "mute_in_background");
 
-    model.add_page("controls", "Controls");
+    add_standard_page(model, "controls");
     for (const auto& k : kKeys) {
         Control& c = model.add("controls", Kind::Keys, k[0], k[1]);
         c.with_default(k[2]).in_group("On the water").stored("game", "keys", k[0]);
         c.max_keys = 2;
     }
 
-    model.add_page("online", "Online");
+    add_standard_page(model, "online");
     model.add("online", Kind::Check, "online", "Sail with others").in_group("Lobby").stored("game", "online", "on");
     const auto only_online = [this](const Model& m) {
         return m.checked("online") ? std::string() : tr("Switch on \"Sail with others\" first.");
@@ -217,11 +218,11 @@ void Lantern::declare() {
         .stored("game", "online", "match_report")
         .as_flag({"-matchreport"});
 
-    model.add_page("mods", "Mods");
+    add_standard_page(model, "mods");
     use_mods(join_path(dir(), "mods"), "1.0", "1");
     model.add("mods", Kind::List, "mods", "Load order").with_help("The top one wins. Tick to switch on.");
 
-    model.add_page("workshop", "Workshop", true);
+    add_standard_page(model, "workshop");
     model.add("workshop", Kind::List, "start_at", "Start at")
         .with_choices({{"", "The harbor"}, {"reef", "The reef"}, {"fog", "Fog bank"}, {"light", "The old light"}})
         .in_group("For one start")

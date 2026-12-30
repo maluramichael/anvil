@@ -15,6 +15,7 @@ add_executable(anvil_test
   test_inflate.cpp
   test_ini.cpp
   test_launcher.cpp
+  test_launcher_standard.cpp
   test_launcher_start.cpp
   test_launcher_ui.cpp
   test_lobby.cpp

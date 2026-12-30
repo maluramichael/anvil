@@ -13,9 +13,9 @@
 //   // else: show the window, call set/press/save/play/may_close from its events
 //
 // The launcher's own switches: -background, -shot FILE, -quit [SECONDS], -play, -save, -set ID=VALUE (ID may also be
-// section.key, the switch name of a control or mods/FOLDER), -tab PAGE or number, -select ROW (read by the view), -dump
-// FILE (writes the engine's command line, shows nothing), -data FOLDER, -install ZIP, -ini FILE (the first ini), and
-// every switch of a control as a preset.
+// section.key, the switch name of a control or mods/FOLDER; -set -NAME[=VALUE] without a control goes to the engine),
+// -tab PAGE or number, -select ROW (read by the view), -dump FILE (writes the engine's command line, shows nothing),
+// -data FOLDER, -install ZIP, -ini FILE (the first ini), and every switch of a control as a preset.
 #pragma once
 #include <functional>
 #include <map>
@@ -220,6 +220,9 @@ private:
     void load_inis(bool keep_changed);
     bool apply(const std::string& id, const std::string& value);
     bool apply_set(const std::string& name, const std::string& value);  // -set
+    // arguments(), then extra, then the switches that -set hands to the engine.
+    std::vector<std::string> engine_arguments(const std::vector<std::string>& extra = {});
+    bool developer_page(const std::string& id) const;
     void notify(Severity severity, const std::string& text);
     int choose(const std::string& question, const std::vector<std::string>& answers, int fallback);
     void rescan_mods();
@@ -230,6 +233,7 @@ private:
 
     View& view_;
     std::string dir_, mods_default_;
+    std::vector<std::string> passed_;  // -set -name: switches for the engine without a control
     std::vector<IniSpec> inis_;
     Switches switches_;
     FolderState folder_state_;

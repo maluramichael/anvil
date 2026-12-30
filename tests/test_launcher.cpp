@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "lantern.h"
 #include "re/launcher/command.h"
 #include "re/launcher/launcher.h"
 #include "re/launcher/zip.h"
@@ -706,4 +707,87 @@ RE_TEST(launcher_unattended) {
         check(game.mods.list().size() == 1 && !game.mods.list()[0].enabled, "-set of a mod");
     }
     check(view.messages.empty(), "nothing opened a dialog");
+}
+
+namespace {
+// A game without any control: every "-set -name" is a switch for the engine.
+struct PlainGame : Launcher {
+    using Launcher::Launcher;
+    std::vector<Run> runs;
+    void declare() override { add_ini({"game", "plain.ini"}); }
+    RunResult run_engine(const Run& r) override {
+        runs.push_back(r);
+        RunResult result;
+        result.started = true;
+        result.exit_code = 0;
+        return result;
+    }
+};
+
+// The sample launcher as an older version left it: settings of developer switches that were stored.
+struct OldLantern : lantern::Lantern {
+    using Lantern::Lantern;
+    void declare() override {
+        Lantern::declare();
+        model.add("workshop", Kind::Check, "cheats", "Teleporter")
+            .stored("game", "workshop", "cheats")
+            .as_flag({"-cheats"});
+        model.find("start_at")->stored("game", "workshop", "start_at");
+    }
+};
+}  // namespace
+
+RE_TEST(launcher_set_hands_developer_switches_to_the_game) {
+    const Setup s;
+    FakeView view;
+    {
+        PlainGame game(test_info(), view);
+        game.start(s.dir, {"-background", "-set", "-level=m01", "-set", "-autopilot", "-set", "-god=", "-play"});
+        check(game.run_switches() == 0, "no unknown setting");
+        check(game.runs.size() == 1, "one start");
+        if (!game.runs.empty())
+            same(game.runs[0].args, {"-level", "m01", "-autopilot", "-god"}, "switches in the order given");
+        check(game.command_preview().find("-level m01 -autopilot -god") != std::string::npos,
+              "the preview shows them: " + game.command_preview());
+    }
+    {
+        TestGame game(test_info(), view);
+        game.candidate = s.game;
+        game.start(s.dir, {"-background", "-set", "-zoom=2", "-set", "-speed=2x", "-set", "-fly", "-play"});
+        check(game.run_switches() == 7, "a switch of a control and one of the game");
+        same(game.model.value("speed"), "2x", "a switch a control has sets the control");
+        if (!game.runs.empty())
+            same(game.runs[0].args,
+                 {"-data", s.game, "-renderer", "auto", "-fullscreen", "-speed", "2", "-traffic", "1", "-zoom", "2",
+                  "-fly"},
+                 "after the launcher's own arguments");
+        check(read(s.ini).empty(), "nothing is stored");
+    }
+    for (const char* bad : {"nothing=1", "autopilot", "-"}) {
+        PlainGame game(test_info(), view);
+        game.start(s.dir, {"-background", "-set", bad, "-quit"});
+        check(game.run_switches() == 2, std::string("still an error: ") + bad);
+    }
+    set_env("ANVILTEST_GAME_BACKGROUND", "");
+}
+
+RE_TEST(launcher_drops_the_developer_switches_of_older_versions) {
+    const Setup s;
+    write(join_path(s.game, "lantern.dat"), "x");
+    const std::string ini = join_path(s.dir, "lantern.ini");
+    const std::string old = "[game]\nweather=storm\n[workshop]\ncheats=1\nstart_at=reef\ngone=1\n";
+    write(ini, old);
+    set_env("LANTERN_BACKGROUND", "");
+    Info info = lantern::info();
+    info.id = "anvil-launcher-drop-test";
+    FakeView view;
+    OldLantern game(info, view);
+    game.start(s.dir, {"-data", s.game});
+    same(game.model.value("difficulty"), "storm", "a setting of the player is read");
+    check(!game.model.checked("cheats") && game.model.value("start_at").empty(), "a developer switch is not");
+    const std::string line = game.command_preview();
+    check(line.find("-cheats") == std::string::npos && line.find("reef") == std::string::npos,
+          "and does not reach the game: " + line);
+    check(!game.model.dirty() && game.save(), "nothing to ask about");
+    check(read(ini).find("cheats=1") != std::string::npos, "the line of the file stays: " + read(ini));
 }

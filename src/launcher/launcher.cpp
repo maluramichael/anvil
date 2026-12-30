@@ -73,6 +73,8 @@ Switches parse_switches(const std::vector<std::string>& args) {
             const size_t eq = pair.find('=');
             if (eq != std::string::npos && eq > 0)
                 s.set.emplace_back(pair.substr(0, eq), pair.substr(eq + 1));
+            else if (eq == std::string::npos && pair.size() > 1 && pair[0] == '-')
+                s.set.emplace_back(pair, std::string());  // a switch for the engine without a value
             else if (!pair.empty())
                 s.errors.push_back(a + " " + pair);
         } else {
@@ -161,7 +163,8 @@ void Launcher::load_inis(bool keep_changed) {
         const bool keep = keep_changed && c.changed();
         std::optional<std::string> stored;
         const auto file = files.find(c.ini[0].ini);
-        if (file != files.end()) stored = read_value(c, file->second, c.ini[0]);
+        // A developer switch is for one start: what an older version stored for it is not taken over.
+        if (file != files.end() && !developer_page(c.page)) stored = read_value(c, file->second, c.ini[0]);
         if (c.size_pair) {
             std::optional<std::string> height;
             const auto second = files.find(c.ini[1].ini);
@@ -189,6 +192,12 @@ void Launcher::load_inis(bool keep_changed) {
         c.loaded = value;
         if (!keep) c.value = value;
     }
+}
+
+bool Launcher::developer_page(const std::string& id) const {
+    for (const Page& page : model.pages())
+        if (page.id == id) return page.developer;
+    return false;
 }
 
 bool Launcher::save() {
@@ -337,7 +346,18 @@ bool Launcher::apply_set(const std::string& name, const std::string& value) {
         for (const IniRef& ref : c.ini) hit = hit || iequals(ref.section + "." + ref.key, name);
         if (hit) return apply(c.id, value);
     }
-    return false;
+    // A switch of the engine that has no control: handed on with the start.
+    if (name.size() < 2 || name[0] != '-' || model.find(name)) return false;
+    passed_.push_back(name);
+    if (!value.empty()) passed_.push_back(value);
+    return true;
+}
+
+std::vector<std::string> Launcher::engine_arguments(const std::vector<std::string>& extra) {
+    std::vector<std::string> args = arguments();
+    args.insert(args.end(), extra.begin(), extra.end());
+    args.insert(args.end(), passed_.begin(), passed_.end());
+    return args;
 }
 
 void Launcher::reload() {
@@ -350,6 +370,7 @@ void Launcher::reload() {
 
 void Launcher::start(const std::string& launcher_dir, const std::vector<std::string>& args) {
     dir_ = launcher_dir;
+    passed_.clear();
     switches_ = parse_switches(args);
     for (std::string& e : switches_.errors) e = tr("%1 needs a value.", {e});
     if (!info.env_prefix.empty()) {
@@ -395,7 +416,7 @@ std::optional<int> Launcher::run_switches() {
         view_.show(tab, std::string());
     }
     if (switches_.save && !save()) return 1;
-    if (!switches_.dump.empty() && !write_file(switches_.dump, join_command_line(arguments()) + "\n")) return 1;
+    if (!switches_.dump.empty() && !write_file(switches_.dump, join_command_line(engine_arguments()) + "\n")) return 1;
     if (!switches_.shot.empty()) {
         view_.refresh();
         if (!view_.screenshot(switches_.shot)) return 1;
@@ -482,8 +503,7 @@ bool Launcher::play(const std::vector<std::string>& extra) {
     if (report(validate(false)) || !save()) return false;
     Run r;
     r.exe = engine_path();
-    r.args = arguments();
-    r.args.insert(r.args.end(), extra.begin(), extra.end());
+    r.args = engine_arguments(extra);
     r.dir = dir_;
     if (switches_.background) {
         r.wait = r.inherit_output = true;
@@ -592,7 +612,7 @@ std::string Launcher::name_beside(const Control& c, const Control& other) const 
 std::string Launcher::command_preview() {
     std::string exe = engine_path();
     if (exe.empty() && !info.engines.empty()) exe = info.engines[0] + kExe;
-    const std::string args = join_command_line(arguments());
+    const std::string args = join_command_line(engine_arguments());
     return quote_argument(file_name(exe)) + (args.empty() ? "" : " " + args);
 }
 
