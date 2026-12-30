@@ -122,7 +122,7 @@ id, `Info::id`**, so both mean the same folder.
 | `re::dir_writable(dir)` | whether a file can be created there (it tries) |
 | `re::data_dir(id, program_dir)` | the folder to **write** to: `program_dir`, else the user folder, which is created then |
 | `re::data_file(id, program_dir, name)` | the file to **read**: the one in the user folder if it exists, else the one beside the program |
-| `re::choose_data_dir(program_dir, user_dir, writable)` | the rule behind `data_dir`, without touching the disk |
+| `re::choose_data_dir(program_dir, user_folder, writable)` | the rule behind `data_dir`, without touching the disk |
 
 A file in the user folder keeps winning when the program folder can be written again. So a program that changes a file
 writes it back to where `data_file` found it, as `Launcher::save` does, and takes `data_dir` when that fails or the file

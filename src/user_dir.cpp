@@ -46,8 +46,8 @@ bool dir_writable(const std::string& dir_utf8) {
     return true;
 }
 
-std::string choose_data_dir(const std::string& program_dir, const std::string& user_dir, bool program_dir_writable) {
-    return program_dir_writable ? program_dir : user_dir;
+std::string choose_data_dir(const std::string& program_dir, const std::string& user_folder, bool program_dir_writable) {
+    return program_dir_writable ? program_dir : user_folder;
 }
 
 std::string data_dir(const std::string& app_id, const std::string& program_dir) {

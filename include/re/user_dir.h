@@ -21,8 +21,8 @@ std::string user_dir(const std::string& app_id);
 // Creates and removes a small file with a unique name; false for a missing folder.
 bool dir_writable(const std::string& dir_utf8);
 
-// program_dir if it can be written, else user_dir.
-std::string choose_data_dir(const std::string& program_dir, const std::string& user_dir, bool program_dir_writable);
+// program_dir if it can be written, else user_folder.
+std::string choose_data_dir(const std::string& program_dir, const std::string& user_folder, bool program_dir_writable);
 
 // The folder to write to: program_dir or, if that cannot be written, user_dir(app_id), which is created then.
 std::string data_dir(const std::string& app_id, const std::string& program_dir);
