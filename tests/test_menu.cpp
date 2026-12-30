@@ -229,3 +229,106 @@ RE_TEST(menu_layout_and_hit_share_the_drawing_geometry) {
     menu.open(true);
     check(menu.tab() == 0 && menu.row() == 0, "open(true) beginnt vorn");
 }
+
+namespace {
+
+// One key list row between two ordinary rows.
+std::vector<m::Entry> list_entries() {
+    return {
+        {"jump", "controls", m::Kind::KeyList, "keys", "jump", ' '},
+        {"menu_key", "controls", m::Kind::Key, "keys", "menu", kF10},
+    };
+}
+
+}  // namespace
+
+RE_TEST(menu_key_list_adds_removes_and_stores_text) {
+    MemoryIni ini;
+    std::vector<std::string> texts;
+    std::vector<int> counts;
+    m::Hooks h = hooks();
+    h.key_name = nullptr;
+    h.changed = [&](const char*, int v) { counts.push_back(v); };
+    m::Menu menu(list_entries(), h);
+    m::Canvas c = measure();
+    c.fill = [](int, int, int, int, std::uint32_t) {};
+    c.text = [&](int, int, const std::string& t, std::uint32_t) { texts.push_back(t); };
+    menu.load(ini.store());
+    check(menu.keys("jump") == std::vector<int>{' '} && menu.value("jump") == 0, "missing: the default key");
+    menu.open();
+    const int closed_height = menu.layout(c, m::Menu::style(c, 640, 480)).window.h;
+    menu.nav(m::Nav::Activate);
+    menu.draw(c, 640, 480);
+    check(menu.capturing() && texts.back() == "same key removes it" && menu.shown(*menu.rows()[0]) == "...",
+          "the hint line says how to remove a key");
+    check(menu.capture('K') && menu.keys("jump") == std::vector<int>{' ', 'K'} && !menu.capturing(), "added");
+    check(menu.shown(*menu.rows()[0]) == "Space,K", "shown by name");
+    menu.save(ini.store());
+    check(ini.v["keys/jump"] == "Space,K" && ini.v.size() == 1, "the store sees the text");
+    menu.nav(m::Nav::Activate);
+    menu.capture(' ');
+    check(menu.keys("jump") == std::vector<int>{'K'} && counts == std::vector<int>{2, 1}, "same key removes it");
+    menu.nav(m::Nav::Activate);
+    menu.capture('K');
+    menu.save(ini.store());
+    check(menu.keys("jump").empty() && ini.v["keys/jump"].empty() && menu.shown(*menu.rows()[0]) == "-", "none left");
+    check(menu.layout(c, m::Menu::style(c, 640, 480)).window.h == closed_height, "height does not jump");
+
+    ini.v["keys/jump"] = "K,Space";
+    menu.load(ini.store());
+    check(menu.keys("jump") == std::vector<int>{'K', ' '}, "read back");
+    ini.v["keys/jump"] = "nonsense";
+    menu.load(ini.store());
+    check(menu.keys("jump") == std::vector<int>{' '}, "invalid: the default key");
+    menu.set_keys("jump", {'A', 'B'});
+    menu.set("jump", 7);
+    menu.save(ini.store());
+    check(ini.v["keys/jump"] == "A,B" && menu.value("jump") == 0, "set_keys is saved, set leaves a list alone");
+}
+
+RE_TEST(menu_rect_edges_right_half_and_describe) {
+    const m::Rect r{10, 20, 101, 12};
+    check(r.right() == 111 && r.bottom() == 32, "edges are the first pixel outside");
+    m::Layout l;
+    l.window = {0, 0, 200, 100};
+    l.tabs = {{0, 0, 40, 12}};
+    l.rows = {{0, 20, 100, 12}, {0, 32, 101, 12}};
+    check(!m::hit(l, 49, 20).right_half && m::hit(l, 50, 20).right_half, "even width: from the middle pixel on");
+    check(!m::hit(l, 49, 32).right_half && m::hit(l, 50, 32).right_half, "odd width: rounds down");
+    check(!m::hit(l, 39, 0).right_half && !m::hit(l, 150, 90).right_half, "only rows have halves");
+    check(m::describe(l) == "row 0: x=0 y=20 w=100 h=12\nrow 1: x=0 y=32 w=101 h=12\n", "one line per row");
+    check(m::describe(m::Layout{}).empty(), "no rows, no lines");
+}
+
+RE_TEST(menu_row_with_a_file_uses_it) {
+    const std::vector<m::Entry> rows = {
+        {"a", "game", m::Kind::Toggle, "s", "a"},
+        {"b", "game", m::Kind::Toggle, "s", "b", 0, 0, 1, 1, nullptr, false, "launcher"},
+    };
+    MemoryIni ini, other;
+    m::Store s = ini.store();
+    other.v["launcher/s/b"] = "1";
+    s.read_file = [&](const char* file, const char* sec, const char* key) -> std::optional<std::string> {
+        const auto it = other.v.find(std::string(file) + "/" + sec + "/" + key);
+        return it == other.v.end() ? std::nullopt : std::optional<std::string>(it->second);
+    };
+    s.write_file = [&](const char* file, const char* sec, const char* key, const std::string& val) {
+        other.v[std::string(file) + "/" + sec + "/" + key] = val;
+    };
+    m::Menu menu(rows, hooks());
+    menu.load(s);
+    check(menu.value("a") == 0 && menu.value("b") == 1, "read by file name");
+    menu.set("a", 1);
+    menu.set("b", 0);
+    menu.save(s);
+    check(ini.v.size() == 1 && ini.v["s/a"] == "1" && other.v["launcher/s/b"] == "0", "written by file name");
+
+    MemoryIni plain;
+    plain.v["s/b"] = "1";
+    m::Menu without(rows, hooks());
+    without.load(plain.store());
+    check(without.value("b") == 1, "a store without file members: read and write as before");
+    without.set("b", 0);
+    without.save(plain.store());
+    check(plain.v["s/b"] == "0", "written through write");
+}

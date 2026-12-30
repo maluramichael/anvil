@@ -4,6 +4,13 @@
 // data, saving through an ini interface of the game, drawing only through callbacks (rectangle, text) in virtual
 // pixels with one scale. No game logic, no window functions: every game supplies its entries,
 // labels (language), key names and the ini.
+//
+// Kind::KeyList is a row with several keys (keys, set_keys). Capturing adds the pressed key, or removes it if the list
+// has it already; meanwhile the hint line says so (label "key_list_hint"). Hooks::changed gets the number of keys. In
+// the ini it is the text of re::key_list_text (re/key_names.h, link anvil::core), not Hooks::key_name and key_code.
+// A missing or unreadable value counts as the one key def (0: none); a game with several default keys returns them from
+// Store::read. An empty text is an empty list.
+// A row with Entry::file goes through Store::read_file and write_file, if the store has them.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -14,9 +21,11 @@
 #include <utility>
 #include <vector>
 
+#include "re/key_names.h"
+
 namespace re::menu {
 
-enum class Kind { Toggle, Choice, Number, Key, Action };
+enum class Kind { Toggle, Choice, Number, Key, Action, KeyList };
 
 // One row. id is also the key for the label (Hooks::label). Without a section nothing is saved.
 struct Entry {
@@ -25,20 +34,25 @@ struct Entry {
     Kind kind;
     const char* section = nullptr;
     const char* key = nullptr;
-    int def = 0;   // default: Toggle 0/1, Choice index, Number value, Key key code
+    int def = 0;   // default: Toggle 0/1, Choice index, Number value, Key and KeyList key code
     int min = 0;   // Number
     int max = 1;   // Number; Choice: number of names minus one
     int step = 1;  // Number
     // Choice: names as in the ini, also the label keys. Toggle: optionally two words of the ini {off, on},
     // "off"/"on" is still what gets displayed.
     const char* const* names = nullptr;
-    bool developer = false;  // only visible when the developer tabs are unlocked (set_developer)
+    bool developer = false;      // only visible when the developer tabs are unlocked (set_developer)
+    const char* file = nullptr;  // name the game gives one of its ini files; nullptr: the usual one
 };
 
 // Ini of the game. Unknown keys must be kept when writing.
 struct Store {
     std::function<std::optional<std::string>(const char* section, const char* key)> read;
     std::function<void(const char* section, const char* key, const std::string& value)> write;
+    // Optional, for rows with Entry::file. Left empty, those rows use read and write too.
+    std::function<std::optional<std::string>(const char* file, const char* section, const char* key)> read_file = {};
+    std::function<void(const char* file, const char* section, const char* key, const std::string& value)> write_file =
+        {};
 };
 
 struct Hooks {
@@ -63,6 +77,8 @@ enum class Nav { Up, Down, Left, Right, PrevTab, NextTab, Activate, Back };
 struct Rect {
     int x = 0, y = 0, w = 0, h = 0;
     bool contains(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+    int right() const { return x + w; }   // first column outside
+    int bottom() const { return y + h; }  // first line outside
 };
 
 // Dimensions of the window in virtual pixels. It sits in the middle of area and is never larger than area.
@@ -85,7 +101,8 @@ struct Layout {
 struct Hit {
     enum class Area { Outside, Window, Tab, Row };
     Area area = Area::Outside;
-    int index = -1;  // tab or row
+    int index = -1;           // tab or row
+    bool right_half = false;  // the pointer is in the right half of a row (for "less" and "more" on one row)
 };
 
 inline Hit hit(const Layout& l, int x, int y) {
@@ -93,14 +110,28 @@ inline Hit hit(const Layout& l, int x, int y) {
     for (std::size_t i = 0; i < l.tabs.size(); ++i)
         if (l.tabs[i].contains(x, y)) return {Hit::Area::Tab, static_cast<int>(i)};
     for (std::size_t i = 0; i < l.rows.size(); ++i)
-        if (l.rows[i].contains(x, y)) return {Hit::Area::Row, static_cast<int>(i)};
+        if (l.rows[i].contains(x, y)) return {Hit::Area::Row, static_cast<int>(i), x >= l.rows[i].x + l.rows[i].w / 2};
     return {Hit::Area::Window, -1};
+}
+
+// One line per row, for logs and tests: "row 0: x=200 y=44 w=200 h=12".
+inline std::string describe(const Layout& l) {
+    std::string out;
+    for (std::size_t i = 0; i < l.rows.size(); ++i) {
+        const Rect& r = l.rows[i];
+        out += "row " + std::to_string(i) + ": x=" + std::to_string(r.x) + " y=" + std::to_string(r.y) +
+               " w=" + std::to_string(r.w) + " h=" + std::to_string(r.h) + "\n";
+    }
+    return out;
 }
 
 class Menu {
 public:
     Menu(std::vector<Entry> entries, Hooks hooks) : entries_(std::move(entries)), hooks_(std::move(hooks)) {
-        for (const Entry& e : entries_) values_.push_back(e.def);
+        for (const Entry& e : entries_) {
+            values_.push_back(e.kind == Kind::KeyList ? 0 : e.def);
+            lists_.push_back(default_keys(e));
+        }
         dirty_.assign(entries_.size(), false);
         enabled_.assign(entries_.size(), true);
     }
@@ -136,11 +167,24 @@ public:
     }
     void set(const char* id, int v) {
         const int i = find(id);
-        if (i < 0) return;
+        if (i < 0 || entries_[static_cast<std::size_t>(i)].kind == Kind::KeyList) return;
         const auto n = static_cast<std::size_t>(i);
         const int fitted = fit(entries_[n], v);
         dirty_[n] = dirty_[n] || fitted != values_[n];
         values_[n] = fitted;
+    }
+
+    // The keys of a KeyList row; empty for another id.
+    std::vector<int> keys(const char* id) const {
+        const int i = find(id);
+        return i < 0 ? std::vector<int>{} : lists_[static_cast<std::size_t>(i)];
+    }
+    void set_keys(const char* id, std::vector<int> keys) {
+        const int i = find(id);
+        if (i < 0 || entries_[static_cast<std::size_t>(i)].kind != Kind::KeyList) return;
+        const auto n = static_cast<std::size_t>(i);
+        dirty_[n] = dirty_[n] || keys != lists_[n];
+        lists_[n] = std::move(keys);
     }
 
     // Locked rows are grey, are skipped and cannot be changed.
@@ -263,7 +307,12 @@ public:
     bool capture(int vk) {
         if (!capturing_) return false;
         capturing_ = false;
-        if (const Entry* e = current(); e && enabled(*e)) change(*e, vk);
+        if (const Entry* e = current(); e && enabled(*e)) {
+            if (e->kind == Kind::KeyList)
+                toggle_key(*e, vk);
+            else
+                change(*e, vk);
+        }
         return true;
     }
 
@@ -272,17 +321,27 @@ public:
         for (std::size_t i = 0; i < entries_.size(); ++i) {
             const Entry& e = entries_[i];
             if (!e.section || !e.key) continue;
-            const std::optional<std::string> v = s.read(e.section, e.key);
-            values_[i] = v ? parse(e, *v) : e.def;
+            const std::optional<std::string> v =
+                e.file && s.read_file ? s.read_file(e.file, e.section, e.key) : s.read(e.section, e.key);
+            if (e.kind == Kind::KeyList)
+                lists_[i] = v ? parse_keys(e, *v) : default_keys(e);
+            else
+                values_[i] = v ? parse(e, *v) : e.def;
             dirty_[i] = false;
         }
     }
     // Only writes what changed since load (without load: since the default): a value of the ini that the menu cannot
     // represent stays as it is.
     void save(const Store& s) const {
-        for (std::size_t i = 0; i < entries_.size(); ++i)
-            if (dirty_[i] && entries_[i].section && entries_[i].key)
-                s.write(entries_[i].section, entries_[i].key, text(entries_[i], values_[i]));
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            const Entry& e = entries_[i];
+            if (!dirty_[i] || !e.section || !e.key) continue;
+            const std::string v = e.kind == Kind::KeyList ? re::key_list_text(lists_[i]) : text(e, values_[i]);
+            if (e.file && s.write_file)
+                s.write_file(e.file, e.section, e.key, v);
+            else
+                s.write(e.section, e.key, v);
+        }
     }
 
     // Display of the value of a row (label via Hooks::label).
@@ -299,6 +358,8 @@ public:
                 return capturing_ && &e == current() ? "..." : key_name(v);
             case Kind::Action:
                 return {};
+            case Kind::KeyList:
+                return capturing_ && &e == current() ? "..." : key_names_shown(lists_[index(e)]);
         }
         return {};
     }
@@ -327,10 +388,13 @@ public:
                 most, static_cast<std::size_t>(std::count_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
                     return visible(e) && id == e.tab;
                 })));
+        const bool hint_line = hooks_.hint || std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) {
+                                   return visible(e) && e.kind == Kind::KeyList;
+                               });
         // Tab lines, one blank line, the rows, optionally the hint.
         // ponytail: no scrolling; if the tallest tab does not fit into area, rows stick out.
         const int rows_top = (tab_line + 2) * s.line;
-        const int lines = tab_line + 2 + static_cast<int>(most) + (hooks_.hint ? 1 : 0);
+        const int lines = tab_line + 2 + static_cast<int>(most) + (hint_line ? 1 : 0);
         const int h = std::min(s.area.h, s.line * lines + s.pad * 2);
         l.window = {s.area.x + (s.area.w - w) / 2, s.area.y + (s.area.h - h) / 2, w, h};
         const int top = l.window.y + s.pad;
@@ -338,7 +402,7 @@ public:
         const std::size_t count = rows().size();
         for (std::size_t i = 0; i < count; ++i)
             l.rows.push_back({l.window.x, top + rows_top + s.line * static_cast<int>(i), w, s.line});
-        if (hooks_.hint) l.hint = {l.window.x, top + rows_top + s.line * static_cast<int>(most), w, s.line};
+        if (hint_line) l.hint = {l.window.x, top + rows_top + s.line * static_cast<int>(most), w, s.line};
         return l;
     }
 
@@ -361,9 +425,8 @@ public:
             const int vx = s.value_x ? s.value_x : l.window.w - s.pad - c.text_width(v);
             c.text(l.window.x + vx, y, v, color);
         }
-        if (const Entry* e = current(); e && hooks_.hint)
-            if (const std::string h = hooks_.hint(e->id); !h.empty())
-                c.text(l.hint.x + s.pad, l.hint.y, h, 0xFF808080u);
+        if (const Entry* e = current())
+            if (const std::string h = hint_of(*e); !h.empty()) c.text(l.hint.x + s.pad, l.hint.y, h, 0xFF808080u);
     }
     void draw(const Canvas& c, int w, int h, int scale = 1) const { draw(c, style(c, w, h, scale)); }
 
@@ -371,6 +434,7 @@ private:
     std::vector<Entry> entries_;
     Hooks hooks_;
     std::vector<int> values_;
+    std::vector<std::vector<int>> lists_;  // keys of the KeyList rows, per entry like values_
     std::vector<bool> dirty_, enabled_;
     std::string typed_;
     bool allowed_ = true, open_ = false, developer_ = false, capturing_ = false;
@@ -386,6 +450,39 @@ private:
         const int before = values_[index(e)];
         set(e.id, v);
         if (values_[index(e)] != before && hooks_.changed) hooks_.changed(e.id, values_[index(e)]);
+    }
+    void toggle_key(const Entry& e, int vk) {
+        if (vk <= 0) return;
+        std::vector<int> list = lists_[index(e)];
+        const auto it = std::find(list.begin(), list.end(), vk);
+        if (it == list.end())
+            list.push_back(vk);
+        else
+            list.erase(it);
+        const int count = static_cast<int>(list.size());
+        set_keys(e.id, std::move(list));
+        if (hooks_.changed) hooks_.changed(e.id, count);
+    }
+    static std::vector<int> default_keys(const Entry& e) {
+        return e.kind == Kind::KeyList && e.def > 0 ? std::vector<int>{e.def} : std::vector<int>{};
+    }
+    static std::vector<int> parse_keys(const Entry& e, const std::string& s) {
+        std::vector<int> keys = re::keys_from_list(s);
+        return keys.empty() && !s.empty() ? default_keys(e) : keys;
+    }
+    std::string key_names_shown(const std::vector<int>& keys) const {
+        if (keys.empty()) return "-";
+        if (!hooks_.key_name) return re::key_list_text(keys);
+        std::string out;
+        for (const int vk : keys) out += (out.empty() ? "" : ",") + hooks_.key_name(vk);
+        return out;
+    }
+    std::string hint_of(const Entry& e) const {
+        if (capturing_ && e.kind == Kind::KeyList) {
+            const std::string h = label("key_list_hint");
+            return h == "key_list_hint" ? "same key removes it" : h;
+        }
+        return hooks_.hint ? hooks_.hint(e.id) : std::string();
     }
     // Move by rows on (wrapping around), locked ones skipped.
     void move(const std::vector<const Entry*>& r, int by) {
@@ -440,7 +537,7 @@ private:
         if (!enabled(e)) return;
         if (e.kind == Kind::Action) {
             if (activate && hooks_.act) hooks_.act(e.id);
-        } else if (e.kind == Kind::Key) {
+        } else if (e.kind == Kind::Key || e.kind == Kind::KeyList) {
             capturing_ = activate;
         } else if (e.kind == Kind::Toggle) {
             change(e, value(e.id) ? 0 : 1);
