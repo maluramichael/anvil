@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// ZIP reader after the PKWARE APPNOTE with its own inflate (RFC 1951). Stored and deflated entries, names in UTF-8 or
+// ZIP reader after the PKWARE APPNOTE with re/inflate.h. Stored and deflated entries, names in UTF-8 or
 // code page 437. No ZIP64, no encryption, no split archives.
 #pragma once
 #include <cstdint>
@@ -35,6 +35,7 @@ private:
 // ...) and parts that end in a dot or space.
 bool safe_zip_path(const std::string& name, std::string* clean);
 
+// re/inflate.h for strings: false unless exactly out_size bytes came out.
 bool inflate_raw(const uint8_t* in, size_t in_size, size_t out_size, std::string* out);
 uint32_t crc32(const std::string& data);
 

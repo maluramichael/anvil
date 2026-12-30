@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "re/inflate.h"
 #include "re/launcher/system.h"
 
 namespace re::launcher {
@@ -64,183 +65,18 @@ bool device_name(const std::string& part) {
            stem[3] <= '9';
 }
 
-// ---- inflate, RFC 1951 ----
-
-struct Bits {
-    const uint8_t* in;
-    size_t size, pos = 0;
-    uint32_t buffer = 0;
-    int count = 0;
-    bool overrun = false;
-
-    uint32_t get(int n) {
-        while (count < n) {
-            if (pos >= size) {
-                overrun = true;
-                return 0;
-            }
-            buffer |= static_cast<uint32_t>(in[pos++]) << count;
-            count += 8;
-        }
-        const uint32_t v = buffer & ((1u << n) - 1);
-        buffer >>= n;
-        count -= n;
-        return v;
-    }
-};
-
-// Canonical Huffman code: how many codes of each length, and the symbols in code order.
-struct Huffman {
-    uint16_t count[16];
-    uint16_t symbol[288];
-
-    bool build(const uint8_t* lengths, int n) {
-        std::memset(count, 0, sizeof(count));
-        for (int i = 0; i < n; ++i) ++count[lengths[i]];
-        int left = 1;
-        for (int len = 1; len < 16; ++len) {
-            left = left * 2 - count[len];
-            if (left < 0) return false;  // over-subscribed
-        }
-        uint16_t offset[16] = {0};
-        for (int len = 1; len < 15; ++len) offset[len + 1] = static_cast<uint16_t>(offset[len] + count[len]);
-        for (int i = 0; i < n; ++i)
-            if (lengths[i]) symbol[offset[lengths[i]]++] = static_cast<uint16_t>(i);
-        return true;
-    }
-
-    // ponytail: one bit at a time, a lookup table if unpacking big mods gets noticeable
-    int decode(Bits& bits) const {
-        int code = 0, first = 0, index = 0;
-        for (int len = 1; len < 16; ++len) {
-            code |= static_cast<int>(bits.get(1));
-            if (code - first < count[len]) return symbol[index + code - first];
-            index += count[len];
-            first = (first + count[len]) * 2;
-            code *= 2;
-        }
-        return -1;
-    }
-};
-
-bool inflate_codes(Bits& bits, const Huffman& lit, const Huffman& dist, size_t limit, std::string& out) {
-    static const uint16_t kLength[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
-                                         31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
-    static const uint8_t kLengthExtra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
-                                             2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-    static const uint16_t kDistance[30] = {1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
-                                           33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
-                                           1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-    static const uint8_t kDistanceExtra[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
-                                               6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
-    for (;;) {
-        const int symbol = lit.decode(bits);
-        if (symbol < 0 || bits.overrun) return false;
-        if (symbol == 256) return true;
-        if (symbol < 256) {
-            if (out.size() >= limit) return false;
-            out += static_cast<char>(symbol);
-            continue;
-        }
-        if (symbol > 285) return false;
-        size_t length = kLength[symbol - 257] + bits.get(kLengthExtra[symbol - 257]);
-        const int d = dist.decode(bits);
-        if (d < 0 || d >= 30) return false;
-        const size_t back = kDistance[d] + bits.get(kDistanceExtra[d]);
-        if (bits.overrun || back > out.size() || length > limit - out.size()) return false;
-        while (length--) out += out[out.size() - back];
-    }
-}
-
-bool dynamic_tables(Bits& bits, Huffman& lit, Huffman& dist) {
-    static const uint8_t kOrder[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
-    const int literals = static_cast<int>(bits.get(5)) + 257;
-    const int distances = static_cast<int>(bits.get(5)) + 1;
-    const int codes = static_cast<int>(bits.get(4)) + 4;
-    if (literals > 286 || distances > 30) return false;
-    uint8_t lengths[316] = {0};
-    for (int i = 0; i < codes; ++i) lengths[kOrder[i]] = static_cast<uint8_t>(bits.get(3));
-    Huffman code;
-    if (!code.build(lengths, 19)) return false;
-    std::memset(lengths, 0, sizeof(lengths));
-    for (int i = 0; i < literals + distances;) {
-        const int symbol = code.decode(bits);
-        if (symbol < 0 || bits.overrun) return false;
-        if (symbol < 16) {
-            lengths[i++] = static_cast<uint8_t>(symbol);
-            continue;
-        }
-        uint8_t value = 0;
-        int repeat;
-        if (symbol == 16) {
-            if (i == 0) return false;
-            value = lengths[i - 1];
-            repeat = 3 + static_cast<int>(bits.get(2));
-        } else if (symbol == 17) {
-            repeat = 3 + static_cast<int>(bits.get(3));
-        } else {
-            repeat = 11 + static_cast<int>(bits.get(7));
-        }
-        if (i + repeat > literals + distances) return false;
-        while (repeat--) lengths[i++] = value;
-    }
-    return lengths[256] != 0 && lit.build(lengths, literals) && dist.build(lengths + literals, distances);
-}
-
 }  // namespace
 
 bool inflate_raw(const uint8_t* in, size_t in_size, size_t out_size, std::string* out) {
-    Bits bits{in, in_size};
-    out->clear();
-    // A hostile size in the directory must not reserve memory up front.
-    out->reserve(std::min<size_t>(out_size, 16u * 1024 * 1024));
-    Huffman lit, dist;
-    bool last = false;
-    while (!last) {
-        last = bits.get(1) != 0;
-        const uint32_t type = bits.get(2);
-        if (bits.overrun) return false;
-        if (type == 0) {
-            bits.buffer = 0;
-            bits.count = 0;
-            if (bits.size - bits.pos < 4) return false;
-            const uint32_t len = in[bits.pos] | (in[bits.pos + 1] << 8);
-            const uint32_t check = in[bits.pos + 2] | (in[bits.pos + 3] << 8);
-            bits.pos += 4;
-            if ((len ^ 0xFFFF) != check || len > bits.size - bits.pos || len > out_size - out->size()) return false;
-            out->append(reinterpret_cast<const char*>(in + bits.pos), len);
-            bits.pos += len;
-        } else if (type == 1) {
-            uint8_t lengths[288], five[30];
-            for (int i = 0; i < 288; ++i)
-                lengths[i] = static_cast<uint8_t>(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8);
-            std::memset(five, 5, sizeof(five));
-            lit.build(lengths, 288);
-            dist.build(five, 30);
-            if (!inflate_codes(bits, lit, dist, out_size, *out)) return false;
-        } else if (type == 2) {
-            if (!dynamic_tables(bits, lit, dist) || !inflate_codes(bits, lit, dist, out_size, *out)) return false;
-        } else {
-            return false;
-        }
-    }
-    return out->size() == out_size;
+    std::vector<uint8_t> bytes;
+    // A limit of 0 would mean none, so an empty entry gets 1 and the size check below.
+    const bool ok = re::try_inflate_raw(ByteView(in, in_size), out_size ? out_size : 1, &bytes);
+    out->assign(bytes.begin(), bytes.end());
+    return ok && out->size() == out_size;
 }
 
 uint32_t crc32(const std::string& data) {
-    static uint32_t table[256];
-    static const bool ready = [] {
-        for (uint32_t i = 0; i < 256; ++i) {
-            uint32_t c = i;
-            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[i] = c;
-        }
-        return true;
-    }();
-    (void)ready;
-    uint32_t c = 0xFFFFFFFFu;
-    for (const char b : data) c = table[(c ^ static_cast<uint8_t>(b)) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
+    return re::crc32(data.data(), data.size());
 }
 
 bool safe_zip_path(const std::string& name, std::string* clean) {

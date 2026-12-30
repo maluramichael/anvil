@@ -8,6 +8,7 @@ add_executable(anvil_test
   test_common.cpp
   test_key_names.cpp
   test_bytes.cpp
+  test_inflate.cpp
   test_launcher.cpp
   test_launcher_ui.cpp
   test_lobby.cpp
