@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// What the window classes of all platforms have in common: modes, options and the input events. No SDL and no
-// <windows.h>, so game code can use the types without either.
+// What the window classes of all platforms have in common: modes, options, the OpenGL context and the input events. No
+// SDL and no <windows.h>, so game code can use the types without either.
 #pragma once
 #include "re/vk.h"
 
@@ -56,6 +56,20 @@ struct WindowOptions {
     bool events = false;              // fill take_events()
     bool oversize = false;            // the client area may be larger than the monitor (4K pictures). No effect where
                                       // the system refuses it; SDL never limits the size itself
+};
+
+// OpenGL context of a window whose game draws itself.
+struct GlConfig {
+    // The oldest version the game can work with, the driver may give a newer one (macOS always gives 4.1). 3.3 core is
+    // what re/gl/api.h needs. For the old fixed function pipeline: 2.1 with core = false.
+    int major = 3;
+    int minor = 3;
+    bool core = true;
+    int depth_bits = 24;
+    int stencil_bits = 8;
+    bool vsync = true;  // never in background mode, where nothing is shown
+    // Background mode for this window whatever the environment says (tests that only need a context).
+    bool background = false;
 };
 
 // One mode of a monitor: size as the system lists it, refresh rate in Hz (0: unknown).

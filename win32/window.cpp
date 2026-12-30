@@ -24,6 +24,7 @@ namespace re::win32 {
 namespace {
 
 constexpr wchar_t kClassName[] = L"anvil_window";
+constexpr wchar_t kGlClassName[] = L"anvil_window_gl";
 constexpr DWORD kWindowedStyle = WS_OVERLAPPEDWINDOW;
 constexpr LONG kOversizeLimit = 16384;
 // Posted to itself: set the display mode of the exclusive full screen again.
@@ -228,21 +229,24 @@ struct WindowProcedure {
                       : DefWindowProcW(hwnd, msg, wparam, lparam);
     }
 
-    static void register_class() {
+    static void register_class(const wchar_t* name, UINT style) {
         const HINSTANCE instance = GetModuleHandleW(nullptr);
         WNDCLASSW type = {};
+        type.style = style;
         type.lpfnWndProc = call;
         type.hInstance = instance;
         type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
         type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
         type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-        type.lpszClassName = kClassName;
+        type.lpszClassName = name;
         RegisterClassW(&type);  // fails for the second window, the class is there then
     }
 };
 
-Window::Window(const std::string& title_utf8, int client_w, int client_h, const WindowOptions& options)
-    : background_(re::background_mode(options.background_env ? options.background_env : "ANVIL_BACKGROUND")),
+Window::Window(const std::string& title_utf8, int client_w, int client_h, const WindowOptions& options,
+               const GlConfig* gl)
+    : background_((gl && gl->background) ||
+                  re::background_mode(options.background_env ? options.background_env : "ANVIL_BACKGROUND")),
       hidden_(background_ || !options.visible),
       tiled_(options.tile != nullptr),
       oversize_(options.oversize),
@@ -252,18 +256,35 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
       alt_enter_switches_(options.alt_enter_switches),
       events_wanted_(options.events) {
     enable_dpi_awareness();
-    WindowProcedure::register_class();
+    // OpenGL keeps the device context of the window, so that one needs its own (CS_OWNDC).
+    const wchar_t* const class_name = gl ? kGlClassName : kClassName;
+    WindowProcedure::register_class(class_name, gl ? CS_OWNDC : 0);
     windowed_rect_ = options.tile ? *options.tile : centered(primary_monitor(), client_w, client_h);
     const int w = windowed_rect_.right - windowed_rect_.left, h = windowed_rect_.bottom - windowed_rect_.top;
     // Background mode: outside all screens from the start, moving it there later would be seen.
     const int x = background_ ? re::kBackgroundPos : windowed_rect_.left;
     const int y = background_ ? re::kBackgroundPos : windowed_rect_.top;
-    CreateWindowExW(tiled_ ? tile_style(windowed_rect_) : 0, kClassName, wide(title_utf8).c_str(), kWindowedStyle, x, y,
+    CreateWindowExW(tiled_ ? tile_style(windowed_rect_) : 0, class_name, wide(title_utf8).c_str(), kWindowedStyle, x, y,
                     w, h, nullptr, nullptr, GetModuleHandleW(nullptr), this);
     if (!handle_) throw std::runtime_error("Could not create the window (" + std::to_string(GetLastError()) + ")");
     // Windows asks for the size limit before WM_NCCREATE, so the window did not get a size above it yet.
     if (oversize_) SetWindowPos(handle_, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
 
+// The public constructors delegate: when they throw, the destructor cleans up.
+Window::Window(const std::string& title_utf8, int client_w, int client_h, const WindowOptions& options)
+    : Window(title_utf8, client_w, client_h, options, nullptr) {
+    show(options);
+}
+
+Window::Window(const std::string& title_utf8, int client_w, int client_h, const GlConfig& gl,
+               const WindowOptions& options)
+    : Window(title_utf8, client_w, client_h, options, &gl) {
+    create_gl(gl);  // before the window is seen: without OpenGL none appears
+    show(options);
+}
+
+void Window::show(const WindowOptions& options) {
     // Never ShowWindow without activation: Windows replaces the first call of a process by what its parent asked for.
     constexpr UINT kShowInactive = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
     if (options.visible && background_) {
@@ -283,6 +304,7 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
 Window::~Window() {
     release_mouse();
     restore_display();
+    destroy_gl();
     if (handle_) {
         SetWindowLongPtrW(handle_, GWLP_USERDATA, 0);  // no callback into a game that is being destroyed
         DestroyWindow(handle_);
@@ -373,7 +395,7 @@ std::intptr_t Window::process(unsigned msg, std::uintptr_t wparam, std::intptr_t
                 on_size(LOWORD(lparam), HIWORD(lparam));
             return 0;
         case WM_ERASEBKGND:
-            if (paint_) return 1;  // it covers the whole client area
+            if (paint_ || gl_context_) return 1;  // the game covers the whole client area
             break;
         case WM_PAINT:
             if (!paint_) break;
@@ -754,6 +776,7 @@ void Window::update_clip() {
 // ---- Display ----
 
 void Window::present(const std::uint32_t* argb_pixels, int w, int h) {
+    if (gl_context_) throw std::logic_error("present() in a window with OpenGL, use swap()");
     if (!argb_pixels || w <= 0 || h <= 0) return;
     content_w_ = w, content_h_ = h;
     if (!handle_ || IsIconic(handle_)) return;

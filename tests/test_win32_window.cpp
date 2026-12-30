@@ -3,7 +3,10 @@
 // Window on Win32. No test shows a window on the screen of the user or takes the focus: the windows are never shown, in
 // background mode, or on a desktop of their own (win32_window_modes). Only win32_window_reveal has a small window on
 // the screen for a moment, without the focus. No test changes the display mode: DisplayRecorder takes the calls.
+// Without a driver the OpenGL tests say so; ANVIL_TEST_GL=1 makes that a failure.
 #include <windows.h>
+
+#include <GL/gl.h>  // only types and constants: the functions come from gl_proc()
 
 #include <algorithm>
 #include <cstdint>
@@ -239,6 +242,59 @@ void on_own_desktop(const std::function<void()>& body) {
     }).join();
     CloseDesktop(desktop);
     check(error.empty(), "no error on the own desktop " + error);
+}
+
+bool gl_required() {
+    const char* const value = std::getenv("ANVIL_TEST_GL");
+    return value && *value && std::string(value) != "0";
+}
+
+// Window with OpenGL, nullptr without a driver for it.
+std::unique_ptr<Window> gl_window(const re::GlConfig& config, const WindowOptions& options) {
+    try {
+        return std::make_unique<Window>("anvil test", 320, 240, config, options);
+    } catch (const std::runtime_error& e) {
+        check(!gl_required(), std::string("OpenGL not tested here: ") + e.what());
+        return nullptr;
+    }
+}
+
+template <class Function>
+Function gl_function(const char* name) {
+    void* const address = Window::gl_proc(name);
+    if (!address) throw std::runtime_error(std::string("OpenGL function missing: ") + name);
+    return reinterpret_cast<Function>(address);
+}
+#define ANVIL_GL(name) gl_function<decltype(&(name))>(#name)
+
+// Clears a framebuffer object to a colour and gives back one pixel of it, 0xAABBGGRR.
+std::uint32_t cleared_pixel(float red, float green, float blue) {
+    constexpr GLenum kFramebuffer = 0x8D40, kColorAttachment = 0x8CE0, kComplete = 0x8CD5;
+    GLuint texture = 0, frame = 0;
+    ANVIL_GL(glGenTextures)(1, &texture);
+    ANVIL_GL(glBindTexture)(GL_TEXTURE_2D, texture);
+    ANVIL_GL(glTexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl_function<void(APIENTRY*)(GLsizei, GLuint*)>("glGenFramebuffers")(1, &frame);
+    gl_function<void(APIENTRY*)(GLenum, GLuint)>("glBindFramebuffer")(kFramebuffer, frame);
+    gl_function<void(APIENTRY*)(GLenum, GLenum, GLenum, GLuint, GLint)>("glFramebufferTexture2D")(
+        kFramebuffer, kColorAttachment, GL_TEXTURE_2D, texture, 0);
+    check(gl_function<GLenum(APIENTRY*)(GLenum)>("glCheckFramebufferStatus")(kFramebuffer) == kComplete, "framebuffer");
+    ANVIL_GL(glClearColor)(red, green, blue, 1.0f);
+    ANVIL_GL(glClear)(GL_COLOR_BUFFER_BIT);
+    std::uint32_t pixel = 0;
+    ANVIL_GL(glReadPixels)(2, 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel);
+    check(ANVIL_GL(glGetError)() == GL_NO_ERROR, "no OpenGL error");
+    return pixel;
+}
+
+template <class Error>
+std::string message_of(const std::function<void()>& call) {
+    try {
+        call();
+    } catch (const Error& e) {
+        return e.what();
+    }
+    return {};
 }
 
 }  // namespace
@@ -892,4 +948,71 @@ RE_TEST(win32_window_sample) {
         check(DisplayRecorder::take() == "back, " + mode + ", back", "the display follows the keys");
         check(!press(VK_ESCAPE), "Esc ends it");
     });
+}
+
+RE_TEST(win32_window_gl) {
+    const std::unique_ptr<Window> w = gl_window({}, never_shown());
+    if (!w) return;
+    check(w->gl_context() != nullptr && w->width() == 320, "window with a context");
+    check(Window::gl_proc("glGetIntegerv") != nullptr, "a function of OpenGL 1.1");
+    check(Window::gl_proc("glNoSuchFunction") == nullptr, "an unknown function");
+    check(cleared_pixel(1.0f, 0.0f, 0.2f) == 0xFF3300FF, "clear and read back");
+    w->set_vsync(true);
+    w->set_vsync(false);
+    w->swap();
+    const std::unique_ptr<Window> other = gl_window({}, never_shown());
+    w->make_current();
+    check(cleared_pixel(0.0f, 1.0f, 0.0f) == 0xFF00FF00, "current again after a second window");
+    const std::uint32_t pixel = 0;
+    check(!message_of<std::logic_error>([&] { w->present(&pixel, 1, 1); }).empty(), "present() is refused");
+}
+RE_TEST(win32_window_gl_fixed_function) {
+    const std::unique_ptr<Window> w = gl_window(re::GlConfig{2, 1, false}, never_shown());
+    if (!w) return;
+    check(ANVIL_GL(glGetString)(GL_VERSION) != nullptr, "a version");
+    const auto begin = ANVIL_GL(glBegin);
+    const auto end = ANVIL_GL(glEnd);  // looked up before glBegin: the driver may call OpenGL for the answer
+    begin(GL_TRIANGLES);
+    end();
+    const GLenum error = ANVIL_GL(glGetError)();
+    check(error == GL_NO_ERROR, "the old pipeline is there, error " + std::to_string(error));
+}
+RE_TEST(win32_window_gl_background) {
+    re::GlConfig config;
+    config.background = true;
+    const std::unique_ptr<Window> w = gl_window(config, {});
+    if (!w) return;
+    check(w->background() && !on_a_monitor(*w), "GlConfig::background: off the screen without the variable");
+    check(w->set_vsync(true), "vertical sync stays off, the answer is true");
+    w->swap();
+    check(w->pump_messages(), "it runs");
+}
+RE_TEST(win32_window_gl_shown) {
+    on_own_desktop([] {
+        // Another desktop has no driver, only the software renderer of Windows.
+        const std::unique_ptr<Window> w = gl_window(re::GlConfig{1, 1, false}, {});
+        if (!w) return;
+        for (const WindowMode mode : {WindowMode::Windowed, WindowMode::Borderless}) {
+            w->set_mode(mode);
+            w->pump_messages();
+            ANVIL_GL(glViewport)(0, 0, w->width(), w->height());
+            ANVIL_GL(glClearColor)(0.0f, 0.0f, 1.0f, 1.0f);
+            ANVIL_GL(glClear)(GL_COLOR_BUFFER_BIT);
+            w->swap();
+            ANVIL_GL(glReadBuffer)(GL_FRONT);
+            std::uint32_t pixel = 0;
+            ANVIL_GL(glReadPixels)(w->width() - 1, w->height() - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel);
+            check((pixel & 0xFFFFFF) == 0xFF0000, "swap() shows the picture up to the corner");
+        }
+    });
+}
+RE_TEST(win32_window_gl_refused) {
+    const std::string refused =
+        message_of<std::runtime_error>([] { const Window w("anvil test", 320, 240, re::GlConfig{99, 0}); });
+    check(refused.find("OpenGL") != std::string::npos, "a version nobody has: " + refused);
+    Window plain("anvil test", 320, 240, never_shown());
+    check(plain.gl_context() == nullptr, "no context without GlConfig");
+    check(!message_of<std::logic_error>([&] { plain.swap(); }).empty(), "swap() is refused");
+    check(!message_of<std::logic_error>([&] { plain.make_current(); }).empty(), "make_current() is refused");
+    check(!message_of<std::logic_error>([&] { plain.set_vsync(true); }).empty(), "set_vsync() is refused");
 }

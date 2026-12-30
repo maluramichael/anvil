@@ -45,7 +45,7 @@
 #                  viewport
 #                  vk
 #                  window (re::Window: anvil::win32 on Windows, anvil::sdl elsewhere; link that target)
-#                  window_types (modes, options and input events of the window classes)
+#                  window_types (modes, options, OpenGL context and input events of the window classes)
 #                  wire (bytes of network datagrams and clean_name, never throws)
 #   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), the software mixer for
 #                  clips and streams (re/mixer.h) and sound that another thread hands over (re/pcm_feed.h), only built
@@ -68,8 +68,8 @@
 #                  only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map, game pads (re/sdl/*.h),
 #                  OpenGL 3.3 functions, shader program, frame and stream buffer (re/gl/*.h)
-#   anvil::win32   Windows platform layer (only on Windows, XP and up): window with a software picture and full screen
-#                  (re/win32/window.h), sound output on DirectSound (re/win32/audio_output.h) and game pads through XInput
+#   anvil::win32   Windows platform layer (only on Windows, XP and up): window with a software picture or OpenGL and full
+#                  screen (re/win32/window.h), sound output on DirectSound (re/win32/audio_output.h) and game pads through XInput
 #                  (re/win32/gamepad.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)

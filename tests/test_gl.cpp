@@ -11,6 +11,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "re/gl/api.h"
@@ -22,6 +23,8 @@
 
 using namespace re::gl;
 using re::test::check;
+
+static_assert(std::is_same_v<re::sdl::GlConfig, re::GlConfig>);
 
 namespace {
 

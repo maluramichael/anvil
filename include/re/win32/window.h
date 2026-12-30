@@ -2,7 +2,7 @@
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Main window on Win32 (Windows XP and up), the twin of re/sdl/window.h: the same names with the same meaning, so game
 // code can use re::Window (re/window.h) on every system. Nothing in here knows a game: the game hands over finished
-// pixels or draws into handle().
+// pixels, draws with OpenGL or draws into handle().
 // Does not include <windows.h>.
 #pragma once
 #include <cstdint>
@@ -35,6 +35,12 @@ public:
     // client_w, client_h: size of the client area in pixels; a tile sets the outer size instead.
     // Throws std::runtime_error if the system gives no window.
     Window(const std::string& title_utf8, int client_w, int client_h, const WindowOptions& options = {});
+    // Window with an OpenGL context instead of present(): the game draws with OpenGL and calls swap(); everything else
+    // is the same. The context is current when the constructor returns and lives as long as the window. A window that
+    // is not on the screen has no reliable content: draw into a framebuffer object then. opengl32.dll is loaded here, a
+    // program that never comes here runs without it. Throws std::runtime_error if the system has no such context.
+    Window(const std::string& title_utf8, int client_w, int client_h, const GlConfig& gl,
+           const WindowOptions& options = {});
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
@@ -67,12 +73,26 @@ public:
     // Shows an image of w x h pixels with GDI, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart: centered,
     // the aspect ratio stays. Windows does not keep it: a window that does not call this every frame calls it again
     // from the callback of set_paint(). Does nothing while the window is minimised.
+    // Throws std::logic_error in a window with OpenGL.
     void present(const std::uint32_t* argb_pixels, int w, int h);
     // integer: enlarge by whole factors (otherwise fit); blur_borders: blurred borders (otherwise black). Both are on.
     void set_presentation(bool integer, bool blur_borders) { integer_ = integer, blur_ = blur_borders; }
     // The performance display (re/perf.h) that present() draws on top, nullptr for none. The display must live as long
     // as it is set. A renderer of the game draws it itself.
     void set_overlay(re::perf::Display* overlay) { overlay_ = overlay; }
+
+    // ---- OpenGL (only with GlConfig, otherwise std::logic_error) ----
+    // Draw into 0,0,width(),height(); take_resized() tells when to set the viewport again.
+    // Shows what was drawn. Does nothing while the window is not shown (WindowOptions::visible = false).
+    void swap();
+    // Makes the context current again, after the game used another one or on another thread.
+    void make_current();
+    // For the current context. false if the driver refuses. In background mode it stays off and the answer is true.
+    bool set_vsync(bool on);
+    // The HGLRC, nullptr in a window without OpenGL.
+    void* gl_context() const { return gl_context_; }
+    // Address of an OpenGL function, nullptr if unknown. Needs a current context.
+    static void* gl_proc(const char* name);
 
     // ---- Display ----
     void set_title(const std::string& title_utf8);
@@ -165,6 +185,12 @@ public:
 private:
     friend struct WindowProcedure;  // win32/window.cpp
 
+    // Not shown yet. gl: nullptr without OpenGL.
+    Window(const std::string& title_utf8, int client_w, int client_h, const WindowOptions& options, const GlConfig* gl);
+    void show(const WindowOptions& options);
+    void create_gl(const GlConfig& gl);  // win32/window_gl.cpp, like the next one
+    void destroy_gl();
+
     std::intptr_t process(unsigned msg, std::uintptr_t wparam, std::intptr_t lparam);
     void rethrow();
     void reveal(bool show);
@@ -191,7 +217,9 @@ private:
     void restore_display();
 
     HWND__* handle_ = nullptr;
-    void* icon_ = nullptr;  // HICON of set_icon()
+    void* icon_ = nullptr;   // HICON of set_icon()
+    void* gl_dc_ = nullptr;  // HDC, belongs to the window
+    void* gl_context_ = nullptr;
     std::function<bool(const void*)> event_hook_;
     std::function<void()> paint_;
     std::function<bool()> close_query_;

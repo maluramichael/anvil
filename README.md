@@ -50,7 +50,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/utf8.h` (`code_points`, `next_code_point`, `append_utf8`, header only) |
 |  | `re/vk.h` (virtual-key codes, `re::Rect`) |
 |  | `re/window.h` (`re::Window`: the one of `anvil::win32` on Windows, of `anvil::sdl` elsewhere, link that target) |
-|  | `re/window_types.h` (window modes and options, input events, display modes; no SDL, no `<windows.h>`) |
+|  | `re/window_types.h` (window modes and options, `GlConfig` for an OpenGL context, input events, display modes; no SDL, no `<windows.h>`) |
 |  | `re/wire.h` (`re::net::WireWriter`, `WireReader`, `clean_name`: bytes of network datagrams, never throws) |
 | `anvil::audio` | `re/wave.h` (WAV with PCM and IMA ADPCM, mono or stereo: `WaveInfo`, streaming `WaveDecoder`, `decode_wave`, `encode_wav`, one `ImaState` for every ADPCM container) |
 |  | `re/mixer.h` (software mixer: many clips and streams at once to 16 bit stereo; a stream is any `PcmSource`, for a WAV file `WaveStream`, on request with an intro before the loop; volume, pan, loop, categories with their own volume, voice limit, peaks; no device needed) |
@@ -64,7 +64,7 @@ Win32) working, and builds the same code on Linux and macOS.
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. `re/match_report.h`, `re/match_sender.h`: the [anonymous match report](docs/match-report.md), only with consent. |
 |  | `re/lobby_protocol.h` (the packets between host, player and lobby server, header only: a game gives its `ProtocolSpec` with magic, version and port, older programs without the later fields stay readable) |
 | `anvil::sdl` | `re/sdl/window.h`, `re/sdl/audio_output.h`, `re/sdl/keymap.h`, `re/sdl/gamepad.h` (`re::sdl::Gamepads`: two seats, plug in and out at any time): SDL2 platform layer (`-DANVIL_SDL=ON`, SDL2 2.0.16 or newer). `re::sdl::Window` shows an ARGB image (whole-number scaling, blurred borders, Alt/Cmd+Enter full screen, high DPI), keeps key and mouse state and reports wheel, typed text, +/- presses and size changes. On request (`re::WindowOptions::events`) `take_events()` gives all input as one ordered list. With a `re::sdl::GlConfig` the same window has an OpenGL context (3.3 core by default) and the game draws itself; `re::sdl::AudioOutput` pulls 16-bit stereo frames from a callback and runs silently without a device or on request; `re::sdl::vk_from_key` maps SDL keys to `re::Vk`. `re/gl/*.h` holds what every OpenGL 3.3 backend needs: the function table (`re::gl::Api`), a shader program with the error text of the driver, a frame with row 0 on top that is read back or shown in the window, and a buffer for vertices that are new every frame. |
-| `anvil::win32` | `re/win32/window.h`, `re/win32/audio_output.h`, `re/win32/gamepad.h` (`read_gamepad`: XInput loaded at run time): Windows platform layer, Windows XP and up. `re::win32::Window` has the interface of `re::sdl::Window`: it shows an ARGB image with GDI (whole-number scaling, blurred borders, performance display) or the game draws into the `HWND` itself; window, borderless and exclusive full screen with a display mode that fits the picture (sample: `samples/window`), Alt+Enter, keys, mouse and text as one ordered event list, background mode off screen, a hook that sees every message inside the window procedure. `re::win32::AudioOutput` has the interface of `re::sdl::AudioOutput` on DirectSound 8: a thread pulls 16-bit stereo frames from a callback and mixes `ahead_ms` ahead, without a device it pulls at the pace of the clock. |
+| `anvil::win32` | `re/win32/window.h`, `re/win32/audio_output.h`, `re/win32/gamepad.h` (`read_gamepad`: XInput loaded at run time): Windows platform layer, Windows XP and up. `re::win32::Window` has the interface of `re::sdl::Window`: it shows an ARGB image with GDI (whole-number scaling, blurred borders, performance display), has an OpenGL context with a `re::GlConfig` (`opengl32.dll` loaded at run time) or the game draws into the `HWND` itself; window, borderless and exclusive full screen with a display mode that fits the picture (sample: `samples/window`), Alt+Enter, keys, mouse and text as one ordered event list, background mode off screen, a hook that sees every message inside the window procedure. `re::win32::AudioOutput` has the interface of `re::sdl::AudioOutput` on DirectSound 8: a thread pulls 16-bit stereo frames from a callback and mixes `ahead_ms` ahead, without a device it pulls at the pace of the clock. |
 | `anvil::mp3` | `re/mp3.h`: MP3 to 16 bit stereo while it plays, title and artist from ID3v1 and ID3v2 (UTF-8). Works on bytes in memory, needs no codec of the system. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
@@ -104,7 +104,7 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 
 The SDL layer (`-DANVIL_SDL=ON`) needs `libsdl2-dev` (Ubuntu) or `sdl2` (Homebrew). Its tests run on the SDL dummy
 drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`, no screen or sound card needed) and set them themselves. The
-OpenGL tests need the real video driver and keep their window hidden. `ANVIL_TEST_GL=1` makes a missing OpenGL a failure
+OpenGL tests, also those of the Win32 window, need the real video driver and keep their window hidden. `ANVIL_TEST_GL=1` makes a missing OpenGL a failure
 and also runs the test that shows a window (Linux: under `xvfb-run`).
 
 ### Performance display
@@ -144,7 +144,8 @@ while (window.pump_messages()) {
 ```
 
 Without `re::gl` the game loads its functions with `re::sdl::Window::gl_proc(name)`, draws into the window and calls
-`window.swap()`. `tests/test_gl.cpp` shows a triangle, a texture and the stream buffer.
+`window.swap()`. `re::win32::Window` takes the same `GlConfig` and has the same functions, `re/gl` itself is only in
+`anvil::sdl` so far. `tests/test_gl.cpp` shows a triangle, a texture and the stream buffer.
 
 Windows XP target: `cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp`.
 `sh tests/lobby_linux.sh` builds the lobby server statically in Alpine and runs it in a `FROM scratch` image (needs Docker).

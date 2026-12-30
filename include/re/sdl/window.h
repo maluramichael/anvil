@@ -20,24 +20,11 @@ class Display;
 
 namespace re::sdl {
 
+using re::GlConfig;
 using re::kWheelNotch;
 
 // Error message for the user (stderr plus an SDL message box). Only for runs with someone watching.
 void show_error_box(const char* title, const char* text);
-
-// OpenGL context of a window whose game draws itself.
-struct GlConfig {
-    // The oldest version the game can work with, the driver may give a newer one (macOS always gives 4.1). 3.3 core is
-    // what re/gl/api.h needs. For the old fixed function pipeline: 2.1 with core = false.
-    int major = 3;
-    int minor = 3;
-    bool core = true;
-    int depth_bits = 24;
-    int stencil_bits = 8;
-    bool vsync = true;  // never in background mode, where nothing is shown
-    // Background mode for this window whatever the environment says (tests that only need a context).
-    bool background = false;
-};
 
 // Main window with message pump, key and mouse state. Shows an ARGB image: centered, the aspect ratio stays, enlarged
 // by whole factors on request (re/viewport.h), borders filled black or blurred. Alt+Enter (Option+Enter, Cmd+Enter)
