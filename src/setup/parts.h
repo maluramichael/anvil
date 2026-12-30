@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// Private to anvil: the parts of the installer. The texts are in paths.cpp, the command line in options.cpp, what asks
-// Windows in install_win32.cpp, the window in run_win32.cpp.
+// Private to anvil: the parts of the installer. The texts are in paths.cpp, the command line in options.cpp, the way
+// back in rollback.cpp, what asks Windows in install_win32.cpp, the window in run_win32.cpp and dialog_win32.cpp.
 #pragma once
+#include <cstdint>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -17,6 +20,7 @@ std::string clean_folder(std::string path);
 std::string link_arguments(const Link& link, const std::string& game);
 std::string uninstall_command(const std::string& uninstaller, const Places& places, bool silent);
 std::string test_menu_dir(const std::string& test_root);
+std::string link_path(const Link& link, const Places& places);  // "" if Windows names no such folder
 
 // What run() is asked to do. Every switch may start with '/' or '-', in any upper and lower case.
 struct Options {
@@ -27,7 +31,10 @@ struct Options {
     std::string without_value;  // a switch that lacks its value: "/testroot" alone must not mean the real profile
     std::vector<std::string> ignored;  // unknown ones
 };
-Options parse_options(const std::vector<std::string>& args, const std::vector<std::string>& extra_switches);
+Options parse_options(const std::vector<std::string>& args, const Spec& spec);
+
+// Gives every option of the Spec one of its values. "", or what is wrong with a value of the command line.
+std::string choose_options(const Spec& spec, Choice* choice);
 
 enum ExitCode { kDone = 0, kFailed = 1, kUnknownVersion = 2, kNoGame = 3 };
 
@@ -56,5 +63,38 @@ bool make_shortcut(const Shortcut& shortcut);
 
 bool write_apps_entry(const Spec& spec, const Places& places, const std::string& game);
 bool remove_apps_entry(const Places& places);
+
+struct RegistryValue {
+    std::wstring name;
+    uint32_t type = 0;
+    std::vector<uint8_t> data;
+};
+// The whole entry; nullopt if there is none.
+std::optional<std::vector<RegistryValue>> read_apps_entry(const Places& places);
+bool restore_apps_entry(const Places& places, const std::optional<std::vector<RegistryValue>>& entry);
+
+// What install() is about to change, as it was before, for the way back.
+// ponytail: in memory, a setup is a few MB; move the old files aside if one ever packs hundreds.
+class Rollback {
+public:
+    Rollback(const Spec& spec, const Places& places) : spec_(spec), places_(places) {}
+    bool remember(std::string* error);  // false: a file that is there cannot be read
+    // hook_ran: a first installation calls after_uninstall too. An update does not, it would take away what the
+    // installation from before still needs.
+    bool undo(bool hook_ran) const;
+
+private:
+    struct SavedFile {
+        std::string path;
+        std::optional<std::string> data;  // nullopt: there was none
+    };
+    void add_new_dirs(const std::string& dir);  // the folder and those above it, as far as they are missing
+    const Spec& spec_;
+    const Places& places_;
+    std::vector<SavedFile> files_;
+    std::set<std::string> new_dirs_;  // backwards a folder comes before the one it is in
+    std::optional<std::vector<RegistryValue>> apps_entry_;
+    bool update_ = false;
+};
 
 }  // namespace re::setup::detail

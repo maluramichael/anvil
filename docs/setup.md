@@ -27,7 +27,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
 }
 ```
 
-A complete one is `samples/setup`.
+A complete one is `samples/setup/main.cpp`, one with the [rarer fields](#one-file-a-choice-a-long-step)
+`samples/setup/ferry.cpp`.
 
 ## `anvil_add_setup`
 
@@ -60,6 +61,10 @@ Controls 6), do not add one.
 | `remember` | ini files that get the game folder |
 | `remove` | files made at run time that uninstall deletes: logs, caches. Never settings or saved games |
 | `extra_switches` | switches of this game with one value, `"/movies"`; the hooks find them in `Choice::extra` |
+| `options` | choices of the player, a list in the window and a switch each, [see below](#one-file-a-choice-a-long-step) |
+| `game_is_file`, `game_file_filter`, `game_switch` | the game is one file and not a folder, [see below](#one-file-a-choice-a-long-step) |
+| `long_step` | `after_install` takes long: progress bar, Cancel and a way back, [see below](#one-file-a-choice-a-long-step) |
+| `refuse_target` | true and a sentence in `*reason`: not into this folder. The setup ends with 1. For example because the original game is in it |
 | `texts` | intro, label above the game folder, title of the folder window, what uninstall keeps |
 | `check` | looks at a full path and answers Missing, Known or Unknown with a sentence for the window. `\n` starts a new line, there is room for six. It runs with every change of the field: look for the files first, hash them last |
 | `likely_folders` | where the game may be: entries of the stores, default folders |
@@ -69,12 +74,35 @@ Controls 6), do not add one.
 Names are data: a game that already has players keeps the names of its earlier setup (`name`, `game_value`, links,
 installed files), otherwise an update leaves a second installation behind.
 
+## One file, a choice, a long step
+
+The window has these controls only for a `Spec` that asks for them.
+
+```cpp
+spec.game_is_file = true;  // Choice::game, likely_folders, {game} and game_value then hold the path of the file
+spec.game_file_filter = "ROM files|*.sfc;*.smc";  // text|pattern, more pairs behind it
+spec.game_switch = "/rom";                        // instead of /game
+spec.options = {{"/lang", "Language:", {{"english", "English"}, {"german", "Deutsch"}}, "english"}};
+spec.long_step = true;
+```
+
+- **Option**: `choice.extra.at("/lang")` always holds one of the values. Without the switch it is the fallback, or the
+  first choice if the fallback is none of them. A value of the command line that is no choice ends the setup with 1.
+  The list is the same for every game folder: what depends on the folder is for `after_install` to refuse.
+- **Long step**: the installation runs on a thread of its own, only Cancel is active. `after_install` calls
+  `progress.report(done, total, what)` as often as it likes, also with bytes, and returns false soon after
+  `progress.cancelled()` is true. It must not touch the window. A silent run writes a line per tenth into the log.
+- **The way back**: if the step fails or is cancelled, the files, links, ini files and the Apps entry are as they were
+  before. After a first installation `after_uninstall` is called for what the hook has made, so it has to cope with half
+  of it. After an update it is not called, because it would take away what the former version needs: a hook that
+  replaces its own files has to keep the old ones until the new ones are complete.
+
 ## Switches
 
 | Switch | Meaning |
 |---|---|
 | `/S` | silent: no window and no question, the result is the exit code and the log |
-| `/game <dir>` | game folder |
+| `/game <dir>` | game folder; another name with `game_switch` |
 | `/dir <dir>` | install folder; without it the one of the last installation, else `%LOCALAPPDATA%\Programs\<name>` |
 | `/desktop` | desktop link (silent; in the window it is a check box) |
 | `/force` | install for an unknown version too |
@@ -90,7 +118,7 @@ lacks its value ends the setup with 1, so a forgotten test folder never means th
 | Exit code | Meaning |
 |---|---|
 | 0 | done, or the window was closed without an attempt |
-| 1 | failed, the log says why |
+| 1 | failed or cancelled, the log says why |
 | 2 | a game, but no known version, and no `/force` |
 | 3 | no game folder: none given, or no game in it |
 

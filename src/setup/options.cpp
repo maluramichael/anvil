@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // What the command line asks for and which game folder is meant. Nothing in here asks Windows.
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -24,17 +25,19 @@ std::string folder_value(std::string value) {
 
 }  // namespace
 
-Options parse_options(const std::vector<std::string>& args, const std::vector<std::string>& extra_switches) {
+Options parse_options(const std::vector<std::string>& args, const Spec& spec) {
     Options out;
+    std::vector<std::string> extra_switches = spec.extra_switches;
+    for (const Option& option : spec.options) extra_switches.push_back(option.name);
     const struct {
         const char* name;
         bool* target;
     } flags[] = {{"/S", &out.silent},           {"/uninstall", &out.uninstall},   {"/desktop", &out.choice.desktop},
                  {"/force", &out.choice.force}, {"/background", &out.background}, {"/quit", &out.quit}};
     const struct {
-        const char* name;
+        std::string name;
         std::string* target;
-    } folders[] = {{"/game", &out.choice.game}, {"/dir", &out.dir}, {"/testroot", &out.test_root}};
+    } folders[] = {{spec.game_switch, &out.choice.game}, {"/dir", &out.dir}, {"/testroot", &out.test_root}};
 
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
@@ -66,11 +69,33 @@ Options parse_options(const std::vector<std::string>& args, const std::vector<st
     return out;
 }
 
+std::string choose_options(const Spec& spec, Choice* choice) {
+    for (const Option& option : spec.options) {
+        const auto pick = [&](const std::string& value) {
+            return std::find_if(option.choices.begin(), option.choices.end(),
+                                [&](const auto& offered) { return iequals(offered.first, value); });
+        };
+        const auto given = choice->extra.find(option.name);
+        auto chosen = pick(given == choice->extra.end() ? option.fallback : given->second);
+        if (chosen == option.choices.end() && given != choice->extra.end()) {
+            std::string error = option.name + " does not know \"" + given->second + "\". It takes";
+            for (const auto& offered : option.choices) error += " " + offered.first;
+            return error + ".";
+        }
+        if (chosen == option.choices.end()) chosen = option.choices.begin();
+        if (chosen != option.choices.end()) choice->extra[option.name] = chosen->first;
+    }
+    return {};
+}
+
 GameCheck check_game(const Spec& spec, const std::string& game) {
     // A check that joins a file name to "" or to "Games" would look into the current folder.
-    if (!full_path(game)) return {GameState::Missing, "Choose the folder of the game."};
+    if (!full_path(game))
+        return {GameState::Missing,
+                spec.game_is_file ? "Choose the file of the game." : "Choose the folder of the game."};
     if (spec.check) return spec.check(game);
-    return {dir_exists(game) ? GameState::Known : GameState::Missing, ""};
+    const bool there = spec.game_is_file ? file_exists(game) : dir_exists(game);
+    return {there ? GameState::Known : GameState::Missing, ""};
 }
 
 std::string find_game(const Spec& spec, const std::string& last) {

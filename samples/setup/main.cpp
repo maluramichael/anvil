@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // The setup of the invented game "Lantern Harbor": the template for a game's setup/main.cpp and the program that
-// tests/test_setup_run.cpp drives. See docs/setup.md.
+// tests/test_setup_run.cpp drives. ferry.cpp shows the rarer fields. See docs/setup.md.
 #include <windows.h>
 
 #include <string>

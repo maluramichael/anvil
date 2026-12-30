@@ -4,6 +4,7 @@
 #include <string>
 
 #include "parts.h"
+#include "re/file.h"
 #include "re/launcher/command.h"
 #include "re/setup.h"
 #include "re/sha256.h"
@@ -97,6 +98,11 @@ std::string uninstall_command(const std::string& uninstaller, const Places& plac
 
 std::string test_menu_dir(const std::string& test_root) {
     return below(test_root, "startmenu");
+}
+
+std::string link_path(const Link& link, const Places& places) {
+    const std::string& dir = link.desktop ? places.desktop_dir : places.menu_dir;
+    return dir.empty() ? dir : join_path(dir, link.name + ".lnk");
 }
 
 #ifndef _WIN32

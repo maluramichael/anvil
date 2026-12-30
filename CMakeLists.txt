@@ -195,15 +195,17 @@ include(cmake/setup.cmake)
 add_library(re_setup STATIC EXCLUDE_FROM_ALL
   src/setup/install.cpp
   src/setup/options.cpp
-  src/setup/paths.cpp)
+  src/setup/paths.cpp
+  src/setup/rollback.cpp)
 add_library(anvil::setup ALIAS re_setup)
 target_compile_definitions(re_setup PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv, getenv
 target_link_libraries(re_setup PUBLIC re_common)
 if(WIN32)
   target_sources(re_setup PRIVATE
+    src/setup/dialog_win32.cpp
     src/setup/install_win32.cpp
     src/setup/run_win32.cpp)
-  target_link_libraries(re_setup PUBLIC shell32 ole32 uuid advapi32 user32 gdi32 comctl32)
+  target_link_libraries(re_setup PUBLIC shell32 ole32 uuid advapi32 user32 gdi32 comctl32 comdlg32)
 endif()
 anvil_warnings(re_setup)
 

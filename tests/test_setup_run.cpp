@@ -6,7 +6,6 @@
 #include <windows.h>
 #endif
 
-#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,13 +16,13 @@
 
 #ifdef _WIN32
 #include "../src/setup/resource.h"
-#include "../src/win_text.h"
 #include "re/clock.h"
 #include "re/file.h"
 #include "re/ini.h"
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
 #include "re/png.h"
+#include "setup_window.h"
 #endif
 
 namespace {
@@ -38,9 +37,9 @@ void same(const std::string& got, const std::string& want, const std::string& wh
 }  // namespace
 
 RE_TEST(setup_run_options) {
-    const auto parse = [](const std::vector<std::string>& args) {
-        return detail::parse_options(args, {"/movies", "/lang"});
-    };
+    Spec spec;
+    spec.extra_switches = {"/movies", "/lang"};
+    const auto parse = [&](const std::vector<std::string>& args) { return detail::parse_options(args, spec); };
     detail::Options o = parse({"/S", "/game", "C:/My Games/x/", "/dir", "D:\\a\"", "/desktop", "/force", "/MOVIES",
                                "E:\\", "/testroot", "C:\\t"});
     check(o.silent && o.choice.desktop && o.choice.force && !o.uninstall && !o.background, "flags");
@@ -87,8 +86,7 @@ namespace {
 
 using re::file_exists;
 using re::join_path;
-using re::detail::narrow;
-using re::detail::widen;
+using namespace re::test_setup;
 
 const char* const kInstalled[] = {"lantern-engine.exe", "lantern-launcher.exe", "LICENSE.txt", "lantern-setup.exe"};
 
@@ -142,64 +140,6 @@ struct Lantern {
     std::string desktop_link() const { return join_path(places.desktop_dir, "Lantern Harbor.lnk"); }
     std::string value(const std::string& name) const { return detail::registry_text(places.apps_key, name); }
 };
-
-bool wait_for(double seconds, const std::function<bool()>& done) {
-    const double start = re::now_seconds();
-    while (!done())
-        if (re::now_seconds() - start > seconds)
-            return false;
-        else
-            re::sleep_ms(20);
-    return true;
-}
-
-std::string item_text(HWND window, int id) {
-    wchar_t text[1024] = {};
-    SendDlgItemMessageW(window, id, WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(text));
-    return narrow(text);
-}
-
-void set_item_text(HWND window, int id, const std::string& text) {
-    SendDlgItemMessageW(window, id, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(widen(text).c_str()));
-}
-
-struct Search {
-    std::string target;
-    HWND found;
-};
-
-BOOL CALLBACK is_setup_window(HWND window, LPARAM param) {
-    auto* search = reinterpret_cast<Search*>(param);
-    wchar_t name[16] = {};
-    // Only the windows of a setup are asked for their text: another program may be busy and never answer.
-    if (!GetClassNameW(window, name, 16) || std::wstring(name) != L"#32770" || !GetDlgItem(window, IDC_TARGET_BROWSE))
-        return TRUE;
-    if (item_text(window, IDC_TARGET) != search->target) return TRUE;
-    search->found = window;
-    return FALSE;
-}
-
-// The window whose target folder is this one: another checkout may test at the same time.
-HWND setup_window(const std::string& target) {
-    Search search = {target, nullptr};
-    wait_for(30, [&] {
-        EnumWindows(is_setup_window, reinterpret_cast<LPARAM>(&search));
-        return search.found != nullptr;
-    });
-    return search.found;
-}
-
-// A setup that hangs would keep its exe open, and the next build could not write it.
-void end_process(DWORD id) {
-    const HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, id);
-    if (!process) return;
-    TerminateProcess(process, 1);
-    CloseHandle(process);
-}
-
-bool enabled(HWND window, int id) {
-    return IsWindowEnabled(GetDlgItem(window, id)) != FALSE;
-}
 
 }  // namespace
 

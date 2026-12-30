@@ -11,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -54,7 +55,7 @@ struct Places {
 struct Choice {
     std::string game;
     bool desktop = false, force = false;
-    std::map<std::string, std::string> extra;  // switch ("/movies") to value
+    std::map<std::string, std::string> extra;  // switch ("/movies") to value, of extra_switches and of the options
 };
 
 struct Blob {
@@ -62,6 +63,14 @@ struct Blob {
     size_t size = 0;
 };
 using Payload = std::function<Blob(int id)>;  // the resources of the exe
+
+// A drop down list in the window and a switch with one value.
+struct Option {
+    std::string name;                                          // the switch, "/lang"; also the key in Choice::extra
+    std::string label;                                         // in front of the list
+    std::vector<std::pair<std::string, std::string>> choices;  // value, text in the list
+    std::string fallback;  // the value without the switch; one that is no choice means the first choice
+};
 
 struct Progress {
     std::function<void(uint64_t done, uint64_t total, const std::string& what)> report;
@@ -89,11 +98,19 @@ struct Spec {
     std::vector<Remember> remember;
     std::vector<std::string> remove;          // files made at run time that uninstall deletes
     std::vector<std::string> extra_switches;  // each takes one value
+    std::vector<Option> options;
+    bool game_is_file = false;          // the game is one file and not a folder, Choice::game is its path
+    std::string game_file_filter;       // of the window that chooses it: "ROM files|*.sfc;*.smc"
+    std::string game_switch = "/game";  // passes the game folder or file
+    // after_install takes long: the window shows its Progress and a Cancel button. If the installation fails or is
+    // cancelled, everything is as it was before.
+    bool long_step = false;
     Texts texts;
     std::function<GameCheck(const std::string& game)> check;
     std::function<std::vector<std::string>()> likely_folders;
     std::function<bool(const Places&, const Choice&, const Progress&, std::string* error)> after_install;
     std::function<void(const Places&)> after_uninstall;  // before the folder goes, if it is empty then
+    std::function<bool(const std::string& target, std::string* reason)> refuse_target;  // true: do not install there
 };
 
 // A drive or network path without relative parts, by the rules of Windows on every system.
@@ -103,8 +120,10 @@ bool full_path(const std::string& path);
 // all folders lie below it and the registry key is one of its own; a dir outside of it is ignored.
 Places places_for(const Spec& spec, const std::string& dir, const std::string& test_root);
 
-// Installs or updates. A program that still runs is noticed before anything is replaced.
-bool install(const Spec& spec, const Places& places, const Choice& choice, const Payload& payload, std::string* error);
+// Installs or updates. A program that still runs is noticed before anything is replaced. progress counts with
+// Spec::long_step only and is called from the thread of the caller.
+bool install(const Spec& spec, const Places& places, const Choice& choice, const Payload& payload, std::string* error,
+             const Progress& progress = {});
 
 // Deletes the files, links and registry entries that the Spec names and the folder if it is empty then.
 // *own_copy_left: the running program is the installed copy, call remove_own_copy() as the last thing before the end.

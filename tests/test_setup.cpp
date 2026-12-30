@@ -3,6 +3,7 @@
 // The installer core. Everything goes below a test root beside the test program, nothing into the profile of the user.
 #ifdef _WIN32
 #include <windows.h>
+#include <commctrl.h>
 #include <objbase.h>
 #pragma warning(push)
 #pragma warning(disable : 4091)  // a typedef without a name in the SDK 7.1A
@@ -11,6 +12,7 @@
 #endif
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../src/setup/parts.h"
@@ -25,6 +27,7 @@
 #include "re/ini.h"
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
+#include "setup_window.h"
 #endif
 
 namespace {
@@ -110,6 +113,26 @@ RE_TEST(setup_uninstall_command) {
     places.test_root = "C:\\t r";
     same(detail::uninstall_command("C:\\a\\setup.exe", places, true),
          "\"C:\\a\\setup.exe\" /uninstall /testroot \"C:\\t r\" /S", "silent, with the test root");
+}
+
+RE_TEST(setup_options) {
+    Spec spec;
+    spec.game_switch = "/rom";
+    spec.options = {{"/lang", "", {{"english", "English"}, {"german", "Deutsch"}}, "german"},
+                    {"/size", "", {{"small", "Small"}, {"big", "Big"}}, ""}};
+    detail::Options o = detail::parse_options({"/ROM", "C:/my games/a.rom", "/game", "/LANG", "English"}, spec);
+    same(o.choice.game, "C:\\my games\\a.rom", "the switch of the game has another name");
+    check(o.ignored == std::vector<std::string>{"/game"}, "and the usual one means nothing");
+    same(detail::choose_options(spec, &o.choice), "", "a value it knows");
+    same(o.choice.extra["/lang"], "english", "given, spelled as in the Spec");
+    same(o.choice.extra["/size"], "small", "without a fallback the first one");
+    Choice none, wrong;
+    same(detail::choose_options(spec, &none), "", "nothing given");
+    same(none.extra["/lang"], "german", "the fallback");
+    wrong.extra["/lang"] = "klingon";
+    const std::string error = detail::choose_options(spec, &wrong);
+    check(error.find("klingon") != std::string::npos && error.find("english german") != std::string::npos,
+          "names the value and the choices: " + error);
 }
 
 #ifdef _WIN32
@@ -407,6 +430,90 @@ RE_TEST(setup_remembers_the_game) {
     }
 }
 
+namespace {
+
+// Every file below the folder with its content, to compare the state before and after.
+std::string tree(const std::string& dir) {
+    std::string out;
+    for (const std::string& name : re::list_dir(dir, false))
+        out += dir + "/" + name + "=" + content(join_path(dir, name)) + "\n";
+    for (const std::string& name : re::list_dir(dir, true)) out += name + "/\n" + tree(join_path(dir, name));
+    return out;
+}
+
+std::string entry(const Rig& rig) {
+    std::string out;
+    for (const char* name : {"DisplayVersion", "InstallLocation", "RigDir", "QuietUninstallString"})
+        out += rig.value(name) + "\n";
+    return out;
+}
+
+}  // namespace
+
+RE_TEST(setup_long_step_goes_back) {
+    Rig rig;
+    rig.spec.long_step = true;
+    rig.choice.desktop = true;
+    rig.spec.remember = {{"rig.ini", "launcher", "game", false, false}};
+    // The settings of an installation that was removed long ago.
+    re::write_file(rig.in_dir("rig.ini"), std::string("[launcher]\r\nvolume = 7\r\n"));
+    const std::string before = tree(rig.root);
+    const auto good = rig.spec.after_install;
+    bool cancel = false;
+    const auto install = [&] {
+        rig.error.clear();
+        const std::string bytes = "program " + rig.payload;
+        const Progress progress{{}, [&] { return cancel; }};
+        return re::setup::install(
+            rig.spec, rig.places, rig.choice, [&](int) { return Blob{bytes.data(), bytes.size()}; }, &rig.error,
+            progress);
+    };
+    rig.spec.after_install = [&](const Places& places, const Choice&, const Progress&, std::string* error) {
+        re::write_file(join_path(places.install_dir, "rig.log"), std::string("log"));
+        check(file_exists(rig.in_dir("rig.exe")) && file_exists(rig.desktop_link()), "the hook runs after all else");
+        *error = "from the hook";
+        ++rig.hooks;
+        return false;
+    };
+    check(!install(), "the hook fails");
+    same(rig.error, "from the hook", "its text");
+    check(rig.hooks == 0, "after_uninstall took back what the hook did");
+    same(tree(rig.root), before, "the folders are as before, the settings too");
+    check(!key_exists(rig.places.apps_key), "no Apps entry");
+
+    rig.spec.after_install = good;
+    check(install(), "installs: " + rig.error);
+    const std::string installed = tree(rig.root), registered = entry(rig);
+    rig.payload = "2";
+    rig.spec.version = "2.0.0";
+    rig.spec.after_install = [&](const Places&, const Choice&, const Progress&, std::string*) {
+        check(rig.value("DisplayVersion") == "2.0.0", "the update is there");
+        cancel = true;
+        return true;
+    };
+    check(!install(), "an update that is cancelled, by a hook that does not look");
+    check(rig.error.find("cancelled") != std::string::npos, "says so: " + rig.error);
+    check(tree(rig.root) == installed, "the former version is back, with its links");
+    same(entry(rig), registered, "in the Apps entry too");
+    check(rig.hooks == 1, "and keeps what its hook made");
+    rig.spec.after_install = good;
+    check(!install() && tree(rig.root) == installed && rig.hooks == 1, "cancelled before the hook: it does not run");
+    cancel = false;
+    check(install() && rig.value("DisplayVersion") == "2.0.0", "then the update works: " + rig.error);
+}
+
+RE_TEST(setup_refuse_target) {
+    Rig rig;
+    rig.spec.refuse_target = [&](const std::string& target, std::string* reason) {
+        same(target, rig.places.install_dir, "the folder");
+        *reason = "not here";
+        return true;
+    };
+    check(!rig.install(), "refused");
+    same(rig.error, "not here", "the reason");
+    check(!re::dir_exists(rig.places.install_dir), "nothing was made");
+}
+
 // The command of the Apps entry, as Windows starts it: the installed copy removes itself. Characters that mean
 // something to cmd are in the folder.
 RE_TEST(setup_own_copy_goes) {
@@ -437,5 +544,134 @@ RE_TEST(setup_own_copy_goes) {
     check(!key_exists(places.apps_key), "the key too");
     check(re::remove_dir(root), "nothing else was in the test root");
     re::remove_dir(re::parent_dir(root));
+}
+
+namespace {
+
+// ferry-setup.exe (samples/setup) with a fresh test root and a ROM.
+struct Ferry {
+    std::string base =
+        join_path(join_path(re::executable_dir(), "setup f\xc3\xa4hre"), std::to_string(re::high_res_counter()));
+    std::string root = join_path(base, "root"), rom = join_path(base, "my game.rom");
+    std::string log = join_path(re::launcher::env_value("TEMP"), "ferry-setup.log");
+    Places places;
+
+    Ferry() {
+        Spec spec;
+        spec.name = "ferry";
+        spec.menu_folder = "Tin Ferry";
+        places = places_for(spec, "", root);
+        re::write_file(rom, "TIN FERRY " + std::string(1000, '.') + " THE END");
+    }
+    ~Ferry() {
+        run({"/S", "/uninstall"});
+        for (const std::string& dir : {places.install_dir, root, base}) {
+            for (const std::string& name : re::list_dir(dir, false)) re::remove_file(join_path(dir, name));
+            re::remove_dir(dir);
+        }
+        re::remove_dir(re::parent_dir(base));
+    }
+    Ferry(const Ferry&) = delete;
+    Ferry& operator=(const Ferry&) = delete;
+
+    re::launcher::Run command(std::vector<std::string> args) const {
+        args.insert(args.end(), {"/testroot", root});
+        re::launcher::Run run;
+        run.exe = ANVIL_TEST_FERRY_SETUP;
+        run.args = std::move(args);
+        run.wait = true;
+        run.timeout_ms = 60000;
+        return run;
+    }
+    int run(const std::vector<std::string>& args) const { return re::launcher::run(command(args)).exit_code; }
+    // What this run adds to the log.
+    std::string log_of(const std::vector<std::string>& args, int wanted, const std::string& what) const {
+        const size_t old = static_cast<size_t>(re::file_size(log));
+        const int code = run(args);
+        check(code == wanted, what + ": " + std::to_string(code) + ", wanted " + std::to_string(wanted));
+        const std::string all = content(log);
+        return all.size() > old ? all.substr(old) : "";
+    }
+    std::string in_dir(const std::string& name) const { return join_path(places.install_dir, name); }
+    bool nothing_left() const { return !re::dir_exists(root) && !key_exists(places.apps_key); }
+};
+
+}  // namespace
+
+RE_TEST(setup_ferry_silent) {
+    const Ferry ferry;
+    check(ferry.run({"/S"}) == 3, "without /rom: 3");
+    check(ferry.run({"/S", "/rom", ferry.base}) == 3, "a folder is no ROM: 3");
+    std::string log = ferry.log_of({"/S", "/rom", ferry.rom, "/lang", "klingon"}, 1, "an unknown language");
+    check(log.find("klingon") != std::string::npos && ferry.nothing_left(), "the log names it: " + log);
+
+    log = ferry.log_of({"/S", "/rom", ferry.rom, "/lang", "GERMAN"}, 0, "installs");
+    check(log.find("Copying the game 10 %") != std::string::npos &&
+              log.find("Copying the game 100 %") != std::string::npos,
+          "all ten steps are in the log: " + log);
+    same(content(ferry.in_dir("ferry.rom")), content(ferry.rom), "the copy of the game");
+    same(content(ferry.in_dir("language.txt")), "german", "the option of the command line");
+    same(detail::registry_text(ferry.places.apps_key, "RomPath"), ferry.rom, "the file in the Apps entry");
+    check(ferry.run({"/S", "/rom", ferry.rom}) == 0, "again without the option");
+    same(content(ferry.in_dir("language.txt")), "english", "the fallback");
+    check(ferry.run({"/S", "/uninstall"}) == 0, "uninstalls");
+    check(!re::dir_exists(ferry.places.install_dir) && !key_exists(ferry.places.apps_key), "nothing is left");
+}
+
+RE_TEST(setup_ferry_fails) {
+    const Ferry ferry;
+    const std::string damaged = join_path(ferry.base, "damaged.rom");
+    re::write_file(damaged, std::string("TIN FERRY ..."));
+    std::string log = ferry.log_of({"/S", "/rom", damaged, "/desktop"}, 1, "the long step fails");
+    check(log.find("its end is missing") != std::string::npos, "the log says why: " + log);
+    check(ferry.nothing_left(), "no file and no registry value is left");
+
+    re::write_file(ferry.in_dir("tinferry.exe"), std::string("original"));
+    log = ferry.log_of({"/S", "/rom", ferry.rom}, 1, "a folder the game refuses");
+    check(log.find("holds the original") != std::string::npos, "the reason is in the log: " + log);
+    check(re::list_dir(ferry.places.install_dir, false).size() == 1 && !key_exists(ferry.places.apps_key),
+          "nothing was installed");
+}
+
+RE_TEST(setup_ferry_window) {
+    using namespace re::test_setup;
+    const Ferry ferry;
+    re::launcher::Run start = ferry.command({"-background", "/rom", ferry.rom, "/lang", "german", "/pause", "300"});
+    start.wait = false;
+    start.timeout_ms = 0;
+    start.watch = true;
+    const re::launcher::RunResult program = re::launcher::run(start);
+    const HWND window = setup_window(ferry.places.install_dir);
+    check(window != nullptr, "the window");
+    if (!window) return;
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    const HWND bar = GetDlgItem(window, IDC_PROGRESS), language = GetDlgItem(window, IDC_OPTION);
+    const auto visible = [](HWND control) { return (GetWindowLongW(control, GWL_STYLE) & WS_VISIBLE) != 0; };
+    const auto position = [&] { return SendMessageW(bar, PBM_GETPOS, 0, 0); };
+    check(bar && !visible(bar), "no bar yet");
+    check(SendMessageW(language, CB_GETCURSEL, 0, 0) == 1, "the language of the command line is chosen");
+
+    PostMessageW(window, WM_COMMAND, IDOK, 0);
+    check(wait_for(20, [&] { return position() >= 20; }), "the bar moves");
+    check(visible(bar) && !enabled(window, IDOK) && !IsWindowEnabled(language), "only Cancel is left");
+    same(item_text(window, IDCANCEL), "&Cancel", "button");
+    same(item_text(window, IDC_STATUS), "Copying the game", "what it does");
+    check(file_exists(ferry.in_dir("ferry-engine.exe")), "the programs are there already");
+    SendMessageW(window, WM_COMMAND, IDCANCEL, 0);
+    check(wait_for(20, [&] { return enabled(window, IDOK); }), "the window is ready again");
+    check(!visible(bar) && ferry.nothing_left(), "everything is gone");
+    same(item_text(window, IDCANCEL), "&Close", "button");
+    check(!enabled(window, IDC_UNINSTALL), "nothing to uninstall");
+
+    SendMessageW(language, CB_SETCURSEL, 0, 0);
+    SendMessageW(window, WM_COMMAND, IDOK, 0);
+    same(item_text(window, IDOK), "&Update", "installs at the second try");
+    same(content(ferry.in_dir("language.txt")), "english", "in the language of the list");
+    PostMessageW(window, WM_COMMAND, IDCANCEL, 0);
+    const bool closed = wait_for(30, [&] { return program.ended().has_value(); });
+    check(closed, "the window closes");
+    if (!closed) end_process(process);
+    check(program.ended().value_or(-1) == 0, "exit code 0");
 }
 #endif

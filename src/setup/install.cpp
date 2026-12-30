@@ -70,17 +70,11 @@ bool remember_game(const Remember& remember, const std::string& dir, const std::
     return ini.set(remember.section, remember.key, game) && ini.save(path);
 }
 
-// "" if Windows names no such folder.
-std::string link_path(const Link& link, const Places& places) {
-    const std::string& dir = link.desktop ? places.desktop_dir : places.menu_dir;
-    return dir.empty() ? dir : join_path(dir, link.name + ".lnk");
-}
-
 bool make_links(const Spec& spec, const Places& places, const Choice& choice, std::string* error) {
     for (const Link& link : spec.links) {
         if (link.desktop && !choice.desktop) continue;
         detail::Shortcut shortcut;
-        shortcut.path = link_path(link, places);
+        shortcut.path = detail::link_path(link, places);
         shortcut.target = join_path(places.install_dir, link.target);
         shortcut.arguments = detail::link_arguments(link, choice.game);
         shortcut.working_dir = places.install_dir;
@@ -92,16 +86,24 @@ bool make_links(const Spec& spec, const Places& places, const Choice& choice, st
     return true;
 }
 
-}  // namespace
-
-bool install(const Spec& spec, const Places& places, const Choice& choice, const Payload& payload, std::string* error) {
-    const std::string& dir = places.install_dir;
+// Whether this folder may be the target at all.
+bool allowed(const Spec& spec, const std::string& dir, const std::string& game, std::string* error) {
     if (!full_path(dir))
         return fail(error, "Choose a full folder path for the installation, for example C:\\Games\\" + spec.name + ".");
     if (spec.uninstaller.empty()) return fail(error, "The setup has no name for its uninstaller.");
     // The files of the game may have the names of ours, and uninstall would delete them.
-    if (detail::same_file(dir, choice.game))
+    if (detail::same_file(dir, game))
         return fail(error, "Choose another folder: " + dir + " is the folder of the game itself.");
+    std::string reason;
+    if (spec.refuse_target && spec.refuse_target(dir, &reason))
+        return fail(error, reason.empty() ? "Choose another folder than " + dir + "." : reason);
+    return true;
+}
+
+// Everything but the hook of the game.
+bool write_all(const Spec& spec, const Places& places, const Choice& choice, const Payload& payload,
+               std::string* error) {
+    const std::string& dir = places.install_dir;
     if (!make_dirs(dir)) return fail(error, "Could not create the folder " + dir + ".");
     if (!write_programs(spec, dir, payload, error)) return false;
     if (!detail::write_apps_entry(spec, places, choice.game))
@@ -110,9 +112,38 @@ bool install(const Spec& spec, const Places& places, const Choice& choice, const
         for (const Remember& remember : spec.remember)
             if (!remember_game(remember, dir, choice.game))
                 return fail(error, "Could not write the game folder to " + join_path(dir, remember.file) + ".");
-    if (!make_links(spec, places, choice, error)) return false;
-    const Progress silent{[](uint64_t, uint64_t, const std::string&) {}, [] { return false; }};
-    return !spec.after_install || spec.after_install(places, choice, silent, error);
+    return make_links(spec, places, choice, error);
+}
+
+bool run_hook(const Spec& spec, const Places& places, const Choice& choice, const Progress& progress,
+              std::string* error) {
+    return !spec.after_install || spec.after_install(places, choice, progress, error);
+}
+
+}  // namespace
+
+bool install(const Spec& spec, const Places& places, const Choice& choice, const Payload& payload, std::string* error,
+             const Progress& progress) {
+    if (!allowed(spec, places.install_dir, choice.game, error)) return false;
+    // The hook may call both without a look whether they are there.
+    Progress live{[](uint64_t, uint64_t, const std::string&) {}, [] { return false; }};
+    if (!spec.long_step)
+        return write_all(spec, places, choice, payload, error) && run_hook(spec, places, choice, live, error);
+    if (progress.report) live.report = progress.report;
+    if (progress.cancelled) live.cancelled = progress.cancelled;
+
+    detail::Rollback before(spec, places);
+    if (!before.remember(error)) return false;
+    bool ok = write_all(spec, places, choice, payload, error);
+    const bool hook_runs = ok && !live.cancelled();
+    if (hook_runs) ok = run_hook(spec, places, choice, live, error);
+    // Also when the hook did not look: whoever pressed Cancel does not want an installation.
+    const bool cancelled = live.cancelled();
+    if (ok && !cancelled) return true;
+    if (cancelled) fail(error, "The installation was cancelled.");
+    if (!before.undo(hook_runs) && error)
+        *error += " Not everything could be put back as it was, please install again.";
+    return false;
 }
 
 bool uninstall(const Spec& spec, const Places& places, bool* own_copy_left, std::string* error) {
@@ -131,7 +162,7 @@ bool uninstall(const Spec& spec, const Places& places, bool* own_copy_left, std:
         if (!detail::can_replace(path)) return fail_in_use(error, path);
 
     for (const Link& link : spec.links) {
-        const std::string path = link_path(link, places);
+        const std::string path = detail::link_path(link, places);
         if (!path.empty() && !remove_file(path)) return fail(error, "Could not remove " + path + ".");
     }
     if (!spec.menu_folder.empty()) remove_dir(places.menu_dir);

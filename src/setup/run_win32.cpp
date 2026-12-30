@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
-// The setup program: its window, the silent run and the log. The window itself is in setup.rc.
+// The setup program: its window, the silent run and the log. The window itself is in setup.rc, dialog_win32.cpp adds
+// the controls that only some games need.
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
-#pragma warning(push)
-#pragma warning(disable : 4091)  // a typedef without a name in the SDK 7.1A
-#include <shlobj.h>
-#pragma warning(pop)
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "../win_text.h"
 #include "com_scope.h"
+#include "dialog.h"
 #include "parts.h"
 #include "re/background.h"
 #include "re/file.h"
@@ -34,6 +36,7 @@ using re::detail::widen;
 
 constexpr UINT_PTR kTestTimer = 1;
 constexpr UINT kTestDelayMs = 300;  // until the controls have drawn themselves
+constexpr DWORD kProgressMs = 50;   // between two looks at a long step
 
 Blob resource(int id) {
     const HRSRC found = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));  // RT_RCDATA
@@ -55,21 +58,6 @@ void set_item_text(HWND window, int id, const std::string& text) {
 
 const std::string& or_default(const std::string& text, const std::string& fallback) {
     return text.empty() ? fallback : text;
-}
-
-// "" if the player cancels.
-std::string browse(HWND owner, const std::string& title) {
-    const std::wstring text = widen(title);
-    BROWSEINFOW info = {};
-    info.hwndOwner = owner;
-    info.lpszTitle = text.c_str();
-    info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-    const PIDLIST_ABSOLUTE chosen = SHBrowseForFolderW(&info);
-    if (!chosen) return {};
-    wchar_t path[MAX_PATH] = {};
-    const bool ok = SHGetPathFromIDListW(chosen, path) != FALSE;
-    CoTaskMemFree(chosen);
-    return ok ? narrow(path) : std::string();
 }
 
 // The client area, also of a window that is covered or outside of all screens.
@@ -127,8 +115,12 @@ public:
 
 private:
     int run_mode() {
-        if (!options_.without_value.empty()) {
-            const std::string error = options_.without_value + " needs a value.";
+        std::string error;
+        if (!options_.without_value.empty())
+            error = options_.without_value + " needs a value.";
+        else if (!options_.uninstall)
+            error = detail::choose_options(spec_, &options_.choice);
+        if (!error.empty()) {
             if (options_.silent)
                 note(error);
             else
@@ -166,12 +158,16 @@ private:
     // Where the last installation is. Uninstall goes there, whatever the window says about the next one.
     Places installed() const { return places_for(spec_, options_.uninstall ? options_.dir : "", options_.test_root); }
 
+    std::string game_note(const std::string& game, const GameCheck& found) const {
+        return (spec_.game_is_file ? "Game file \"" : "Game folder \"") + game + "\": " + found.text;
+    }
+
     int install_silent() {
         const Places places = places_for(spec_, options_.dir, options_.test_root);
         std::string& game = options_.choice.game;
         if (game.empty() && spec_.silent_uses_likely) game = detail::find_game(spec_, game_of_last_time(places));
         const GameCheck found = detail::check_game(spec_, game);
-        note("Game folder \"" + game + "\": " + found.text);
+        note(game_note(game, found));
         if (found.state == GameState::Missing) return detail::kNoGame;
         if (found.state == GameState::Unknown && !options_.choice.force) return detail::kUnknownVersion;
         return install_now(nullptr, places);
@@ -179,12 +175,90 @@ private:
 
     // Both return the exit code and say in a message box what went wrong if there is a window or a player.
     int install_now(HWND window, const Places& places) {
-        note("Installing to " + places.install_dir + ", game folder " + options_.choice.game);
+        note("Installing to " + places.install_dir + ", game " + options_.choice.game);
+        for (const auto& [name, value] : options_.choice.extra) note(name + " " + value);
         std::string error;
-        const HCURSOR before = SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32514)));  // IDC_WAIT
-        const bool ok = install(spec_, places, options_.choice, resource, &error);
-        SetCursor(before);
+        const auto work = [&] {
+            const Progress progress{
+                [this](uint64_t done, uint64_t total, const std::string& what) { step_reports(done, total, what); },
+                [this] { return cancelled_.load(); }};
+            return install(spec_, places, options_.choice, resource, &error, progress);
+        };
+        bool ok = false;
+        if (window && spec_.long_step) {
+            ok = work_beside(window, work);
+        } else {
+            const HCURSOR before = SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32514)));  // IDC_WAIT
+            ok = work();
+            SetCursor(before);
+        }
         return finish(window, ok, "Installed", error);
+    }
+
+    // Runs work on a thread of its own while the window stays alive and answers to Cancel only.
+    template <typename Work>
+    bool work_beside(HWND window, const Work& work) {
+        bool ok = false;
+        std::atomic<bool> ended{false};
+        cancelled_ = false;
+        step_ = {};
+        set_working(window, true);
+        std::thread thread([&] {
+            const detail::ComScope com;  // for the hook, it may want the shell
+            ok = work();
+            ended = true;
+        });
+        while (!ended) {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, kProgressMs, QS_ALLINPUT);
+            MSG message = {};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (IsDialogMessageW(window, &message)) continue;
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            show_step(window);
+        }
+        thread.join();
+        set_working(window, false);
+        return ok;
+    }
+
+    // Everything but Cancel is off: the thread reads what the fields have set.
+    void set_working(HWND window, bool working) {
+        working_ = working;
+        for (const int id :
+             {IDC_GAME, IDC_GAME_BROWSE, IDC_TARGET, IDC_TARGET_BROWSE, IDC_DESKTOP, IDC_UNINSTALL, IDOK})
+            EnableWindow(GetDlgItem(window, id), !working);
+        for (size_t i = 0; i < spec_.options.size(); ++i)
+            EnableWindow(GetDlgItem(window, detail::option_id(i)), !working);
+        set_item_text(window, IDCANCEL, working ? "&Cancel" : "&Close");
+        set_item_text(window, IDC_STATUS, "");
+        ShowWindow(GetDlgItem(window, IDC_PROGRESS), working ? SW_SHOWNA : SW_HIDE);
+        // The button that had the focus is off now, and the keyboard would be dead.
+        if (!background_) SetFocus(GetDlgItem(window, working ? IDCANCEL : IDOK));
+    }
+
+    // On the thread of the step, which may report every block it copies: the log gets a line for every tenth.
+    void step_reports(uint64_t done, uint64_t total, const std::string& what) {
+        const int percent = total ? static_cast<int>(std::min(1.0, double(done) / double(total)) * 100) : 0;
+        bool news = false;
+        {
+            const std::lock_guard<std::mutex> lock(step_mutex_);
+            news = what != step_.what || percent / 10 != step_.percent / 10;
+            step_ = {what, percent};
+        }
+        if (news) note(what + " " + std::to_string(percent) + " %");
+    }
+
+    void show_step(HWND window) {
+        Step step;
+        {
+            const std::lock_guard<std::mutex> lock(step_mutex_);
+            step = step_;
+        }
+        if (cancelled_) step.what = "Cancelling...";
+        SendDlgItemMessageW(window, IDC_PROGRESS, PBM_SETPOS, static_cast<WPARAM>(step.percent), 0);
+        if (item_text(window, IDC_STATUS) != trim(step.what)) set_item_text(window, IDC_STATUS, step.what);
     }
 
     int uninstall_now(HWND window) {
@@ -219,8 +293,9 @@ private:
         Choice& choice = options_.choice;
         choice.game = detail::clean_folder(item_text(window, IDC_GAME));
         choice.desktop = IsDlgButtonChecked(window, IDC_DESKTOP) == BST_CHECKED;
+        detail::read_options(window, spec_, &choice);
         const GameCheck found = detail::check_game(spec_, choice.game);
-        note("Game folder \"" + choice.game + "\": " + found.text);
+        note(game_note(choice.game, found));
         if (found.state == GameState::Missing) return;
         const bool force = choice.force;
         if (found.state == GameState::Unknown && !force) {
@@ -232,8 +307,8 @@ private:
         const Places places = places_for(spec_, item_text(window, IDC_TARGET), options_.test_root);
         const int code = install_now(window, places);
         choice.force = force;  // the yes was for this folder only
-        if (code != detail::kDone) return;
         refresh(window);
+        if (code != detail::kDone) return;
         const std::string done = spec_.display_name + " " + spec_.version +
                                  " is installed. Start it from the Start menu.\n\nOpen the launcher now?";
         if (tell(window, done, MB_YESNO | MB_ICONINFORMATION, IDNO) != IDYES) return;
@@ -253,10 +328,13 @@ private:
         const Places places = places_for(spec_, options_.dir, options_.test_root);
         const std::string& given = options_.choice.game;
         set_item_text(window, IDC_INTRO, spec_.texts.intro);
-        set_item_text(window, IDC_GAME_LABEL, or_default(spec_.texts.game_label, "Game folder:"));
+        set_item_text(window, IDC_GAME_LABEL,
+                      or_default(spec_.texts.game_label, spec_.game_is_file ? "Game file:" : "Game folder:"));
         set_item_text(window, IDC_GAME, given.empty() ? detail::find_game(spec_, game_of_last_time(places)) : given);
         set_item_text(window, IDC_TARGET, places.install_dir);
         CheckDlgButton(window, IDC_DESKTOP, BST_CHECKED);
+        detail::add_options(window, spec_, options_.choice);
+        if (spec_.long_step) detail::add_progress_bar(window, spec_);
         refresh(window);
     }
 
@@ -270,21 +348,32 @@ private:
     }
 
     void on_browse_target(HWND window) const {
-        std::string dir = browse(window, "Choose where to install " + spec_.display_name);
+        std::string dir = detail::browse_folder(window, "Choose where to install " + spec_.display_name);
         if (dir.empty()) return;
         // Into a folder of its own, "D:\Games" is full of others.
         if (!iequals(file_name(dir), spec_.name)) dir = join_path(dir, spec_.name);
         set_item_text(window, IDC_TARGET, dir);
     }
 
+    std::string browse_game(HWND window) const {
+        const std::string& title = spec_.texts.browse_title;
+        if (spec_.game_is_file)
+            return detail::browse_file(window, or_default(title, "Choose the game file"), spec_.game_file_filter);
+        return detail::browse_folder(window, or_default(title, "Choose the game folder"));
+    }
+
     void on_command(HWND window, int id, int event) {
+        if (working_) {
+            if (id == IDCANCEL) cancelled_ = true;
+            return;
+        }
         switch (id) {
             case IDC_GAME:
                 if (event == EN_CHANGE) refresh(window);
                 break;
             case IDC_GAME_BROWSE: {
-                const std::string dir = browse(window, or_default(spec_.texts.browse_title, "Choose the game folder"));
-                if (!dir.empty()) set_item_text(window, IDC_GAME, dir);
+                const std::string game = browse_game(window);
+                if (!game.empty()) set_item_text(window, IDC_GAME, game);
                 break;
             }
             case IDC_TARGET_BROWSE:
@@ -305,6 +394,7 @@ private:
     }
 
     void on_test_timer(HWND window) {
+        if (working_) return;  // the timer comes again
         KillTimer(window, kTestTimer);
         if (!options_.shot.empty() && !save_picture(window, options_.shot)) {
             note("Could not write the picture " + options_.shot);
@@ -366,6 +456,15 @@ private:
     int code_ = detail::kDone;  // of the last attempt; a window that is closed without one gives 0
     bool own_copy_left_ = false;
     Places uninstalled_;
+
+    struct Step {
+        std::string what;
+        int percent = -1;  // nothing reported yet
+    };
+    bool working_ = false;  // a long step runs beside the window
+    std::atomic<bool> cancelled_{false};
+    std::mutex step_mutex_;
+    Step step_;
 };
 
 }  // namespace
@@ -374,7 +473,7 @@ int run(HINSTANCE instance, const Spec& spec) {
     SetErrorMode(SEM_FAILCRITICALERRORS);  // no "insert a disk" when a hook looks into an empty drive
     const detail::ComScope com;
     InitCommonControls();
-    Setup setup(instance, spec, detail::parse_options(command_line(), spec.extra_switches));
+    Setup setup(instance, spec, detail::parse_options(command_line(), spec));
     const int code = setup.run();
     if (setup.own_copy_left()) remove_own_copy(setup.uninstalled());
     return code;

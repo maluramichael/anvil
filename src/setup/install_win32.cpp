@@ -8,8 +8,10 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "../win_text.h"
 #include "com_scope.h"
@@ -82,6 +84,32 @@ public:
                                             &bytes) != ERROR_SUCCESS)
             return {};
         return narrow(out.substr(0, out.find(L'\0')));
+    }
+
+    std::vector<RegistryValue> values() const {
+        std::vector<RegistryValue> out;
+        DWORD count = 0, name_size = 0, data_size = 0;
+        if (RegQueryInfoKeyW(key_, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &count, &name_size, &data_size,
+                             nullptr, nullptr) != ERROR_SUCCESS)
+            return out;
+        for (DWORD i = 0; i < count; ++i) {
+            RegistryValue value;
+            DWORD name_length = name_size + 1, bytes = data_size, type = 0;
+            value.name.resize(name_length);
+            value.data.resize(size_t{data_size} + 1);  // never empty: a null pointer asks for the size only
+            if (RegEnumValueW(key_, i, &value.name[0], &name_length, nullptr, &type, value.data.data(), &bytes) !=
+                ERROR_SUCCESS)
+                continue;
+            value.name.resize(name_length);
+            value.data.resize(bytes);
+            value.type = type;
+            out.push_back(std::move(value));
+        }
+        return out;
+    }
+    bool set(const RegistryValue& value) const {
+        return RegSetValueExW(key_, value.name.c_str(), 0, value.type, value.data.data(),
+                              static_cast<DWORD>(value.data.size())) == ERROR_SUCCESS;
     }
 
 private:
@@ -184,6 +212,22 @@ bool remove_apps_entry(const Places& places) {
         delete_key(kTestKey);
     }
     return true;
+}
+
+std::optional<std::vector<RegistryValue>> read_apps_entry(const Places& places) {
+    RegistryKey key;
+    if (!key.open(places.apps_key)) return std::nullopt;
+    return key.values();
+}
+
+bool restore_apps_entry(const Places& places, const std::optional<std::vector<RegistryValue>>& entry) {
+    if (!remove_apps_entry(places)) return false;
+    if (!entry) return true;
+    RegistryKey key;
+    if (!key.create(places.apps_key)) return false;
+    bool ok = true;
+    for (const RegistryValue& value : *entry) ok = key.set(value) && ok;
+    return ok;
 }
 
 }  // namespace detail
