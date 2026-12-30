@@ -36,6 +36,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/os.h` (`<windows.h>` on Windows, elsewhere `DWORD`, `RECT`, the `VK_` codes and a few calls; `re::command_line()`: the arguments in UTF-8) |
 |  | `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below) |
 |  | `re/png.h` (`decode_png`, `png_size`: every PNG colour type, depth and Adam7; `encode_png`, `encode_png_rgb`, `encode_png_rgba`, `write_png`: RGB and RGBA; without libpng) |
+|  | `re/settings_keys.h` (ini keys, values and defaults of the settings every game has, `parse_switch` for yes and no) |
 |  | `re/sha256.h` (`sha256_hex`, `sha256_file`: SHA-256 of bytes and of a file, without a library of the system) |
 |  | `re/scale.h` |
 |  | `re/sim_math.h` (angle functions with the same bits on Windows, macOS and Linux) |
@@ -55,7 +56,7 @@ Win32) working, and builds the same code on Linux and macOS.
 | `anvil::text` | `re/system_font.h` (`re::SystemFont`: text in a font of the system, width and coverage pixel by pixel). Linux only so far, with fontconfig and FreeType (`-DANVIL_TEXT=ON`). |
 | `anvil::video` | `re/smacker.h` (Smacker films, SMK2 and SMK4: `parse_smacker_header`, `SmackerDecoder` frame by frame with ring frame, 8 bit indices and a palette; sound of up to seven tracks as 16 bit PCM, per frame through a callback or a whole track with `decode_audio`; `find_smacker_movies` for several films in one file) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
-|  | `re/launcher/standard.h`: the standard pages of a launcher and `standard_problems`, the check for a game's test |
+|  | `re/launcher/standard.h`: the standard pages and the shared settings of a launcher (`add_window_mode`, `add_volume`, ...), `standard_problems` and `setting_problems`, the checks for a game's test |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. `re/match_report.h`, `re/match_sender.h`: the [anonymous match report](docs/match-report.md), only with consent. |
 |  | `re/lobby_protocol.h` (the packets between host, player and lobby server, header only: a game gives its `ProtocolSpec` with magic, version and port, older programs without the later fields stay readable) |

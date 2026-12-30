@@ -261,21 +261,21 @@ RE_TEST(launcher_ui_check) {
 RE_TEST(launcher_ui_choice) {
     Rig rig;
     rig.open("picture");
-    std::vector<Picture> s = states(rig, "c:resolution", 120);
-    rig.view.focus("c:resolution");
+    std::vector<Picture> s = states(rig, "c:window_size", 120);
+    rig.view.focus("c:window_size");
     rig.key(Key::Enter);
     check(rig.view.focused() == "opt:0", "the chosen row has the focus, not " + rig.view.focused());
     rig.key(Key::Down);
-    s.push_back(around(rig, "c:resolution", 120, 8, 8, 240));  // the open list
+    s.push_back(around(rig, "c:window_size", 120, 8, 8, 240));  // the open list
     rig.view.focus("own");
     rig.key(Key::Enter);
     rig.type("1600 x");
     s.push_back(around(rig, "own", 30, 140, 30, 12));
     rig.type(" 1000");
     rig.key(Key::Enter);
-    check(rig.value("resolution") == "1600x1000", "typed resolution, is " + rig.value("resolution"));
-    check(rig.view.focused() == "c:resolution", "back on the choice");
-    s.push_back(around(rig, "c:resolution", 120));
+    check(rig.value("window_size") == "1600x1000", "typed resolution, is " + rig.value("window_size"));
+    check(rig.view.focused() == "c:window_size", "back on the choice");
+    s.push_back(around(rig, "c:window_size", 120));
     expect("choice", stack(s));
 }
 

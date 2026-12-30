@@ -111,10 +111,7 @@ void Lantern::declare() {
         .with_help("Stormy nights hide the buoys.")
         .stored("game", "game", "weather")
         .as_switch("-weather");
-    model.add("game", Kind::Check, "skip_intro", "Skip the intro")
-        .in_group("Voyage")
-        .stored("game", "game", "skip_intro")
-        .as_flag({"-nointro"});
+    add_skip_intro(model, "game", "game", false).in_group("Voyage").as_flag({"-nointro"});
     model.add("game", Kind::Text, "keeper", "Your name")
         .in_group("Keeper")
         .with_default("Ada")
@@ -129,34 +126,18 @@ void Lantern::declare() {
         .in_group("Keeper")
         .stored("game", "game", "lamp")
         .as_switch("-lamp");
-    model.add("game", Kind::Check, "close_on_play", "Close the launcher when the game starts")
-        .with_default("1")
-        .in_group("Keeper")
-        .stored("game", "launcher", "close_on_play");
+    add_close_on_play(model, "game", "launcher").in_group("Keeper");
 
     add_standard_page(model, "picture");
-    model.add("picture", Kind::Choice, "resolution", "Resolution")
-        .with_choices({{"0x0", "Automatic"},
-                       {"1280x720", "1280 x 720"},
-                       {"1920x1080", "1920 x 1080"},
-                       {"2560x1440", "2560 x 1440"}})
-        .with_default("0x0")
-        .in_group("Screen")
-        .stored_size("game", "picture", "width", "height")
-        .as_switch("-res")
-        .arg.none = "0x0";
-    model.find("resolution")->editable = true;
+    add_window_size(model, "game", "picture").in_group("Screen").as_switch("-res").arg.none = "0x0";
     model.add("picture", Kind::Check, "fullscreen", "Full screen")
         .with_default("1")
         .in_group("Screen")
         .stored("game", "picture", "fullscreen")
         .as_flag({"-fullscreen"}, {"-window"});
-    model.add("picture", Kind::Check, "vsync", "Wait for the screen (VSync)")
-        .with_default("1")
-        .in_group("Screen")
-        .stored("game", "picture", "vsync")
-        .disabled_when(
-            [this](const Model& m) { return m.checked("fullscreen") ? std::string() : tr("Only in full screen."); });
+    add_vsync(model, "game", "picture").in_group("Screen").disabled_when([this](const Model& m) {
+        return m.checked("fullscreen") ? std::string() : tr("Only in full screen.");
+    });
     model.add("picture", Kind::Number, "fps", "Frames per second")
         .with_default("60")
         .with_range(30, 240, 10)
@@ -172,13 +153,13 @@ void Lantern::declare() {
         .as_switch("-gamma");
 
     add_standard_page(model, "sound");
-    const char* const volumes[][3] = {{"music", "Music", "70"}, {"effects", "Effects", "80"}, {"waves", "Waves", "60"}};
-    for (const auto& v : volumes)
-        model.add("sound", Kind::Slider, v[0], v[1])
-            .with_default(v[2])
-            .with_range(0, 100, 5)
-            .in_group("Volumes")
-            .stored("game", "sound", v[0]);
+    add_volume(model, "game", "sound", re::settings::Volume::Music, 70).in_group("Volumes");
+    add_volume(model, "game", "sound", re::settings::Volume::Sfx, 80).in_group("Volumes");
+    model.add("sound", Kind::Slider, "waves", "Waves")
+        .with_default("60")
+        .with_range(0, 100, 5)
+        .in_group("Volumes")
+        .stored("game", "sound", "waves");
     model.add("sound", Kind::Check, "mute_away", "Quiet while another window is in front")
         .with_default("1")
         .in_group("Behaviour")

@@ -8,6 +8,7 @@
 #include "re/clock.h"
 #include "re/launcher/command.h"
 #include "re/log.h"
+#include "re/settings_keys.h"
 
 namespace re::launcher {
 namespace {
@@ -32,6 +33,16 @@ bool matches(const std::vector<std::string>& args, size_t at, const std::vector<
 
 bool same_name(const IniRef& ref, const std::string& section, const std::string& key) {
     return iequals(ref.section, section) && iequals(ref.key, key);
+}
+
+// The word of the check that a value from the file means. A word nobody knows stays as it is, the check is off.
+std::string check_word(const Control& c, const std::string& value) {
+    if (iequals(value, c.on)) return c.on;
+    if (iequals(value, c.off)) return c.off;
+    const std::optional<bool> meaning = re::settings::parse_switch(value);
+    if (!meaning) return value;
+    const bool inverted = re::settings::parse_switch(c.on) == false;  // "intro = no" ticks "Skip the intro"
+    return *meaning != inverted ? c.on : c.off;
 }
 
 }  // namespace
@@ -230,8 +241,7 @@ void Launcher::load_inis(bool keep_changed) {
         }
         std::string value = stored ? *stored : c.initial;
         if (c.kind == Kind::Check) {
-            if (iequals(value, c.on)) value = c.on;
-            if (iequals(value, c.off)) value = c.off;
+            value = check_word(c, value);
         } else if (c.kind == Kind::Choice && !c.editable && !c.choices.empty()) {
             bool known = false;
             for (const Choice& choice : c.choices)

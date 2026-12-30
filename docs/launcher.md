@@ -49,7 +49,7 @@ Pages hold controls, a control may belong to a named group. Page `""` is the fra
 
 | Kind | Value | Notes |
 |---|---|---|
-| `Check` | the stored word | `with_words("yes", "no")` for other words than `1`/`0` |
+| `Check` | the stored word | `with_words("yes", "no")` for other words than `1`/`0`; [reads all of them](#shared-settings) |
 | `Choice` | value of a choice | `editable` for free text (resolutions). An unknown value from the file stays as an extra entry |
 | `Slider`, `Number` | number | `with_range`, `whole`; comma and point are accepted |
 | `Text` | text | `max_length`, `forbidden` |
@@ -141,6 +141,56 @@ A finding is: a page outside the table, another title, another order, `settings`
 `controls`, the control `cheats` on another page than `game`, a page `cheats` or `workshop`. `own_pages` names the pages
 the game has for a reason (a second player), they are not reported as unknown, `cheats` or `workshop`. The list of rules
 is final, a later check is a function of its own, so raising the tag never turns a game's test red.
+
+## Shared settings
+
+The settings every game has are added by functions of `re/launcher/standard.h`, so key, values and label are the same
+everywhere. `re/settings_keys.h` (in `anvil::core`, namespace `re::settings`) holds the names and defaults as constants
+for the engine and the menu in the game.
+
+| Setting | Function | Ini key | Values | Default | Label | Page |
+|---|---|---|---|---|---|---|
+| window mode | `add_window_mode(model, ini, section, exclusive)` | `window` | `windowed`, `borderless`, with `exclusive` also `fullscreen` | `borderless` | Window mode | picture |
+| window size | `add_window_size(model, ini, section)` | `width`, `height` | numbers, 0 and 0 = automatic | 0, 0 | Window size | picture |
+| whole pixel scale | `add_integer_scale(model, ini, section)` | `integer_scale` | `0`, `1` | `0` | Sharp pixels | picture |
+| borders | `add_borders(model, ini, section)` | `borders` | `blur`, `black` | `blur` | Borders | picture |
+| renderer | `add_renderer(model, ini, section, values)` | `renderer` | the list of the game in its order, lower case | the first one | Renderer | picture |
+| vertical sync | `add_vsync(model, ini, section)` | `vsync` | `0`, `1` | `1` | Vertical sync | picture |
+| volume | `add_volume(model, ini, section, channel)` | `master_volume`, `music_volume`, `sfx_volume`, `voice_volume` | 0 to 100 | 100 | Volume, Music, Effects, Voices | sound |
+| skip intro | `add_skip_intro(model, ini, section)` | `skip_intro` | `0`, `1` | `1` | Skip the intro | game |
+| cheats | `add_cheats(model, ini, section)` | `cheats` | `0`, `1` | `0` | Cheats | game |
+| menu key | `add_menu_key(model, ini, section)` | `menu_key` | a name of `re/key_names.h` | `F10` | Menu key | controls |
+| close on play | `add_close_on_play(model, ini, section)` | `close_on_play` | `0`, `1` | `1` | Close the launcher when the game starts | game |
+
+- The id of the control is the key, for the size it is `window_size`. The section is the choice of the game.
+- The last parameter is the default of the game, if it wants another one (the size has two: width and height).
+- Declare the pages first. A launcher with the single page `settings` gets the controls of picture, sound and controls there.
+- Every function returns the `Control&` for what is special in a game: group, start switch, `disabled_when`, more sizes.
+
+A game that stored the setting under another name adds that name, one example per kind:
+
+```cpp
+using re::settings::Volume;
+add_window_mode(model, "game", "display", true).formerly("video", "Fullscreen", {{"1", "fullscreen"}, {"0", "windowed"}});
+add_volume(model, "game", "sound", Volume::Music).formerly_scaled("sound", "volume_music", 1);
+add_window_size(model, "game", "display").formerly_joined("video", "resolution").formerly_pair("video", "ResX", "ResY");
+```
+
+**The words of a check.** A file may say `1`, `yes`, `on`, `true` or `0`, `no`, `off`, `false` in any case, every check
+reads them. The line stays as it is until the person changes the check, then the check's own word is written (`1` or `0`).
+The engine has to read the same words: `re::settings::parse_switch` does. A game whose engine knows only `yes` switches to
+it before it takes a shared check, else a saved `1` is off.
+
+**The check for a game's test**, from the version on that brings its names to the standard:
+
+```cpp
+re::test::check(re::launcher::setting_problems(model).empty(), "the shared settings");
+```
+
+A finding is: a control with the id of a shared setting that is stored under another key or has other values, and any
+control stored under an old spelling (`window_mode`, `VSync`, `volume_music`, ..., the list is `kOldKeys` in
+`re/settings_keys.h`). `setting_problems(model, {"volume_music"})` names the keys a game keeps on purpose, because they
+are settings of the original: controls stored under them are not looked at. `standard_problems` knows nothing of this.
 
 ## Behaviour
 

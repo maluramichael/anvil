@@ -32,6 +32,7 @@
 #                  perf
 #                  png (reads and writes PNG pictures without libpng)
 #                  scale
+#                  settings_keys (keys, values and defaults of the settings every game has, header only)
 #                  sha256 (SHA-256 of bytes and of a file)
 #                  sim_math (angle functions with the same bits on Windows, macOS and Linux)
 #                  strings (trim, lower, iequals)
@@ -50,8 +51,8 @@
 #   anvil::text    text in a font of the system (re/system_font.h) with fontconfig and FreeType, Linux only
 #                  (ANVIL_TEXT=ON), only built when linked
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
-#                  (re/launcher/*.h, docs/launcher.md), only built when linked; the standard pages and their
-#                  check: re/launcher/standard.h
+#                  (re/launcher/*.h, docs/launcher.md), only built when linked; the standard pages, the
+#                  shared settings and their checks: re/launcher/standard.h
 #   anvil::launcher_ui  the view of the launcher in the design "Big Box" and its window (re/launcher/box_view.h); the
 #                  window needs ANVIL_SDL=ON outside Windows. anvil_embed() puts pictures into the exe.
 #   anvil::lobby   lobby core and server frame (re/lobby.h, re/lobby_server.h), build without CMake: see src/lobby_server.cpp
@@ -164,6 +165,7 @@ add_library(re_launcher STATIC EXCLUDE_FROM_ALL
   src/launcher/model.cpp
   src/launcher/mods.cpp
   src/launcher/standard.cpp
+  src/launcher/standard_settings.cpp
   src/launcher/system.cpp
   src/launcher/texts.cpp
   src/launcher/zip.cpp)
