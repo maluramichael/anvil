@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.30.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.31.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -17,6 +17,7 @@
 #                  clock (milliseconds, monotonic seconds, sleep, process id)
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  deflate (writes zlib streams without zlib)
+#                  gamepad (state of a game pad as XInput numbers it, dead zone, newly pressed buttons)
 #                  inflate (deflate and zlib streams without zlib, CRC-32, Adler-32)
 #                  input_log
 #                  key_names (virtual-key code to name and back)
@@ -50,13 +51,14 @@
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
 #   anvil::video   the picture of Smacker films, frame by frame (re/smacker.h), only built when linked
-#   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h), OpenGL 3.3
-#                  functions, shader program, frame and stream buffer (re/gl/*.h)
-#   anvil::win32   Windows platform layer (only on Windows, XP and up): window (re/win32/window.h) and sound output on
-#                  DirectSound (re/win32/audio_output.h), only built when linked
+#   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map, game pads (re/sdl/*.h),
+#                  OpenGL 3.3 functions, shader program, frame and stream buffer (re/gl/*.h)
+#   anvil::win32   Windows platform layer (only on Windows, XP and up): window (re/win32/window.h), sound output on
+#                  DirectSound (re/win32/audio_output.h) and game pads through XInput (re/win32/gamepad.h), only built when
+#                  linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.30.0 LANGUAGES CXX)
+project(anvil VERSION 0.31.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
