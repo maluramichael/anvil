@@ -14,6 +14,7 @@
 #                  com_ptr
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  input_log
+#                  key_names (virtual-key code to name and back)
 #                  leak_check
 #                  lock
 #                  log
@@ -86,6 +87,7 @@ function(anvil_warnings target)
 endfunction()
 
 add_library(re_common STATIC
+  src/key_names.cpp
   src/log.cpp
   src/mod_manifest.cpp
   src/perf.cpp

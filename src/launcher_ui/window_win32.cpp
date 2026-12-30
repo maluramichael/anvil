@@ -22,9 +22,11 @@
 #include <cmath>
 #include <vector>
 
+#include "re/key_names.h"
 #include "re/launcher/box_view.h"
 #include "re/launcher/system.h"
 #include "re/log.h"
+#include "re/vk.h"
 
 #ifndef WM_MOUSEWHEEL
 #define WM_MOUSEWHEEL 0x020A
@@ -77,58 +79,12 @@ struct PadState {
 };
 
 std::string key_name_of(WPARAM vk) {
-    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, static_cast<char>(vk));
-    if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
-    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num" + std::to_string(vk - VK_NUMPAD0);
-    switch (vk) {
-        case VK_SPACE:
-            return "Space";
-        case VK_RETURN:
-            return "Enter";
-        case VK_TAB:
-            return "Tab";
-        case VK_SHIFT:
-            return "Shift";
-        case VK_CONTROL:
-            return "Ctrl";
-        case VK_MENU:
-            return "Alt";
-        case VK_UP:
-            return "Up";
-        case VK_DOWN:
-            return "Down";
-        case VK_LEFT:
-            return "Left";
-        case VK_RIGHT:
-            return "Right";
-        case VK_INSERT:
-            return "Insert";
-        case VK_DELETE:
-            return "Delete";
-        case VK_HOME:
-            return "Home";
-        case VK_END:
-            return "End";
-        case VK_PRIOR:
-            return "PageUp";
-        case VK_NEXT:
-            return "PageDown";
-        case VK_CAPITAL:
-            return "CapsLock";
-        case VK_PAUSE:
-            return "Pause";
-        case VK_MULTIPLY:
-            return "Num*";
-        case VK_ADD:
-            return "Num+";
-        case VK_SUBTRACT:
-            return "Num-";
-        case VK_DIVIDE:
-            return "Num/";
-        case VK_DECIMAL:
-            return "Num.";
-        default:
-            break;
+    // The OEM keys are named after the character of the keyboard layout, not after the US one of re::key_name.
+    const int code = static_cast<int>(vk);
+    const bool oem = (code >= kVkOem1 && code <= kVkOem3) || (code >= kVkOem4 && code <= kVkOem7);
+    if (!oem) {
+        const char* name = re::key_name(code);
+        if (*name) return name;
     }
     const UINT ch = MapVirtualKeyW(static_cast<UINT>(vk), 2 /* MAPVK_VK_TO_CHAR */) & 0x7FFFFFFF;
     if (ch <= 0x20) return std::string();

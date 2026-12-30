@@ -7,9 +7,11 @@
 #include <memory>
 #include <vector>
 
+#include "re/key_names.h"
 #include "re/launcher/box_view.h"
 #include "re/launcher/system.h"
 #include "re/log.h"
+#include "re/sdl/keymap.h"
 #include "re/sdl/window.h"
 
 namespace re::launcher::ui {
@@ -27,65 +29,11 @@ struct State {
 };
 
 std::string key_name_of(SDL_Keycode k) {
-    if (k >= SDLK_a && k <= SDLK_z) return std::string(1, static_cast<char>('A' + (k - SDLK_a)));
-    if (k >= SDLK_0 && k <= SDLK_9) return std::string(1, static_cast<char>('0' + (k - SDLK_0)));
-    if (k >= SDLK_KP_1 && k <= SDLK_KP_9) return "Num" + std::to_string(k - SDLK_KP_1 + 1);
-    if (k == SDLK_KP_0) return "Num0";
-    switch (k) {
-        case SDLK_SPACE:
-            return "Space";
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-            return "Enter";
-        case SDLK_TAB:
-            return "Tab";
-        case SDLK_LSHIFT:
-        case SDLK_RSHIFT:
-            return "Shift";
-        case SDLK_LCTRL:
-        case SDLK_RCTRL:
-            return "Ctrl";
-        case SDLK_LALT:
-        case SDLK_RALT:
-            return "Alt";
-        case SDLK_UP:
-            return "Up";
-        case SDLK_DOWN:
-            return "Down";
-        case SDLK_LEFT:
-            return "Left";
-        case SDLK_RIGHT:
-            return "Right";
-        case SDLK_INSERT:
-            return "Insert";
-        case SDLK_DELETE:
-            return "Delete";
-        case SDLK_HOME:
-            return "Home";
-        case SDLK_END:
-            return "End";
-        case SDLK_PAGEUP:
-            return "PageUp";
-        case SDLK_PAGEDOWN:
-            return "PageDown";
-        case SDLK_CAPSLOCK:
-            return "CapsLock";
-        case SDLK_PAUSE:
-            return "Pause";
-        case SDLK_KP_MULTIPLY:
-            return "Num*";
-        case SDLK_KP_PLUS:
-            return "Num+";
-        case SDLK_KP_MINUS:
-            return "Num-";
-        case SDLK_KP_DIVIDE:
-            return "Num/";
-        case SDLK_KP_PERIOD:
-            return "Num.";
-        default:
-            break;
-    }
-    if (k > 32 && k < 127) return std::string(1, static_cast<char>(k));
+    // Punctuation is written as the character of the keyboard layout, not as the US one of re::key_name.
+    const bool letter_or_digit = (k >= SDLK_a && k <= SDLK_z) || (k >= SDLK_0 && k <= SDLK_9);
+    if (k > 32 && k < 127 && !letter_or_digit) return std::string(1, static_cast<char>(k));
+    const char* own = re::key_name(re::sdl::vk_from_key(k));
+    if (*own) return own;
     const char* name = SDL_GetKeyName(k);
     return name ? name : "";
 }

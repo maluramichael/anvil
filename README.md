@@ -19,6 +19,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/com_ptr.h` (move-only owner of a COM object) |
 |  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 |  | `re/input_log.h` |
+|  | `re/key_names.h` (`key_name`, `key_from_name`: virtual-key codes as ini files and menus write them) |
 |  | `re/leak_check.h` |
 |  | `re/lock.h` (`Lock`, `LockGuard`: a critical section on Windows) |
 |  | `re/log.h` |

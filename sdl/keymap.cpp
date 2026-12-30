@@ -12,6 +12,8 @@ int vk_from_key(int key) {
     if (key >= SDLK_a && key <= SDLK_z) return 'A' + (key - SDLK_a);
     if (key >= SDLK_0 && key <= SDLK_9) return '0' + (key - SDLK_0);
     if (key >= SDLK_F1 && key <= SDLK_F12) return kVkF1 + (key - SDLK_F1);
+    if (key >= SDLK_F13 && key <= SDLK_F24) return kVkF13 + (key - SDLK_F13);
+    if (key >= SDLK_KP_1 && key <= SDLK_KP_9) return kVkNumpad1 + (key - SDLK_KP_1);
     switch (key) {
         case SDLK_BACKSPACE:
             return kVkBack;
@@ -53,6 +55,18 @@ int vk_from_key(int key) {
             return kVkInsert;
         case SDLK_DELETE:
             return kVkDelete;
+        case SDLK_KP_0:
+            return kVkNumpad0;
+        case SDLK_PAUSE:
+            return kVkPause;
+        case SDLK_CAPSLOCK:
+            return kVkCapital;
+        case SDLK_KP_MULTIPLY:
+            return kVkMultiply;
+        case SDLK_KP_DIVIDE:
+            return kVkDivide;
+        case SDLK_KP_PERIOD:
+            return kVkDecimal;
         case SDLK_KP_PLUS:
             return kVkAdd;
         case SDLK_KP_MINUS:

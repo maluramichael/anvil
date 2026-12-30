@@ -40,5 +40,10 @@ RE_TEST(sdl_keymap_to_virtual_key) {
           "the + key of the main keyboard, US and German layout");
     check(vk_from_key(SDLK_KP_PLUS) == re::kVkAdd && vk_from_key(SDLK_KP_MINUS) == re::kVkSubtract,
           "+ and - of the number pad");
-    check(vk_from_key(SDLK_CAPSLOCK) == 0 && vk_from_key(SDLK_LGUI) == 0, "unknown key gives 0");
+    check(vk_from_key(SDLK_KP_0) == re::kVkNumpad0 && vk_from_key(SDLK_KP_9) == re::kVkNumpad9 &&
+              vk_from_key(SDLK_KP_DIVIDE) == re::kVkDivide && vk_from_key(SDLK_KP_PERIOD) == re::kVkDecimal,
+          "number pad");
+    check(vk_from_key(SDLK_F13) == re::kVkF13 && vk_from_key(SDLK_F24) == re::kVkF24, "F13 to F24");
+    check(vk_from_key(SDLK_CAPSLOCK) == re::kVkCapital && vk_from_key(SDLK_PAUSE) == re::kVkPause, "Caps Lock, Pause");
+    check(vk_from_key(SDLK_NUMLOCKCLEAR) == 0 && vk_from_key(SDLK_LGUI) == 0, "unknown key gives 0");
 }

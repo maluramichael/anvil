@@ -6,6 +6,7 @@
 # Windows XP target: cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -T v141_xp
 add_executable(anvil_test
   test_common.cpp
+  test_key_names.cpp
   test_bytes.cpp
   test_launcher.cpp
   test_launcher_ui.cpp
