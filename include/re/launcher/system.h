@@ -8,32 +8,31 @@
 #include <string>
 #include <vector>
 
+#include "re/file.h"
+#include "re/strings.h"
+
 namespace re::launcher {
 
-std::string trim(const std::string& s);
-std::string lower(std::string s);  // ASCII only
-bool iequals(const std::string& a, const std::string& b);
+using re::iequals;
+using re::lower;
+using re::trim;
 
-std::string join_path(const std::string& dir, const std::string& name);
-std::string parent_dir(const std::string& path);  // "" for a bare name
-std::string file_name(const std::string& path);
+using re::dir_exists;
+using re::file_exists;
+using re::file_name;
+using re::file_size;
+using re::find_nocase;
+using re::join_path;
+using re::list_dir;
+using re::make_dirs;
+using re::missing_file;
+using re::parent_dir;
+using re::read_file;
+using re::read_range;
+using re::write_file;
 
-bool file_exists(const std::string& path);
-bool dir_exists(const std::string& path);
-uint64_t file_size(const std::string& path);  // 0 if missing
-bool read_file(const std::string& path, std::string* out);
-bool read_range(const std::string& path, uint64_t offset, size_t size, std::string* out);  // exactly size bytes
-// Writes a temporary file beside the target and renames it over, creating the folders on the way.
-bool write_file(const std::string& path, const std::string& data);
-bool make_dirs(const std::string& dir);
-// Names (not paths) of the files or the folders in dir, sorted without regard to case.
-std::vector<std::string> list_dir(const std::string& dir, bool folders);
-// dir/relative ('/' separated) as it is spelled on disk, "" if missing. Finds "data/file" for "Data/FILE" on Linux.
-std::string find_nocase(const std::string& dir, const std::string& relative);
-// First of files (relative to dir) that is missing or empty, "" if all are there.
-std::string missing_file(const std::string& dir, const std::vector<std::string>& files);
+using re::executable_dir;
 
-std::string executable_dir();
 // The arguments of the process in UTF-8, without the program name.
 std::vector<std::string> process_arguments(int argc, char** argv);
 std::string env_value(const std::string& name);
@@ -42,10 +41,8 @@ void set_env(const std::string& name, const std::string& value);  // inherited b
 std::string user_dir(const std::string& app);
 std::string system_language();  // "de", "en", ...
 
-// The system ANSI code page (Windows; elsewhere both pass through). false: a character does not exist there, so an
-// engine that opens files with ANSI functions cannot use the text.
-bool to_ansi(const std::string& utf8, std::string* out);
-std::string from_ansi(const std::string& bytes);
+using re::from_ansi;
+using re::to_ansi;
 
 struct Run {
     std::string exe;

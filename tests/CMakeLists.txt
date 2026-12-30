@@ -10,6 +10,7 @@ add_executable(anvil_test
   test_bytes.cpp
   test_clock_os.cpp
   test_deflate.cpp
+  test_file.cpp
   test_inflate.cpp
   test_launcher.cpp
   test_launcher_ui.cpp

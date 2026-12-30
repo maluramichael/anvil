@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.31.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.32.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -17,6 +17,7 @@
 #                  clock (milliseconds, monotonic seconds, sleep, process id)
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  deflate (writes zlib streams without zlib)
+#                  file (files and folders, UTF-8 paths)
 #                  inflate (deflate and zlib streams without zlib, CRC-32, Adler-32)
 #                  input_log
 #                  key_names (virtual-key code to name and back)
@@ -30,6 +31,7 @@
 #                  png (reads PNG pictures without libpng)
 #                  scale
 #                  sim_math (angle functions with the same bits on Windows, macOS and Linux)
+#                  strings (trim, lower, iequals)
 #                  test framework
 #                  timeline
 #                  video_recorder
@@ -56,7 +58,7 @@
 #                  (re/win32/window.h) and sound output on DirectSound (re/win32/audio_output.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.31.0 LANGUAGES CXX)
+project(anvil VERSION 0.32.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -103,6 +105,7 @@ endfunction()
 add_library(re_common STATIC
   src/clock.cpp
   src/deflate.cpp
+  src/file.cpp
   src/inflate.cpp
   src/key_names.cpp
   src/log.cpp

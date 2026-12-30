@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "re/log.h"
+#include "win_text.h"
 
 namespace re {
 namespace {
@@ -16,7 +17,7 @@ FILE* g_log = nullptr;
 
 void log_open(const std::string& path) {
     if (g_log) std::fclose(g_log);
-    g_log = std::fopen(path.c_str(), "w");
+    g_log = detail::open_file(path, "w");
 }
 
 void log_line(const char* fmt, ...) {

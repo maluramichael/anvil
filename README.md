@@ -22,6 +22,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/com_ptr.h` (move-only owner of a COM object) |
 |  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
 |  | `re/deflate.h` (writes zlib streams without zlib) |
+|  | `re/file.h` (files and folders with UTF-8 paths, search without regard to case, the program folder) |
 |  | `re/inflate.h` (deflate and zlib streams without zlib, CRC-32, Adler-32) |
 |  | `re/input_log.h` |
 |  | `re/key_names.h` (`key_name`, `key_from_name`: virtual-key codes as ini files and menus write them) |
@@ -35,6 +36,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/png.h` (`decode_png`, `png_size`: every PNG colour type, depth and Adam7, without libpng) |
 |  | `re/scale.h` |
 |  | `re/sim_math.h` (angle functions with the same bits on Windows, macOS and Linux) |
+|  | `re/strings.h` (`trim`, `lower`, `iequals`) |
 |  | `re/test.h` (test framework) |
 |  | `re/timeline.h` |
 |  | `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound) |
@@ -66,7 +68,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.31.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.32.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```
