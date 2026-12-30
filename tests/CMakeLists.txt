@@ -48,7 +48,8 @@ if(TARGET re_sdl)
 endif()
 if(TARGET re_win32)
   target_sources(anvil_test PRIVATE
-    test_audio_output.cpp)
+    test_audio_output.cpp
+    test_win32_window.cpp)
   target_link_libraries(anvil_test PRIVATE re_win32)
 endif()
 if(NOT MSVC)

@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.28.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.29.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -35,6 +35,7 @@
 #                  video_recorder
 #                  viewport
 #                  vk
+#                  window (re::Window: anvil::win32 on Windows, anvil::sdl elsewhere; link that target)
 #                  window_types (modes, options and input events of the window classes)
 #                  wire (bytes of network datagrams and clean_name, never throws)
 #   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), and the software mixer
@@ -50,11 +51,11 @@
 #   anvil::video   the picture of Smacker films, frame by frame (re/smacker.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h), OpenGL 3.3
 #                  functions, shader program, frame and stream buffer (re/gl/*.h)
-#   anvil::win32   Windows platform layer (only on Windows, XP and up): sound output on DirectSound
-#                  (re/win32/audio_output.h), only built when linked
+#   anvil::win32   Windows platform layer (only on Windows, XP and up): window (re/win32/window.h) and sound output on
+#                  DirectSound (re/win32/audio_output.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.28.0 LANGUAGES CXX)
+project(anvil VERSION 0.29.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)

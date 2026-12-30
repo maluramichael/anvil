@@ -51,8 +51,8 @@ struct WindowOptions {
     const char* background_env = "ANVIL_BACKGROUND";  // variable that switches on background mode (re/background.h)
     bool visible = true;                              // false: never shown, mode changes are only recorded (tests)
     bool alt_enter_switches = true;   // false: the window does not switch itself, take_alt_enter() reports the key
-    bool renderer_exclusive = false;  // Exclusive is a plain popup at 0,0, the renderer (Direct3D 9) changes the
-                                      // display mode. Ignored by SDL
+    bool renderer_exclusive = false;  // Exclusive is a plain popup at the origin of the monitor, the renderer
+                                      // (Direct3D 9) changes the display mode. Ignored by SDL
     bool events = false;              // fill take_events()
     bool oversize = false;            // the client area may be larger than the monitor (4K pictures). No effect where
                                       // the system refuses it; SDL never limits the size itself
