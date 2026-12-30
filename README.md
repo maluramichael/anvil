@@ -20,6 +20,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/bytes.h` (`ByteView`, `ByteReader`: reading little-endian data, every read checked) |
 |  | `re/com_ptr.h` (move-only owner of a COM object) |
 |  | `re/ci_path.h` (a game file in any upper and lower case on Linux) |
+|  | `re/deflate.h` (writes zlib streams without zlib) |
 |  | `re/inflate.h` (deflate and zlib streams without zlib, CRC-32, Adler-32) |
 |  | `re/input_log.h` |
 |  | `re/key_names.h` (`key_name`, `key_from_name`: virtual-key codes as ini files and menus write them) |
@@ -60,7 +61,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.25.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.26.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```

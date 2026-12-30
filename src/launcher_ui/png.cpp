@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "re/deflate.h"
 #include "re/launcher/canvas.h"
 #include "re/launcher/system.h"
 #include "re/launcher/zip.h"
@@ -28,95 +29,6 @@ void chunk(std::string* out, const char* type, const std::string& data) {
     const std::string body = type + data;
     *out += body;
     put32(out, crc32(body));
-}
-
-// Deflate with the fixed Huffman codes and matches at three distances (the byte before, the pixel before, the row
-// above): enough for the flat areas of a user interface.
-class Deflate {
-public:
-    std::string out;
-    void bits(uint32_t value, int count) {  // lowest bit first
-        buffer_ |= value << used_;
-        used_ += count;
-        while (used_ >= 8) {
-            out += static_cast<char>(buffer_ & 0xFF);
-            buffer_ >>= 8;
-            used_ -= 8;
-        }
-    }
-    void code(uint32_t code, int length) {  // Huffman codes go highest bit first
-        uint32_t reversed = 0;
-        for (int i = 0; i < length; ++i) reversed |= ((code >> i) & 1u) << (length - 1 - i);
-        bits(reversed, length);
-    }
-    void literal(int v) {
-        if (v < 144)
-            code(0x30 + v, 8);
-        else if (v < 256)
-            code(0x190 + v - 144, 9);
-        else if (v < 280)
-            code(v - 256, 7);
-        else
-            code(0xC0 + v - 280, 8);
-    }
-    void match(int length, int distance) {
-        static const int kLength[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
-                                        31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
-        static const int kLengthBits[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
-                                            2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-        static const int kDistance[30] = {1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
-                                          33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
-                                          1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-        int l = 28;
-        while (kLength[l] > length) --l;
-        literal(257 + l);
-        bits(static_cast<uint32_t>(length - kLength[l]), kLengthBits[l]);
-        int d = 29;
-        while (kDistance[d] > distance) --d;
-        code(static_cast<uint32_t>(d), 5);
-        bits(static_cast<uint32_t>(distance - kDistance[d]), d < 4 ? 0 : d / 2 - 1);
-    }
-    void flush() {
-        if (used_ > 0) out += static_cast<char>(buffer_ & 0xFF);
-        buffer_ = 0;
-        used_ = 0;
-    }
-
-private:
-    uint32_t buffer_ = 0;
-    int used_ = 0;
-};
-
-std::string zlib(const std::string& data, size_t pixel, size_t row) {
-    Deflate d;
-    d.out = "\x78\x01";
-    d.bits(1, 1);  // last block
-    d.bits(1, 2);  // fixed codes
-    for (size_t i = 0; i < data.size();) {
-        size_t best = 0, at = 0;
-        for (const size_t distance : {size_t(1), pixel, row}) {
-            if (distance == 0 || distance > i || distance > 32768) continue;
-            size_t n = 0;
-            while (n < 258 && i + n < data.size() && data[i + n] == data[i + n - distance]) ++n;
-            if (n > best) best = n, at = distance;
-        }
-        if (best >= 3) {
-            d.match(static_cast<int>(best), static_cast<int>(at));
-            i += best;
-        } else {
-            d.literal(static_cast<uint8_t>(data[i]));
-            ++i;
-        }
-    }
-    d.literal(256);
-    d.flush();
-    uint32_t a = 1, b = 0;
-    for (const char c : data) {
-        a = (a + static_cast<uint8_t>(c)) % 65521;
-        b = (b + a) % 65521;
-    }
-    put32(&d.out, b << 16 | a);
-    return d.out;
 }
 
 int paeth(int a, int b, int c) {
@@ -231,7 +143,8 @@ std::string encode_png(const Picture& picture) {
     header += alpha ? '\x06' : '\x02';
     header.append(3, '\0');
     chunk(&out, "IHDR", header);
-    chunk(&out, "IDAT", zlib(raw, channels, row));
+    const std::vector<uint8_t> packed = re::zlib_compress({reinterpret_cast<const uint8_t*>(raw.data()), raw.size()});
+    chunk(&out, "IDAT", std::string(packed.begin(), packed.end()));
     chunk(&out, "IEND", std::string());
     return out;
 }
