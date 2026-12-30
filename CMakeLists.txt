@@ -28,6 +28,7 @@
 #                  log
 #                  mem_limit
 #                  menu
+#                  menu_standard (standard tabs and shared rows of the menu, header only)
 #                  os (the types, key codes and calls of <windows.h> everywhere, the command line in UTF-8)
 #                  perf
 #                  png (reads and writes PNG pictures without libpng)

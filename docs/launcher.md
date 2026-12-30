@@ -192,6 +192,34 @@ control stored under an old spelling (`window_mode`, `VSync`, `volume_music`, ..
 `re/settings_keys.h`). `setting_problems(model, {"volume_music"})` names the keys a game keeps on purpose, because they
 are settings of the original: controls stored under them are not looked at. `standard_problems` knows nothing of this.
 
+## Standard tabs
+
+The menu in the game (F10, `re/menu.h`) has the same tabs in every game. `re/menu_standard.h` (header only, in
+`anvil::core`, namespace `re::menu`) holds their names, in the order on screen: `Game`, `Picture`, `Sound`, `Controls`,
+`Saves`, `Cheats`. A tab a game has no rows for is left out. Teleporter rows are in `Cheats`, a language row is in
+`Game`, `Saves` exists only where the game can save at any time.
+
+| Function | Tab | Rows |
+|---|---|---|
+| `window_entries(section, exclusive)` | Picture | `window`, `integer_scale`, `borders` |
+| `volume_entries(section, {"master", "music", "sfx", "voice"})` | Sound | one per channel, 0 to 100 in steps of 5 |
+| `skip_intro_entry(section)` | Game | `skip_intro` |
+| `menu_key_entry(section)` | Controls | `menu_key`, default F10 |
+
+Id, ini key and words are those of the table above, the id is also the label key. The rows of the performance display
+come from `re::perf::menu_entries(re::menu::kTabPicture, section)`. The menu shows the tabs in the order their first
+rows were added.
+
+A game puts this sentence into its menu test:
+
+```cpp
+re::test::check(re::menu::standard_problems(entries.data(), entries.size()).empty(), "the standard tabs");
+```
+
+A finding is: a tab outside the six, another order, a row whose id or ini key is an old spelling (`kOldKeys`). Developer
+rows are not looked at. A third argument names ids and keys the game keeps on purpose, the settings of the original, the
+same list as for `setting_problems`. The list of rules is final, a later check is a function of its own.
+
 ## Behaviour
 
 - **Ini files**: `IniSpec::beside_only` for a file the engine reads beside the program only (no copy in the user

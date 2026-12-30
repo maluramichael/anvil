@@ -24,6 +24,7 @@ add_executable(anvil_test
   test_lua_host.cpp
   test_match_report.cpp
   test_menu.cpp
+  test_menu_standard.cpp
   test_mixer.cpp
   test_mp3.cpp
   test_perf.cpp

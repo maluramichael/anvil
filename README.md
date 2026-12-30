@@ -33,6 +33,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/log.h` |
 |  | `re/mem_limit.h` |
 |  | `re/menu.h` |
+|  | `re/menu_standard.h` (the standard tabs of that menu, the rows the games share and a check) |
 |  | `re/os.h` (`<windows.h>` on Windows, elsewhere `DWORD`, `RECT`, the `VK_` codes and a few calls; `re::command_line()`: the arguments in UTF-8) |
 |  | `re/perf.h` (frames per second, frame time and latency as a small picture over the window, see below) |
 |  | `re/png.h` (`decode_png`, `png_size`: every PNG colour type, depth and Adam7; `encode_png`, `encode_png_rgb`, `encode_png_rgba`, `write_png`: RGB and RGBA; without libpng) |

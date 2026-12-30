@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "re/strings.h"
+#include "re/vk.h"
 
 namespace re::settings {
 
@@ -45,6 +46,7 @@ inline constexpr bool kCheatsDefault = false;
 
 inline constexpr const char* kMenuKeyKey = "menu_key";  // a name of re/key_names.h
 inline constexpr const char* kMenuKeyDefault = "F10";
+inline constexpr int kMenuKeyDefaultCode = kVkF10;
 
 inline constexpr const char* kCloseOnPlayKey = "close_on_play";  // read by the launcher only
 inline constexpr bool kCloseOnPlayDefault = true;
