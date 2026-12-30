@@ -29,7 +29,7 @@
 #                  menu
 #                  os (the types, key codes and calls of <windows.h> everywhere, the command line in UTF-8)
 #                  perf
-#                  png (reads PNG pictures without libpng)
+#                  png (reads and writes PNG pictures without libpng)
 #                  scale
 #                  sim_math (angle functions with the same bits on Windows, macOS and Linux)
 #                  strings (trim, lower, iequals)

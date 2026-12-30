@@ -122,12 +122,14 @@ bool make_dirs(const std::string& dir) {
     return dir_exists(dir);
 }
 
-bool write_file(const std::string& path, const std::string& data) {
+namespace {
+
+bool write_bytes(const std::string& path, const void* data, size_t size) {
     if (!make_dirs(parent_dir(path))) return false;
     const std::string temp = path + ".tmp";
     FILE* f = open_file(temp, "wb");
     if (!f) return false;
-    bool ok = data.empty() || std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    bool ok = size == 0 || std::fwrite(data, 1, size, f) == size;
     ok = std::fclose(f) == 0 && ok;
 #ifdef _WIN32
     ok = ok &&
@@ -138,6 +140,16 @@ bool write_file(const std::string& path, const std::string& data) {
     if (!ok) std::remove(temp.c_str());
 #endif
     return ok;
+}
+
+}  // namespace
+
+bool write_file(const std::string& path, const std::string& data) {
+    return write_bytes(path, data.data(), data.size());
+}
+
+bool write_file(const std::string& path, const std::vector<uint8_t>& data) {
+    return write_bytes(path, data.data(), data.size());
 }
 
 std::vector<std::string> list_dir(const std::string& dir, bool folders) {

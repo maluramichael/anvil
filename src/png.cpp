@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "re/deflate.h"
+#include "re/file.h"
 #include "re/inflate.h"
 
 namespace re {
@@ -262,7 +264,108 @@ Pixels decode(ByteView data) {
     return out;
 }
 
+void put32(std::vector<uint8_t>* out, uint32_t v) {
+    for (int shift = 24; shift >= 0; shift -= 8) out->push_back(static_cast<uint8_t>(v >> shift));
+}
+
+void put_chunk(std::vector<uint8_t>* out, const char* type, const std::vector<uint8_t>& body) {
+    put32(out, static_cast<uint32_t>(body.size()));
+    const size_t start = out->size();
+    out->insert(out->end(), type, type + 4);
+    out->insert(out->end(), body.begin(), body.end());
+    put32(out, re::crc32(out->data() + start, out->size() - start));
+}
+
+// Appends the filter byte and the filtered line: of the five filters the one whose bytes, read as signed, have the
+// smallest sum of absolute values (PNG specification 12.8).
+void filter_line(const std::vector<uint8_t>& now, const std::vector<uint8_t>& before, size_t pixel_bytes,
+                 std::vector<uint8_t>* out) {
+    std::vector<uint8_t> candidate(now.size()), best(now.size());
+    uint64_t best_sum = UINT64_MAX;
+    uint8_t best_filter = 0;
+    for (uint8_t filter = 0; filter < 5; ++filter) {
+        uint64_t sum = 0;
+        for (size_t i = 0; i < now.size(); ++i) {
+            const int a = i >= pixel_bytes ? now[i - pixel_bytes] : 0, b = before[i];
+            const int c = i >= pixel_bytes ? before[i - pixel_bytes] : 0;
+            const int predicted = filter == 0   ? 0
+                                  : filter == 1 ? a
+                                  : filter == 2 ? b
+                                  : filter == 3 ? (a + b) / 2
+                                                : paeth(a, b, c);
+            const uint8_t v = static_cast<uint8_t>(now[i] - predicted);
+            candidate[i] = v;
+            sum += v < 128 ? v : 256 - v;
+        }
+        if (sum < best_sum) {
+            best_sum = sum;
+            best_filter = filter;
+            best.swap(candidate);
+        }
+    }
+    out->push_back(best_filter);
+    out->insert(out->end(), best.begin(), best.end());
+}
+
+// The one encoder. channels is 3 or 4, fill(y, line) writes the width * channels bytes of row y.
+template <typename Fill>
+std::vector<uint8_t> encode(int width, int height, int channels, const Fill& fill) {
+    if (width <= 0 || height <= 0 || !size_allowed(uint32_t(width), uint32_t(height))) return {};
+    const size_t stride = size_t(width) * size_t(channels);
+    std::vector<uint8_t> raw, now(stride), before(stride, 0);
+    raw.reserve((stride + 1) * size_t(height));
+    for (int y = 0; y < height; ++y) {
+        fill(size_t(y), now.data());
+        filter_line(now, before, size_t(channels), &raw);
+        before.swap(now);
+    }
+    std::vector<uint8_t> out(kSignature, kSignature + sizeof(kSignature)), header;
+    put32(&header, uint32_t(width));
+    put32(&header, uint32_t(height));
+    // Depth 8, colour type, deflate, the five filters, not interlaced.
+    header.insert(header.end(), {8, static_cast<uint8_t>(channels == 4 ? 6 : 2), 0, 0, 0});
+    put_chunk(&out, "IHDR", header);
+    put_chunk(&out, "IDAT", re::zlib_compress(ByteView(raw.data(), raw.size())));
+    put_chunk(&out, "IEND", {});
+    return out;
+}
+
+std::vector<uint8_t> encode_bytes(const uint8_t* pixels, int width, int height, int channels) {
+    if (!pixels) return {};
+    const size_t row = size_t(width) * size_t(channels);
+    return encode(width, height, channels, [&](size_t y, uint8_t* line) { std::memcpy(line, pixels + y * row, row); });
+}
+
 }  // namespace
+
+std::vector<uint8_t> encode_png(const uint32_t* argb, int width, int height, int stride, bool alpha) {
+    if (!argb || stride < 0 || (stride != 0 && stride < width)) return {};
+    const size_t step = size_t(stride != 0 ? stride : width);
+    const int channels = alpha ? 4 : 3;
+    return encode(width, height, channels, [&](size_t y, uint8_t* line) {
+        const uint32_t* row = argb + y * step;
+        for (int x = 0; x < width; ++x) {
+            const uint32_t v = row[x];
+            *line++ = static_cast<uint8_t>(v >> 16);
+            *line++ = static_cast<uint8_t>(v >> 8);
+            *line++ = static_cast<uint8_t>(v);
+            if (alpha) *line++ = static_cast<uint8_t>(v >> 24);
+        }
+    });
+}
+
+std::vector<uint8_t> encode_png_rgb(const uint8_t* rgb, int width, int height) {
+    return encode_bytes(rgb, width, height, 3);
+}
+
+std::vector<uint8_t> encode_png_rgba(const uint8_t* rgba, int width, int height) {
+    return encode_bytes(rgba, width, height, 4);
+}
+
+bool write_png(const std::string& utf8_path, const uint32_t* argb, int width, int height, int stride, bool alpha) {
+    const std::vector<uint8_t> file = encode_png(argb, width, height, stride, alpha);
+    return !file.empty() && re::write_file(utf8_path, file);
+}
 
 bool decode_png(ByteView data, Pixels* out, std::string* error) {
     try {

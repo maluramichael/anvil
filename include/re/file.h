@@ -21,6 +21,7 @@ bool read_file(const std::string& path, std::string* out);
 bool read_range(const std::string& path, uint64_t offset, size_t size, std::string* out);  // exactly size bytes
 // Writes a temporary file beside the target and renames it over, creating the folders on the way.
 bool write_file(const std::string& path, const std::string& data);
+bool write_file(const std::string& path, const std::vector<uint8_t>& data);
 bool make_dirs(const std::string& dir);
 // Names (not paths) of the files or the folders in dir, sorted without regard to case.
 std::vector<std::string> list_dir(const std::string& dir, bool folders);
