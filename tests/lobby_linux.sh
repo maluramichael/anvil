@@ -15,7 +15,7 @@ docker run --rm -v "$root:/src:ro" -v "$out:/out" alpine:3.21 sh -c '
   cd /src
   flags="-std=c++17 -Wall -Wextra -Werror -Os -ffunction-sections -fdata-sections -Iinclude -Itests"
   frame="-DRE_TEST_NAME=\"ANVIL\" -DRE_TEST_DATA_FILE=\"x\""
-  g++ $flags $frame tests/test_lobby.cpp src/test_main_posix.cpp src/lobby_server.cpp -static -pthread -Wl,--gc-sections -o /out/lobby_test
+  g++ $flags $frame tests/test_lobby.cpp tests/test_lobby_protocol.cpp src/test_main_posix.cpp src/lobby_server.cpp -static -pthread -Wl,--gc-sections -o /out/lobby_test
   g++ $flags tests/toy_lobby_server.cpp src/lobby_server.cpp -static -Wl,--gc-sections -s -o /out/toy-lobby
   cd /out && ./lobby_test
 '

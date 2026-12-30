@@ -14,6 +14,7 @@ add_executable(anvil_test
   test_launcher.cpp
   test_launcher_ui.cpp
   test_lobby.cpp
+  test_lobby_protocol.cpp
   test_lua_host.cpp
   test_match_report.cpp
   test_menu.cpp
