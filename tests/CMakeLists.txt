@@ -11,6 +11,7 @@ add_executable(anvil_test
   test_clock_os.cpp
   test_deflate.cpp
   test_file.cpp
+  test_file_map.cpp
   test_gamepad.cpp
   test_inflate.cpp
   test_ini.cpp

@@ -17,7 +17,7 @@
 #                  clock (milliseconds, monotonic seconds, sleep, process id)
 #                  ci_path (file names in any upper and lower case on Linux)
 #                  deflate (writes zlib streams without zlib)
-#                  file (files and folders, UTF-8 paths, the program folder)
+#                  file (files and folders, UTF-8 paths, the program folder, mapped and random access reading)
 #                  gamepad (state of a game pad as XInput numbers it, dead zone, newly pressed buttons)
 #                  inflate (deflate and zlib streams without zlib, CRC-32, Adler-32)
 #                  ini (settings file that keeps what it does not know, typed values)
@@ -133,6 +133,12 @@ add_library(re_common STATIC
   src/user_dir.cpp
   src/video_recorder.cpp
   src/viewport.cpp)
+# MappedFile and RandomAccessFile of re/file.h.
+if(WIN32)
+  target_sources(re_common PRIVATE src/file_map_win32.cpp)
+else()
+  target_sources(re_common PRIVATE src/file_map_posix.cpp)
+endif()
 add_library(anvil::core ALIAS re_common)
 target_include_directories(re_common PUBLIC include)
 target_compile_definitions(re_common PRIVATE _CRT_SECURE_NO_WARNINGS)  # fopen, getenv

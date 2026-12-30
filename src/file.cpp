@@ -348,4 +348,18 @@ std::string from_ansi(const std::string& bytes) {
 #endif
 }
 
+std::vector<uint8_t> RandomAccessFile::read_at(uint64_t offset, size_t size) const {
+    // Checked before the buffer is made: a broken offset table must not ask for gigabytes first.
+    if (offset > size_ || size > size_ - offset) throw std::runtime_error("read past the end of file: " + path_);
+    std::vector<uint8_t> out(size);
+    read_at(offset, out.data(), size);
+    return out;
+}
+
+std::vector<uint8_t> RandomAccessFile::read_up_to(uint64_t offset, size_t size) const {
+    if (offset >= size_) return {};
+    const uint64_t left = size_ - offset;
+    return read_at(offset, left < size ? static_cast<size_t>(left) : size);
+}
+
 }  // namespace re

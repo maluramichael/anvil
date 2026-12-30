@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "re/bytes.h"
+
 namespace re {
 
 std::string join_path(const std::string& dir, const std::string& name);
@@ -53,5 +55,51 @@ std::string program_dir(const std::string& app_name, const std::string& marker_f
 // engine that opens files with ANSI functions cannot use the text.
 bool to_ansi(const std::string& utf8, std::string* out);
 std::string from_ansi(const std::string& bytes);
+
+// A file mapped read only: the system loads the pages that are touched, for films and large archives. An empty file
+// gives an empty view. Elsewhere than on Windows the path goes through native_path.
+class MappedFile {
+public:
+    explicit MappedFile(const std::string& utf8_path);  // throws std::runtime_error naming the path
+    ~MappedFile();
+    MappedFile(const MappedFile&) = delete;
+    MappedFile& operator=(const MappedFile&) = delete;
+
+    ByteView view() const { return {data_, size_}; }
+    const std::string& path() const { return path_; }
+
+private:
+    std::string path_;
+    const uint8_t* data_ = nullptr;
+    size_t size_ = 0;
+};
+
+// Reads at any position, for archives that together do not fit into the address space of a 32 bit process. Paths as
+// with MappedFile. Not thread safe.
+class RandomAccessFile {
+public:
+    explicit RandomAccessFile(const std::string& utf8_path);  // throws std::runtime_error naming the path
+    ~RandomAccessFile();
+    RandomAccessFile(const RandomAccessFile&) = delete;
+    RandomAccessFile& operator=(const RandomAccessFile&) = delete;
+
+    uint64_t size() const { return size_; }  // as it was when the file was opened
+    const std::string& path() const { return path_; }
+
+    // Exactly size bytes from offset; throws std::runtime_error if that would pass the end or reading fails.
+    void read_at(uint64_t offset, void* out, size_t size) const;
+    std::vector<uint8_t> read_at(uint64_t offset, size_t size) const;
+    // At most size bytes, shorter (or empty) at the end of the file.
+    std::vector<uint8_t> read_up_to(uint64_t offset, size_t size) const;
+
+private:
+    std::string path_;
+#ifdef _WIN32
+    void* handle_ = nullptr;
+#else
+    int fd_ = -1;
+#endif
+    uint64_t size_ = 0;
+};
 
 }  // namespace re
