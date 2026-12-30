@@ -157,7 +157,7 @@ private:
     unsigned scaled_clock_ = 0;
 };
 
-// PNG with 8 bits per channel (grey, RGB, palette, with or without alpha), not interlaced. false for anything else.
+// Any PNG that re/png.h reads. false for anything else.
 bool decode_png(const void* data, size_t size, Picture* out);
 bool load_png(const std::string& path, Picture* out);
 // RGBA, or RGB if every pixel is opaque.

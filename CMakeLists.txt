@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.27.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.28.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -27,6 +27,7 @@
 #                  menu
 #                  os (the types, key codes and calls of <windows.h> everywhere, the command line in UTF-8)
 #                  perf
+#                  png (reads PNG pictures without libpng)
 #                  scale
 #                  sim_math (angle functions with the same bits on Windows, macOS and Linux)
 #                  test framework
@@ -53,7 +54,7 @@
 #                  (re/win32/audio_output.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.27.0 LANGUAGES CXX)
+project(anvil VERSION 0.28.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -106,6 +107,7 @@ add_library(re_common STATIC
   src/mod_manifest.cpp
   src/os.cpp
   src/perf.cpp
+  src/png.cpp
   src/video_recorder.cpp
   src/viewport.cpp)
 add_library(anvil::core ALIAS re_common)
