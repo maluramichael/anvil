@@ -35,6 +35,7 @@ Win32) working, and builds the same code on Linux and macOS.
 |  | `re/vk.h` (virtual-key codes, `re::Rect`) |
 |  | `re/window_types.h` (window modes and options, input events, display modes; no SDL, no `<windows.h>`) |
 |  | `re/wire.h` (`re::net::WireWriter`, `WireReader`, `clean_name`: bytes of network datagrams, never throws) |
+| `anvil::audio` | `re/wave.h` (WAV with PCM and IMA ADPCM, mono or stereo: `WaveInfo`, streaming `WaveDecoder`, `decode_wave`, `encode_wav`, one `ImaState` for every ADPCM container) |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
 | `anvil::lobby` | `re/lobby.h` and `re/lobby_server.h`: session registry, rate limits, UDP server frame, optional HTTP port (`/health`, `/metrics`, `/hosts`). The game only supplies its packet protocol. `re/match_report.h`, `re/match_sender.h`: the [anonymous match report](docs/match-report.md), only with consent. |
@@ -53,7 +54,7 @@ Pin a tag, never a branch:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.19.0)
+FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.20.0)
 FetchContent_MakeAvailable(anvil)
 target_link_libraries(mygame PRIVATE anvil::core)
 ```

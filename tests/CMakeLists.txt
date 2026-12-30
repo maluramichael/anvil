@@ -19,9 +19,11 @@ add_executable(anvil_test
   test_sim_math.cpp
   test_video_recorder.cpp
   test_viewport.cpp
+  test_wave.cpp
   test_wire.cpp)
 target_link_libraries(anvil_test PRIVATE
   anvil_lantern
+  re_audio
   re_common
   re_launcher
   re_lobby
