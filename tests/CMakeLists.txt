@@ -19,6 +19,7 @@ add_executable(anvil_test
   test_mp3.cpp
   test_perf.cpp
   test_sim_math.cpp
+  test_smacker.cpp
   test_video_recorder.cpp
   test_viewport.cpp
   test_wave.cpp
@@ -30,7 +31,8 @@ target_link_libraries(anvil_test PRIVATE
   re_launcher
   re_lobby
   re_lua_host
-  re_mp3)
+  re_mp3
+  re_video)
 # The pictures of the launcher view; ANVIL_UPDATE_PICTURES=1 writes them anew.
 target_compile_definitions(anvil_test PRIVATE ANVIL_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures"
   ANVIL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")

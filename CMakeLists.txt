@@ -2,7 +2,7 @@
 #
 # Use from a game with FetchContent, always on a fixed tag (never on master):
 #   include(FetchContent)
-#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.22.0)
+#   FetchContent_Declare(anvil GIT_REPOSITORY https://github.com/maluramichael/anvil.git GIT_TAG v0.23.0)
 #   FetchContent_MakeAvailable(anvil)
 #   target_link_libraries(<target> PRIVATE anvil::core)
 # Live development next to a game, without a tag: -DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to this checkout>.
@@ -41,11 +41,12 @@
 #                  and the sender of the anonymous match report (re/match_sender.h, docs/match-report.md)
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
+#   anvil::video   the picture of Smacker films, frame by frame (re/smacker.h), only built when linked
 #   anvil::sdl     SDL2 platform layer (ANVIL_SDL=ON): window, audio output, key map (re/sdl/*.h), OpenGL 3.3
 #                  functions, shader program, frame and stream buffer (re/gl/*.h)
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.22.0 LANGUAGES CXX)
+project(anvil VERSION 0.23.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
@@ -151,6 +152,12 @@ if(NOT MSVC)
   set_source_files_properties(src/mixer.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 anvil_warnings(re_audio)
+
+# Films (re/smacker.h): target_link_libraries(<target> PRIVATE anvil::video). No system library.
+add_library(re_video STATIC EXCLUDE_FROM_ALL src/smacker.cpp)
+add_library(anvil::video ALIAS re_video)
+target_link_libraries(re_video PUBLIC re_common)
+anvil_warnings(re_video)
 
 # Lobby core (re/lobby.h) and server frame (re/lobby_server.h): the game supplies only its protocol.
 # Without CMake (Docker, Makefile): compile src/lobby_server.cpp with -I<anvil>/include, one translation unit.
