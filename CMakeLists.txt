@@ -50,7 +50,7 @@
 #   anvil::audio   WAV files with PCM and IMA ADPCM, streaming and whole (re/wave.h), the software mixer for
 #                  clips and streams (re/mixer.h) and sound that another thread hands over (re/pcm_feed.h), only built
 #                  when linked
-#   anvil::text    text in a font of the system (re/system_font.h) with fontconfig and FreeType, Linux only
+#   anvil::text    text in a font of the system (re/system_font.h) with GDI on Windows, fontconfig and FreeType on Linux
 #                  (ANVIL_TEXT=ON), only built when linked
 #   anvil::launcher  launcher core without a look: model, ini, game folder, start, mods, zip, test switches
 #                  (re/launcher/*.h, docs/launcher.md), only built when linked; the standard pages, the
@@ -83,7 +83,7 @@ endif()
 option(ANVIL_BUILD_TESTS "Build the tests (anvil_test)" ${ANVIL_IS_ROOT})
 option(ANVIL_SAMPLES "Build the samples (samples/launcher, samples/setup, samples/window)" ${ANVIL_IS_ROOT})
 option(ANVIL_SDL "Build anvil::sdl (needs SDL2 2.0.16 or newer)" OFF)
-option(ANVIL_TEXT "Build anvil::text (Linux: needs fontconfig and FreeType)" OFF)
+option(ANVIL_TEXT "Build anvil::text (Windows and Linux; Linux needs fontconfig and FreeType)" OFF)
 option(ANVIL_WERROR "Treat warnings in anvil's own targets as errors" ${ANVIL_IS_ROOT})
 
 if(ANVIL_IS_ROOT)
@@ -158,15 +158,22 @@ target_include_directories(re_lua_host PUBLIC include)
 target_link_libraries(re_lua_host PUBLIC re_common PRIVATE re_lua)
 anvil_warnings(re_lua_host)
 
-# Text in a font of the system (re/system_font.h): target_link_libraries(<target> PRIVATE anvil::text). Linux only so far.
-if(ANVIL_TEXT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# Text in a font of the system (re/system_font.h): target_link_libraries(<target> PRIVATE anvil::text). Linux and Windows.
+if(ANVIL_TEXT AND WIN32)
+  add_library(re_text STATIC EXCLUDE_FROM_ALL src/text/system_font_gdi.cpp)
+  target_compile_definitions(re_text PRIVATE _CRT_SECURE_NO_WARNINGS)  # _wfopen, _wgetenv in src/win_text.h
+  target_link_libraries(re_text PRIVATE gdi32)
+elseif(ANVIL_TEXT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   # GLOBAL: a game that links re_text from its own folder has to see the imported target.
   pkg_check_modules(re_fonts REQUIRED IMPORTED_TARGET GLOBAL fontconfig freetype2)
   add_library(re_text STATIC EXCLUDE_FROM_ALL src/text/system_font_freetype.cpp)
+  target_link_libraries(re_text PRIVATE PkgConfig::re_fonts)
+endif()
+if(TARGET re_text)
   add_library(anvil::text ALIAS re_text)
   target_include_directories(re_text PUBLIC include)
-  target_link_libraries(re_text PUBLIC re_common PRIVATE PkgConfig::re_fonts)
+  target_link_libraries(re_text PUBLIC re_common)
   anvil_warnings(re_text)
 endif()
 

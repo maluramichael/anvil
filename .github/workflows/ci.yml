@@ -127,7 +127,7 @@ jobs:
         shell: pwsh
         run: |
           $toolset = if ("${{ matrix.toolset }}") { @("-T", "${{ matrix.toolset }}") } else { @() }
-          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 @toolset
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DANVIL_TEXT=ON @toolset
       - run: cmake --build build --config Release -- /m:4
       - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
       - run: build\tests\Release\anvil_test.exe --list

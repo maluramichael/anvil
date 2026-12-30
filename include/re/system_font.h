@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Text in a font of the system: the family is looked up by name, the glyphs come out as coverage, pixel by pixel.
-// Linux: fontconfig and FreeType, target anvil::text (-DANVIL_TEXT=ON). No shaping, no right to left, no colour fonts.
-// Use the fonts from one thread. fontconfig leaks a little itself: a program under LeakSanitizer suppresses
-// "leak:libfontconfig".
+// Windows: GDI. Linux: fontconfig and FreeType. Target anvil::text (-DANVIL_TEXT=ON). No shaping, no right to left,
+// no colour fonts. Use the fonts from one thread. fontconfig leaks a little itself: a program under LeakSanitizer
+// suppresses "leak:libfontconfig".
 #pragma once
 #include <cstdint>
 #include <functional>

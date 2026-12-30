@@ -65,6 +65,11 @@ RE_TEST(text_options) {
     check(SystemFont("sans-serif", 20, narrow).width(text) <= normal, "semi condensed is not wider");
 }
 
+RE_TEST(text_umlaut) {
+    const SystemFont font("sans-serif", 20);
+    check(font.width("\xC3\xA4") > font.width("") && draw(font, "\xC3\xA4").pixels > 0, "an umlaut is drawn");
+}
+
 RE_TEST(text_no_height) {
     const SystemFont font("sans-serif", 0);
     check(!font.ok() && font.width("a") == 0 && draw(font, "a").pixels == 0, "nothing without a height");
