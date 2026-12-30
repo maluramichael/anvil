@@ -50,6 +50,8 @@ if(TARGET re_win32)
   target_sources(anvil_test PRIVATE
     test_audio_output.cpp
     test_win32_window.cpp)
+  # The tests of the window also look at its inner parts and drive samples/window.
+  target_include_directories(anvil_test PRIVATE ../win32 ../samples)
   target_link_libraries(anvil_test PRIVATE re_win32)
 endif()
 if(NOT MSVC)

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Main window on Win32 (Windows XP and up), the twin of re/sdl/window.h: the same names with the same meaning, so game
-// code can use re::Window (re/window.h) on every system. Nothing in here knows a game: the game draws into handle().
+// code can use re::Window (re/window.h) on every system. Nothing in here knows a game: the game hands over finished
+// pixels or draws into handle().
 // Does not include <windows.h>.
 #pragma once
 #include <cstdint>
@@ -15,6 +16,10 @@
 #include "re/window_types.h"
 
 struct HWND__;  // NOLINT(bugprone-reserved-identifier): the name <windows.h> gives it
+
+namespace re::perf {
+class Display;
+}
 
 namespace re::win32 {
 
@@ -59,6 +64,16 @@ public:
     void* native_handle() const { return handle_; }
     bool background() const { return background_; }
 
+    // Shows an image of w x h pixels with GDI, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart: centered,
+    // the aspect ratio stays. Windows does not keep it: a window that does not call this every frame calls it again
+    // from the callback of set_paint(). Does nothing while the window is minimised.
+    void present(const std::uint32_t* argb_pixels, int w, int h);
+    // integer: enlarge by whole factors (otherwise fit); blur_borders: blurred borders (otherwise black). Both are on.
+    void set_presentation(bool integer, bool blur_borders) { integer_ = integer, blur_ = blur_borders; }
+    // The performance display (re/perf.h) that present() draws on top, nullptr for none. The display must live as long
+    // as it is set. A renderer of the game draws it itself.
+    void set_overlay(re::perf::Display* overlay) { overlay_ = overlay; }
+
     // ---- Display ----
     void set_title(const std::string& title_utf8);
     // Picture of the window in title bar and taskbar instead of resource 1, 0xAARRGGBB, rows w * 4 bytes apart.
@@ -78,20 +93,31 @@ public:
     // Largest first, each one once. Empty if the system tells none.
     static std::vector<DisplayMode> display_modes(HWND__* window = nullptr);
 
-    // Borderless covers the monitor the window is on, Windowed goes back to where the window was. Exclusive does the
-    // same as Borderless: the window never changes the display mode; with WindowOptions::renderer_exclusive the
-    // renderer does, and it sizes the window then. No effect for a tile.
+    // Borderless covers the monitor the window is on, Windowed goes back to where the window was. Exclusive also sets
+    // the display mode of that monitor (set_exclusive_size). While another program is in front the desktop has its own
+    // mode back and the window is minimised. If the monitor has no such mode, Exclusive looks like Borderless. With
+    // WindowOptions::renderer_exclusive the window leaves the display alone: the renderer changes it and sizes the
+    // window. No effect for a tile.
     void set_mode(WindowMode m);
     WindowMode mode() const { return mode_; }
     // Which full screen Alt+Enter picks from the window (borderless or exclusive).
     void set_fullscreen_kind(WindowMode m) {
         fullscreen_kind_ = m == WindowMode::Exclusive ? m : WindowMode::Borderless;
     }
+    // Display mode of Exclusive: the closest size the monitor has, with a refresh rate up to that of the desktop. 0, 0
+    // (default): the largest whole multiple of the picture (set_content_size, present) that is a mode and not larger
+    // than the desktop. In Exclusive a new size counts at once. Not in re::sdl::Window: put the call into #ifdef
+    // _WIN32.
+    void set_exclusive_size(int w, int h);
+    // The display mode the window has set, 0 if none: outside Exclusive, in background mode, while another program is
+    // in front.
+    int exclusive_width() const { return exclusive_w_; }
+    int exclusive_height() const { return exclusive_h_; }
     // true if Alt+Enter switched the mode since the last call (to store the setting).
     bool take_mode_changed() { return std::exchange(mode_changed_, false); }
     // true once for every press of Alt+Enter if WindowOptions::alt_enter_switches is false. Always false for a tile.
     bool take_alt_enter();
-    // Size of the picture the game shows.
+    // Size of the picture the game shows; after a present() the one shown last counts.
     void set_content_size(int w, int h) { content_w_ = w, content_h_ = h; }
     // Outer rectangle on the screen; for a window that is not shown and in background mode the one it would have.
     re::Rect planned_rect() const;
@@ -151,6 +177,7 @@ private:
     void on_button(int vk, bool down, int x, int y);
     void on_size(int w, int h);
     void on_focus();
+    void on_program_active(bool active);
     void release_keys();   // a menu or a dragged frame takes the keyboard: KeyUp for every held key
     void release_input();  // the focus is gone: nothing is held any more
     void add_event(WindowEvent event);
@@ -158,6 +185,10 @@ private:
     void update_clip();
     void warp_pointer(int x, int y);
     void free_pointer();
+    void cover_monitor();
+    bool changes_display() const;
+    void switch_display();
+    void restore_display();
 
     HWND__* handle_ = nullptr;
     void* icon_ = nullptr;  // HICON of set_icon()
@@ -172,11 +203,15 @@ private:
     bool revealed_ = false;  // a background window that was called onto the screen
     bool tiled_ = false;
     bool oversize_ = false;
+    bool renderer_exclusive_ = false;
     bool close_requested_ = false;
     bool closed_ = false;
     int width_ = 0, height_ = 0;
     bool resized_ = false;
     int content_w_ = 0, content_h_ = 0;
+    bool integer_ = true, blur_ = true;
+    std::vector<std::uint32_t> backdrop_;
+    re::perf::Display* overlay_ = nullptr;
 
     WindowMode mode_ = WindowMode::Windowed;
     WindowMode fullscreen_kind_ = WindowMode::Borderless;
@@ -185,6 +220,13 @@ private:
     int alt_enter_presses_ = 0;
     re::Rect windowed_rect_ = {};  // hidden: the planned window; shown: the place to go back to from full screen
     bool windowed_maximized_ = false;
+    bool program_active_ = false;            // no window of another program is in front
+    int want_w_ = 0, want_h_ = 0;            // set_exclusive_size()
+    DisplayMode exclusive_mode_;             // for want_w_, want_h_ on display_device_, all zero: none
+    bool exclusive_chosen_ = false;          // exclusive_mode_ is up to date
+    int exclusive_w_ = 0, exclusive_h_ = 0;  // set now
+    std::wstring display_device_;            // the monitor of exclusive_mode_
+    std::vector<DisplayMode> device_modes_;  // of display_device_, kept because asking takes long
 
     std::vector<WindowEvent> events_;
     bool events_wanted_ = false;
