@@ -38,6 +38,89 @@ std::string system_error(DWORD code) {
     if (text) LocalFree(text);
     return out + " (error " + std::to_string(code) + ")";
 }
+
+// Until the process ends, with what it writes to read_end (if any); it is killed after timeout_ms (0: never).
+void wait_for(HANDLE process, HANDLE read_end, int timeout_ms, RunResult* result) {
+    const DWORD start = GetTickCount();
+    const auto drain = [&]() {
+        DWORD available = 0;
+        while (read_end && PeekNamedPipe(read_end, nullptr, 0, nullptr, &available, nullptr) && available) {
+            char buf[4096];
+            DWORD got = 0;
+            if (!ReadFile(read_end, buf, std::min<DWORD>(available, sizeof(buf)), &got, nullptr) || !got) break;
+            result->output.append(buf, got);
+        }
+    };
+    while (WaitForSingleObject(process, 10) == WAIT_TIMEOUT) {
+        drain();
+        if (timeout_ms > 0 && GetTickCount() - start > static_cast<DWORD>(timeout_ms)) {
+            result->timed_out = true;
+            TerminateProcess(process, 1);
+            WaitForSingleObject(process, 5000);
+            break;
+        }
+    }
+    drain();
+    DWORD exit_code = 0;
+    if (GetExitCodeProcess(process, &exit_code)) result->exit_code = static_cast<int>(exit_code);
+}
+
+// Takes the handle over.
+std::function<std::optional<int>()> watch_process(HANDLE handle) {
+    const std::shared_ptr<void> process(handle, [](HANDLE h) { CloseHandle(h); });
+    return [process]() -> std::optional<int> {
+        DWORD exit_code = 0;
+        if (WaitForSingleObject(process.get(), 0) != WAIT_OBJECT_0) return std::nullopt;
+        return GetExitCodeProcess(process.get(), &exit_code) ? static_cast<int>(exit_code) : -1;
+    };
+}
+#else
+// In the child after fork: becomes r.exe, or writes errno to failed and ends.
+[[noreturn]] void exec_child(const Run& r, const int out[2], const int failed[2]) {
+    std::vector<std::string> all = r.args;
+    all.insert(all.begin(), r.exe);
+    std::vector<char*> argv;
+    argv.reserve(all.size() + 1);
+    for (std::string& a : all) argv.push_back(&a[0]);
+    argv.push_back(nullptr);
+    if (r.capture) {
+        dup2(out[1], STDOUT_FILENO);
+        dup2(out[1], STDERR_FILENO);
+        close(out[0]);
+        close(out[1]);
+    }
+    close(failed[0]);
+    if (r.dir.empty() || chdir(r.dir.c_str()) == 0) execv(r.exe.c_str(), argv.data());
+    const int code = errno;
+    const ssize_t ignored = write(failed[1], &code, sizeof(code));
+    (void)ignored;
+    _exit(127);
+}
+
+// Until the child ends, with what it writes to out (with r.capture); it is killed after r.timeout_ms (0: never).
+void wait_for(pid_t pid, int out, const Run& r, RunResult* result) {
+    if (r.capture) fcntl(out, F_SETFL, O_NONBLOCK);
+    const auto drain = [&]() {
+        char buf[4096];
+        ssize_t n = 0;
+        while (r.capture && (n = read(out, buf, sizeof(buf))) > 0) result->output.append(buf, static_cast<size_t>(n));
+    };
+    int status = 0, waited_ms = 0;
+    while (waitpid(pid, &status, WNOHANG) == 0) {
+        drain();
+        const timespec nap = {0, 10 * 1000 * 1000};
+        nanosleep(&nap, nullptr);
+        waited_ms += 10;
+        if (r.timeout_ms > 0 && waited_ms > r.timeout_ms) {
+            result->timed_out = true;
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            break;
+        }
+    }
+    drain();
+    if (WIFEXITED(status)) result->exit_code = WEXITSTATUS(status);
+}
 #endif
 
 }  // namespace
@@ -112,41 +195,12 @@ RunResult run(const Run& r) {
         return result;
     }
     result.started = true;
-    if (r.wait || r.capture) {
-        const DWORD start = GetTickCount();
-        const auto drain = [&]() {
-            DWORD available = 0;
-            while (read_end && PeekNamedPipe(read_end, nullptr, 0, nullptr, &available, nullptr) && available) {
-                char buf[4096];
-                DWORD got = 0;
-                if (!ReadFile(read_end, buf, std::min<DWORD>(available, sizeof(buf)), &got, nullptr) || !got) break;
-                result.output.append(buf, got);
-            }
-        };
-        while (WaitForSingleObject(pi.hProcess, 10) == WAIT_TIMEOUT) {
-            drain();
-            if (r.timeout_ms > 0 && GetTickCount() - start > static_cast<DWORD>(r.timeout_ms)) {
-                result.timed_out = true;
-                TerminateProcess(pi.hProcess, 1);
-                WaitForSingleObject(pi.hProcess, 5000);
-                break;
-            }
-        }
-        drain();
-        DWORD exit_code = 0;
-        if (GetExitCodeProcess(pi.hProcess, &exit_code)) result.exit_code = static_cast<int>(exit_code);
-    }
+    if (r.wait || r.capture) wait_for(pi.hProcess, read_end, r.timeout_ms, &result);
     CloseHandle(pi.hThread);
-    if (r.watch && !r.wait && !r.capture) {
-        const std::shared_ptr<void> process(pi.hProcess, [](HANDLE h) { CloseHandle(h); });
-        result.ended = [process]() -> std::optional<int> {
-            DWORD exit_code = 0;
-            if (WaitForSingleObject(process.get(), 0) != WAIT_OBJECT_0) return std::nullopt;
-            return GetExitCodeProcess(process.get(), &exit_code) ? static_cast<int>(exit_code) : -1;
-        };
-    } else {
+    if (r.watch && !r.wait && !r.capture)
+        result.ended = watch_process(pi.hProcess);
+    else
         CloseHandle(pi.hProcess);
-    }
     if (read_end) CloseHandle(read_end);
     return result;
 }
@@ -181,26 +235,7 @@ RunResult run(const Run& r) {
     fcntl(failed[1], F_SETFD, FD_CLOEXEC);  // closes by itself when exec works
     // ponytail: a program that is not waited for stays a zombie until the launcher ends, which is soon after Play.
     const pid_t pid = fork();
-    if (pid == 0) {
-        std::vector<std::string> all = r.args;
-        all.insert(all.begin(), r.exe);
-        std::vector<char*> argv;
-        argv.reserve(all.size() + 1);
-        for (std::string& a : all) argv.push_back(&a[0]);
-        argv.push_back(nullptr);
-        if (r.capture) {
-            dup2(out[1], STDOUT_FILENO);
-            dup2(out[1], STDERR_FILENO);
-            close(out[0]);
-            close(out[1]);
-        }
-        close(failed[0]);
-        if (r.dir.empty() || chdir(r.dir.c_str()) == 0) execv(r.exe.c_str(), argv.data());
-        const int code = errno;
-        const ssize_t ignored = write(failed[1], &code, sizeof(code));
-        (void)ignored;
-        _exit(127);
-    }
+    if (pid == 0) exec_child(r, out, failed);
     close(failed[1]);
     if (r.capture) close(out[1]);
     int code = 0;
@@ -213,30 +248,7 @@ RunResult run(const Run& r) {
         result.started = true;
     }
     close(failed[0]);
-    if (result.started && (r.wait || r.capture)) {
-        if (r.capture) fcntl(out[0], F_SETFL, O_NONBLOCK);
-        const auto drain = [&]() {
-            char buf[4096];
-            ssize_t n = 0;
-            while (r.capture && (n = read(out[0], buf, sizeof(buf))) > 0)
-                result.output.append(buf, static_cast<size_t>(n));
-        };
-        int status = 0, waited_ms = 0;
-        while (waitpid(pid, &status, WNOHANG) == 0) {
-            drain();
-            const timespec nap = {0, 10 * 1000 * 1000};
-            nanosleep(&nap, nullptr);
-            waited_ms += 10;
-            if (r.timeout_ms > 0 && waited_ms > r.timeout_ms) {
-                result.timed_out = true;
-                kill(pid, SIGKILL);
-                waitpid(pid, &status, 0);
-                break;
-            }
-        }
-        drain();
-        if (WIFEXITED(status)) result.exit_code = WEXITSTATUS(status);
-    }
+    if (result.started && (r.wait || r.capture)) wait_for(pid, out[0], r, &result);
     if (r.capture) close(out[0]);
     if (result.started && r.watch && !r.wait && !r.capture) {
         // The system hands out the status only once, so it is kept.
