@@ -161,6 +161,19 @@ void run_case(const Entry& e, const std::string& game) {
     }
 }
 
+// The case under the watchdog (seconds, 0: none) and the leak check. Returns the seconds it took.
+double run_timed(const Entry& e, const std::string& game, unsigned long limit) {
+    const auto start = std::chrono::steady_clock::now();
+    {
+        Watchdog watchdog(limit);
+        const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
+        if (leaked > 0) check(false, std::string(e.name) + ": memory leak, " + std::to_string(leaked) + " bytes");
+    }
+    const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
+    std::printf("     %.1f s\n", spent.count());
+    return spent.count();
+}
+
 }  // namespace
 
 void check(bool ok, const std::string& what) {
@@ -206,16 +219,8 @@ int main(int argc, char** argv) {
         }
         std::printf("== %s\n", e.name);
         std::fflush(stdout);
-        const auto start = std::chrono::steady_clock::now();
         const int before = g_failures;
-        {
-            Watchdog watchdog(limit);
-            const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
-            if (leaked > 0) check(false, std::string(e.name) + ": memory leak, " + std::to_string(leaked) + " bytes");
-        }
-        const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
-        std::printf("     %.1f s\n", spent.count());
-        times.emplace_back(spent.count(), e.name);
+        times.emplace_back(run_timed(e, game, limit), e.name);
         cases.emplace_back(e.name, g_failures == before);
     }
     // A run in which nothing ran is not a green run (typo in the filter, cases not linked).

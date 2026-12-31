@@ -136,6 +136,35 @@ void run_case(const Entry& e, const std::string& game) {
     }
 }
 
+// The case under the time limit (ms, 0: none) and the leak check. Returns the seconds it took.
+double run_timed(const Entry& e, const std::string& game, unsigned long limit) {
+    const auto start = std::chrono::steady_clock::now();
+    HANDLE timer = nullptr;
+    if (limit) CreateTimerQueueTimer(&timer, nullptr, time_up, nullptr, limit, 0, WT_EXECUTEONLYONCE);
+    const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
+    if (leaked > 0) check(false, std::string(e.name) + ": memory leak, " + std::to_string(leaked) + " bytes");
+    if (timer) DeleteTimerQueueTimer(nullptr, timer, nullptr);
+    const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
+    std::printf("     %.1f s\n", spent.count());
+    return spent.count();
+}
+
+// Own temp folder next to the exe: cases create folders with fixed names under %TEMP% and empty them first.
+// Two test programs (worktrees, normal and ASan) deleted each other's files that way (re-sacredgold).
+// Also applies to started programs. ponytail: two runs of the same exe still share the folder.
+void use_own_temp() {
+    char exe[MAX_PATH];
+    const DWORD exe_len = GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    if (!exe_len || exe_len >= MAX_PATH) return;
+    std::string temp(exe, exe_len);
+    temp = temp.substr(0, temp.find_last_of('\\')) + "\\test-temp";
+    if (!CreateDirectoryA(temp.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return;
+    for (const char* var : {"TMP", "TEMP"}) {
+        SetEnvironmentVariableA(var, temp.c_str());
+        _putenv_s(var, temp.c_str());
+    }
+}
+
 }  // namespace
 
 void check(bool ok, const std::string& what) {
@@ -155,21 +184,7 @@ int main(int argc, char** argv) {
     re::limit_memory(RE_TEST_NAME "_TEST_MEM_MB");
     SetEnvironmentVariableA(RE_TEST_NAME "_BACKGROUND", "1");  // for child processes
     _putenv_s(RE_TEST_NAME "_BACKGROUND", "1");                // for getenv in the own process
-    // Own temp folder next to the exe: cases create folders with fixed names under %TEMP% and empty them first.
-    // Two test programs (worktrees, normal and ASan) deleted each other's files that way (re-sacredgold).
-    // Also applies to started programs. ponytail: two runs of the same exe still share the folder.
-    char exe[MAX_PATH];
-    const DWORD exe_len = GetModuleFileNameA(nullptr, exe, MAX_PATH);
-    if (exe_len && exe_len < MAX_PATH) {
-        std::string temp(exe, exe_len);
-        temp = temp.substr(0, temp.find_last_of('\\')) + "\\test-temp";
-        if (CreateDirectoryA(temp.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS) {
-            for (const char* var : {"TMP", "TEMP"}) {
-                SetEnvironmentVariableA(var, temp.c_str());
-                _putenv_s(var, temp.c_str());
-            }
-        }
-    }
+    re::test::use_own_temp();
     using namespace re::test;
     // --list: the names of all cases, for a runner that starts them one by one.
     if (argc > 1 && std::string(argv[1]) == "--list") {
@@ -196,16 +211,8 @@ int main(int argc, char** argv) {
         }
         std::printf("== %s\n", e.name);
         std::fflush(stdout);
-        const auto start = std::chrono::steady_clock::now();
-        HANDLE timer = nullptr;
-        if (limit) CreateTimerQueueTimer(&timer, nullptr, time_up, nullptr, limit, 0, WT_EXECUTEONLYONCE);
         const int before = g_failures;
-        const long long leaked = re::leaked_bytes([&] { run_case(e, game); });
-        if (leaked > 0) check(false, std::string(e.name) + ": memory leak, " + std::to_string(leaked) + " bytes");
-        if (timer) DeleteTimerQueueTimer(nullptr, timer, nullptr);
-        const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
-        std::printf("     %.1f s\n", spent.count());
-        times.emplace_back(spent.count(), e.name);
+        times.emplace_back(run_timed(e, game, limit), e.name);
         cases.emplace_back(e.name, g_failures == before);
     }
     // A run in which nothing ran is not a green run (typo in the filter, cases not linked).
