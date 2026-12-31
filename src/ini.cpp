@@ -94,6 +94,29 @@ bool number_of(const std::string& text, T* out) {
     return true;
 }
 
+// The value as it goes into the line: one line, and quotes that keep outer spaces (and outer quotes) as they are,
+// the way the Windows profile functions read them.
+std::string line_value(const std::string& value, bool keep_quotes) {
+    std::string v;
+    for (const char c : value)
+        if (c != '\r' && c != '\n' && c != '\0') v += c;
+    if (!keep_quotes && !v.empty() &&
+        (v.front() == ' ' || v.back() == ' ' || (v.size() > 1 && v.front() == '"' && v.back() == '"')))
+        v = '"' + v + '"';
+    return v;
+}
+
+// " = " of the rules, unless the first key of the file is written without spaces.
+std::string separator_for(const std::vector<std::string>& lines, const std::string& separator) {
+    if (separator != " = ") return separator;
+    for (const std::string& line : lines) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        return line[eq - 1] != ' ' ? "=" : separator;
+    }
+    return separator;
+}
+
 }  // namespace
 
 bool IniFile::same(const std::string& a, const std::string& b) const {
@@ -227,13 +250,7 @@ bool IniFile::respell(const std::string& section, const std::string& key) {
 }
 
 bool IniFile::set(const std::string& section, const std::string& key, const std::string& value) {
-    std::string v;
-    for (const char c : value)
-        if (c != '\r' && c != '\n' && c != '\0') v += c;
-    // Quotes keep outer spaces (and outer quotes) as they are, the way the Windows profile functions read them.
-    if (!rules_.keep_quotes && !v.empty() &&
-        (v.front() == ' ' || v.back() == ' ' || (v.size() > 1 && v.front() == '"' && v.back() == '"')))
-        v = '"' + v + '"';
+    std::string v = line_value(value, rules_.keep_quotes);
     if (ansi_ && !bom_) {
         std::string bytes;
         if (!to_ansi(v, &bytes)) return false;
@@ -245,16 +262,7 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
         return true;
     }
     // A new key: after the last non-empty line of its section.
-    std::string separator = rules_.separator;
-    if (separator == " = ") {
-        for (const std::string& line : lines_) {
-            const size_t eq = line.find('=');
-            if (eq == std::string::npos || eq == 0) continue;
-            if (line[eq - 1] != ' ') separator = "=";
-            break;
-        }
-    }
-    const std::string entry = key + separator + v;
+    const std::string entry = key + separator_for(lines_, rules_.separator) + v;
     std::string current, name;
     bool have = section.empty();
     size_t at = 0;
