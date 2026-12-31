@@ -102,4 +102,15 @@ if(NOT MSVC)
 endif()
 anvil_warnings(anvil_test)
 re_test_main(anvil_test PROBE vorhanden.txt)
-add_test(NAME anvil_test COMMAND anvil_test)
+# ctest: one test per case, read from `anvil_test --list` when ctest starts (cmake/test_cases.cmake). `ctest -j 8` runs
+# them side by side, `-R inflate_` runs some. The whole program in one process stays `anvil_test` without arguments.
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe_$<CONFIG>.cmake"
+  CONTENT "set(ANVIL_TEST_EXE \"$<TARGET_FILE:anvil_test>\")\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_cases.cmake"
+  "set(config \"\${CTEST_CONFIGURATION_TYPE}\")\n"
+  "if(NOT config)\n  set(config \"${CMAKE_BUILD_TYPE}\")\nendif()\n"
+  "set(ANVIL_TEST_EXE \"\")\n"
+  "include(\"${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe_\${config}.cmake\" OPTIONAL)\n"
+  "set(ANVIL_TEST_DIR \"${CMAKE_CURRENT_BINARY_DIR}\")\n"
+  "include(\"${PROJECT_SOURCE_DIR}/cmake/test_cases.cmake\")\n")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_cases.cmake")

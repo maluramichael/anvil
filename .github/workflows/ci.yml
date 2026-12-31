@@ -61,7 +61,7 @@ jobs:
           SDL_AUDIODRIVER: dummy
           ANVIL_TEST_GL: 1
           MESA_GL_VERSION_OVERRIDE: "3.3"
-      # ctest runs the one test anvil_test and names no case: this shows which test files are in the binary.
+      # ctest runs each case as a test of its own (cmake/test_cases.cmake): this shows the whole list in one place.
       - run: build/tests/anvil_test --list
 
   macos:

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "lantern.h"
+#include "re/clock.h"
 #include "re/launcher/system.h"
 #include "re/match_report.h"
 #include "re/test.h"
@@ -67,7 +68,9 @@ struct Rig {
     Rig(int width = 1180, int height = 740, float scale = 1, std::vector<std::string> args = {})
         : view(lantern::theme()) {
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        dir = join_path(join_path(executable_dir(), "launcher ui test"), std::to_string(stamp));
+        // ctest runs these cases in several processes at once: the process id keeps their folders apart.
+        dir = join_path(join_path(executable_dir(), "launcher ui test"),
+                        std::to_string(re::process_id()) + "-" + std::to_string(stamp));
         const auto put = [&](const std::string& name, const std::string& text) {
             make_dirs(parent_dir(join_path(dir, name)));
             check(write_file(join_path(dir, name), text), "write " + name);

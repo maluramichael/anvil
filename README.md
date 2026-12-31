@@ -101,8 +101,12 @@ statically (`-static`, `-pthread` not needed on musl).
 ## Build and test
 
 ```sh
-cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
+cmake -S . -B build && cmake --build build && ctest --test-dir build -j 8 --output-on-failure
 ```
+
+ctest runs every case of `anvil_test` as a test of its own (`cmake/test_cases.cmake`), side by side with `-j`; cases
+that share folders, ports or the screen wait for each other. While working, only the cases of the changed part:
+`ctest --test-dir build -j 8 --output-on-failure -R "^(inflate|deflate)_"` (the Visual Studio build needs `-C Debug`).
 
 `anvil::text` (`-DANVIL_TEXT=ON`, Linux) needs `libfontconfig1-dev` and `libfreetype-dev`.
 
