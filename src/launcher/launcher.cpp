@@ -45,6 +45,62 @@ std::string check_word(const Control& c, const std::string& value) {
     return *meaning != inverted ? c.on : c.off;
 }
 
+// The value as the control offers it: the word of a check, a choice in its own spelling. A choice the launcher does
+// not offer stays as the file says it and is added to the list.
+std::string offered_value(Control& c, const std::string& value) {
+    if (c.kind == Kind::Check) return check_word(c, value);
+    if (c.kind != Kind::Choice || c.editable || c.choices.empty()) return value;
+    for (const Choice& choice : c.choices)
+        if (iequals(choice.value, value)) return choice.value;
+    c.choices.push_back({value, value, {}});
+    return value;
+}
+
+// Whether save writes c into the file of spec: when it changed or moves from an older name, the found game folder,
+// and everything into a new file of spec.write_all. A folder named with -data is for this start only.
+bool to_save(const Control& c, const IniSpec& spec, bool existed, bool data_named) {
+    bool here = false;
+    for (const IniRef& ref : c.ini) here = here || ref.ini == spec.id;
+    const bool folder_control = c.id == "game_dir" && !c.value.empty() && !data_named;
+    const bool moves = c.from_former && (c.id != "game_dir" || folder_control);
+    return here && (c.changed() || moves || folder_control || (spec.write_all && !existed));
+}
+
+// Whether the switch of c stands at args[*i]: then *value is what it sets, and *i is on the last word it took.
+bool read_switch(const Control& c, const std::vector<std::string>& args, size_t* i, std::string* value) {
+    const Switch& s = c.arg;
+    const std::string& a = args[*i];
+    if (s.form == Form::Flag) {
+        // The longer form first: "-traffic 0" must not be read as "-traffic".
+        if (matches(args, *i, s.off)) {
+            *value = c.off;
+            *i += s.off.size() - 1;
+            return true;
+        }
+        if (!matches(args, *i, s.on)) return false;
+        *value = c.on;
+        *i += s.on.size() - 1;
+        return true;
+    }
+    if (!s.name.empty() && s.name == a && *i + 1 < args.size()) {
+        *value = args[++*i];
+        if (!s.prefix.empty() && value->compare(0, s.prefix.size(), s.prefix) == 0) value->erase(0, s.prefix.size());
+        for (const Choice& choice : c.choices)
+            if (!choice.arg.empty() && choice.arg == *value) *value = choice.value;
+        return true;
+    }
+    if (!s.name.empty() || s.prefix.empty() || a.compare(0, s.prefix.size(), s.prefix) != 0) return false;
+    *value = a.substr(s.prefix.size());
+    return true;
+}
+
+// The first control that is passed without a switch name: a bare argument belongs to it.
+const Control* bare_control(const Model& model) {
+    for (const Control& c : model.controls())
+        if (c.has_arg && c.arg.form == Form::Value && c.arg.name.empty() && c.arg.prefix.empty()) return &c;
+    return nullptr;
+}
+
 }  // namespace
 
 Switches parse_switches(const std::vector<std::string>& args) {
@@ -219,19 +275,8 @@ void Launcher::load_inis(bool keep_changed) {
     for (Control& c : model.controls()) {
         if (c.ini.empty() || (keep_changed && c.id == "game_dir")) continue;  // the folder is already decided
         const bool keep = keep_changed && c.changed();
-        std::optional<std::string> stored;
         const auto file = files.find(c.ini[0].ini);
-        // A developer switch is for one start: what an older version stored for it is not taken over.
-        if (file != files.end() && !developer_page(c.page)) stored = read_value(c, file->second, c.ini[0]);
-        if (c.size_pair) {
-            std::optional<std::string> height;
-            const auto second = files.find(c.ini[1].ini);
-            if (second != files.end()) height = read_value(c, second->second, c.ini[1]);
-            if (stored && height)
-                stored = *stored + "x" + *height;
-            else
-                stored.reset();
-        }
+        std::optional<std::string> stored = stored_value(c, files);
         c.from_former = false;
         if (file != files.end() && !developer_page(c.page)) {
             if (auto old = read_former(c, file->second, stored)) {
@@ -239,23 +284,23 @@ void Launcher::load_inis(bool keep_changed) {
                 c.from_former = true;
             }
         }
-        std::string value = stored ? *stored : c.initial;
-        if (c.kind == Kind::Check) {
-            value = check_word(c, value);
-        } else if (c.kind == Kind::Choice && !c.editable && !c.choices.empty()) {
-            bool known = false;
-            for (const Choice& choice : c.choices)
-                if (iequals(choice.value, value)) {
-                    value = choice.value;
-                    known = true;
-                    break;
-                }
-            // Keep what the file says, also if the launcher does not offer it.
-            if (!known) c.choices.push_back({value, value, {}});
-        }
+        const std::string value = offered_value(c, stored ? *stored : c.initial);
         c.loaded = value;
         if (!keep) c.value = value;
     }
+}
+
+std::optional<std::string> Launcher::stored_value(const Control& c, const std::map<std::string, IniFile>& files) {
+    std::optional<std::string> stored;
+    const auto file = files.find(c.ini[0].ini);
+    // A developer switch is for one start: what an older version stored for it is not taken over.
+    if (file != files.end() && !developer_page(c.page)) stored = read_value(c, file->second, c.ini[0]);
+    if (!c.size_pair) return stored;
+    std::optional<std::string> height;
+    const auto second = files.find(c.ini[1].ini);
+    if (second != files.end()) height = read_value(c, second->second, c.ini[1]);
+    if (stored && height) return *stored + "x" + *height;
+    return std::nullopt;
 }
 
 bool Launcher::developer_page(const std::string& id) const {
@@ -266,42 +311,40 @@ bool Launcher::developer_page(const std::string& id) const {
 
 bool Launcher::save() {
     if (report(validate(true))) return false;
-    for (size_t i = 0; i < inis_.size(); ++i) {
-        if (!ini_allowed(i)) continue;
-        const IniSpec& spec = inis_[i];
-        const bool named = i == 0 && !switches_.ini.empty();
-        const std::string path = named ? switches_.ini : ini_path(spec);
-        IniFile ini(spec.ansi);
-        const bool existed = ini.load(path);  // read again: the engine may have written it meanwhile
-        const std::string before = ini.text();
-        for (const Control& c : model.controls()) {
-            bool here = false;
-            for (const IniRef& ref : c.ini) here = here || ref.ini == spec.id;
-            // A found folder is remembered with the first save, one named with -data is for this start only.
-            const bool folder_control = c.id == "game_dir" && !c.value.empty() && switches_.data.empty();
-            const bool moves = c.from_former && (c.id != "game_dir" || folder_control);
-            if (!here || !(c.changed() || moves || folder_control || (spec.write_all && !existed))) continue;
-            if (!write_value(c, ini, spec.id)) {
-                report(
-                    {{c.id, c.page, tr("%1: \"%2\" has characters the game cannot read.", {texts(c.label), c.value})}});
-                return false;
-            }
-            if (c.ini[0].ini == spec.id) drop_former(c, ini);
-        }
-        if (ini.text() == before || ini.save(path)) continue;
-        const std::string fallback = join_path(user_dir(info.id), spec.file);
-        if (named || spec.beside_only || !ini.save(fallback)) {
-            notify(Severity::Error, tr("Could not save %1.", {path}));
-            return false;
-        }
-        notify(Severity::Warning, tr("Saved to %1 instead.", {fallback}));
-    }
+    for (size_t i = 0; i < inis_.size(); ++i)
+        if (ini_allowed(i) && !save_ini(i)) return false;
     if (use_mods_ && mods.dirty() && (!switches_.background || !switches_.ini.empty()) && !mods.save(info.title)) {
         notify(Severity::Error, tr("Could not save %1.", {join_path(mods.dir(), "load_order.txt")}));
         return false;
     }
     model.commit();
     for (Control& c : model.controls()) c.from_former = false;
+    return true;
+}
+
+// A file that cannot be written goes to the user folder, unless it was named or must lie beside the game.
+bool Launcher::save_ini(size_t index) {
+    const IniSpec& spec = inis_[index];
+    const bool named = index == 0 && !switches_.ini.empty();
+    const std::string path = named ? switches_.ini : ini_path(spec);
+    IniFile ini(spec.ansi);
+    const bool existed = ini.load(path);  // read again: the engine may have written it meanwhile
+    const std::string before = ini.text();
+    for (const Control& c : model.controls()) {
+        if (!to_save(c, spec, existed, !switches_.data.empty())) continue;
+        if (!write_value(c, ini, spec.id)) {
+            report({{c.id, c.page, tr("%1: \"%2\" has characters the game cannot read.", {texts(c.label), c.value})}});
+            return false;
+        }
+        if (c.ini[0].ini == spec.id) drop_former(c, ini);
+    }
+    if (ini.text() == before || ini.save(path)) return true;
+    const std::string fallback = join_path(user_dir(info.id), spec.file);
+    if (named || spec.beside_only || !ini.save(fallback)) {
+        notify(Severity::Error, tr("Could not save %1.", {path}));
+        return false;
+    }
+    notify(Severity::Warning, tr("Saved to %1 instead.", {fallback}));
     return true;
 }
 
@@ -350,37 +393,13 @@ std::vector<Launcher::Preset> Launcher::presets(const std::vector<std::string>& 
         const std::string& a = args[i];
         const Control* hit = nullptr;
         std::string value;
-        bool append = false;
-        for (const Control& c : model.controls()) {
-            if (!c.has_arg || hit) continue;
-            const Switch& s = c.arg;
-            if (s.form == Form::Flag) {
-                // The longer form first: "-traffic 0" must not be read as "-traffic".
-                if (matches(args, i, s.off)) {
-                    hit = &c;
-                    value = c.off;
-                    i += s.off.size() - 1;
-                } else if (matches(args, i, s.on)) {
-                    hit = &c;
-                    value = c.on;
-                    i += s.on.size() - 1;
-                }
-            } else if (!s.name.empty() && s.name == a && i + 1 < args.size()) {
+        for (const Control& c : model.controls())
+            if (c.has_arg && read_switch(c, args, &i, &value)) {
                 hit = &c;
-                value = args[++i];
-                if (!s.prefix.empty() && value.compare(0, s.prefix.size(), s.prefix) == 0)
-                    value.erase(0, s.prefix.size());
-                for (const Choice& choice : c.choices)
-                    if (!choice.arg.empty() && choice.arg == value) value = choice.value;
-                append = s.form == Form::Each;
-            } else if (s.name.empty() && !s.prefix.empty() && a.compare(0, s.prefix.size(), s.prefix) == 0) {
-                hit = &c;
-                value = a.substr(s.prefix.size());
-                append = s.form == Form::Each;
+                break;
             }
-        }
         if (hit) {
-            out.push_back({hit->id, value, append});
+            out.push_back({hit->id, value, hit->arg.form == Form::Each});
             continue;
         }
         const auto next = [&]() { return i + 1 < args.size() ? args[++i] : std::string(); };
@@ -388,11 +407,7 @@ std::vector<Launcher::Preset> Launcher::presets(const std::vector<std::string>& 
             if (!launcher_switch(a, next)) switches_.errors.push_back(tr("Unknown switch: %1", {a}));
             continue;
         }
-        // A bare argument belongs to the first control that is passed without a switch name.
-        const Control* bare = nullptr;
-        for (const Control& c : model.controls())
-            if (!bare && c.has_arg && c.arg.form == Form::Value && c.arg.name.empty() && c.arg.prefix.empty())
-                bare = &c;
+        const Control* bare = bare_control(model);
         if (bare)
             out.push_back({bare->id, a, false});
         else

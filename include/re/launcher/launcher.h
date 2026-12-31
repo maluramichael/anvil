@@ -218,6 +218,9 @@ private:
         bool append;  // one item more for a list switch
     };
     void load_inis(bool keep_changed);
+    // What the file has for c under the name of today, width and height together for a size.
+    std::optional<std::string> stored_value(const Control& c, const std::map<std::string, IniFile>& files);
+    bool save_ini(size_t index);
     // The value under an older name of the control. stored: what the file has under the name of today.
     std::optional<std::string> read_former(const Control& c, const IniFile& ini,
                                            const std::optional<std::string>& stored);
