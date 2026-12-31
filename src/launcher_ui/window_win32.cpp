@@ -92,61 +92,31 @@ std::string key_name_of(WPARAM vk) {
     return narrow(w);
 }
 
+Key command_of(WPARAM vk, bool ctrl) {
+    static const struct {
+        WPARAM vk;
+        Key key;
+    } kCommands[] = {
+        {VK_UP, Key::Up},       {VK_DOWN, Key::Down},     {VK_LEFT, Key::Left},    {VK_RIGHT, Key::Right},
+        {VK_SPACE, Key::Space}, {VK_ESCAPE, Key::Escape}, {VK_PRIOR, Key::PageUp}, {VK_NEXT, Key::PageDown},
+        {VK_BACK, Key::Back},   {VK_DELETE, Key::Delete}, {VK_HOME, Key::Home},    {VK_END, Key::End},
+        {VK_TAB, Key::Tab},
+    };
+    for (const auto& c : kCommands)
+        if (c.vk == vk) return c.key;
+    if (vk == VK_RETURN) return ctrl ? Key::Play : Key::Enter;
+    if (ctrl && vk == 'F') return Key::Search;
+    if (ctrl && vk == 'V') return Key::Paste;
+    return Key::Other;
+}
+
 void key_down(Window& w, WPARAM vk) {
     KeyInput k;
     k.name = key_name_of(vk);
     k.code = int(vk);
-    const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;  // AltGr is Ctrl+Alt
+    k.ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;  // AltGr is Ctrl+Alt
     k.shift = GetKeyState(VK_SHIFT) < 0;
-    k.ctrl = ctrl;
-    switch (vk) {
-        case VK_UP:
-            k.key = Key::Up;
-            break;
-        case VK_DOWN:
-            k.key = Key::Down;
-            break;
-        case VK_LEFT:
-            k.key = Key::Left;
-            break;
-        case VK_RIGHT:
-            k.key = Key::Right;
-            break;
-        case VK_RETURN:
-            k.key = ctrl ? Key::Play : Key::Enter;
-            break;
-        case VK_SPACE:
-            k.key = Key::Space;
-            break;
-        case VK_ESCAPE:
-            k.key = Key::Escape;
-            break;
-        case VK_PRIOR:
-            k.key = Key::PageUp;
-            break;
-        case VK_NEXT:
-            k.key = Key::PageDown;
-            break;
-        case VK_BACK:
-            k.key = Key::Back;
-            break;
-        case VK_DELETE:
-            k.key = Key::Delete;
-            break;
-        case VK_HOME:
-            k.key = Key::Home;
-            break;
-        case VK_END:
-            k.key = Key::End;
-            break;
-        case VK_TAB:
-            k.key = Key::Tab;
-            break;
-        default:
-            if (ctrl && vk == 'F') k.key = Key::Search;
-            if (ctrl && vk == 'V') k.key = Key::Paste;
-            break;
-    }
+    k.key = command_of(vk, k.ctrl);
     w.view.key(k);
 }
 
@@ -193,6 +163,21 @@ void paint(Window& w, HDC dc) {
     info.bmiHeader.biCompression = BI_RGB;
     SetDIBitsToDevice(dc, 0, 0, c.width(), c.height(), 0, 0, 0, c.height(), c.data(), &info, DIB_RGB_COLORS);
     if (GetTickCount() - before > 80) w.view.set_motion(false);  // a slow machine draws without motion
+}
+
+// A character outside the basic plane comes as two halves.
+void typed(Window& w, uint32_t code) {
+    if (code >= 0xD800 && code < 0xDC00) {
+        w.high_surrogate = code;
+        return;
+    }
+    std::string utf8;
+    if (code >= 0xDC00 && code < 0xE000 && w.high_surrogate)
+        append_utf8(&utf8, 0x10000 + ((w.high_surrogate - 0xD800) << 10) + (code - 0xDC00));
+    else
+        append_utf8(&utf8, code);
+    w.high_surrogate = 0;
+    w.view.text(utf8);
 }
 
 LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -273,21 +258,9 @@ LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         case WM_SYSCHAR:
             return 0;  // no system beep for Alt and a letter
-        case WM_CHAR: {
-            const uint32_t code = static_cast<uint32_t>(wparam);
-            if (code >= 0xD800 && code < 0xDC00) {
-                w->high_surrogate = code;
-                return 0;
-            }
-            std::string utf8;
-            if (code >= 0xDC00 && code < 0xE000 && w->high_surrogate)
-                append_utf8(&utf8, 0x10000 + ((w->high_surrogate - 0xD800) << 10) + (code - 0xDC00));
-            else
-                append_utf8(&utf8, code);
-            w->high_surrogate = 0;
-            w->view.text(utf8);
+        case WM_CHAR:
+            typed(*w, static_cast<uint32_t>(wparam));
             return 0;
-        }
         case WM_CLOSE:
             w->view.request_close();
             return 0;
