@@ -12,6 +12,8 @@ C++17, Apache-2.0.
 It is built for the rebuilds of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
 Win32) working, and builds the same code on Linux and macOS.
 
+The games that use it, what works in which one and what is planned: [roadmap of all games](https://github.com/maluramichael/re-games).
+
 | Target | What it is |
 |---|---|
 | `anvil::core` | `re/audio_options.h` (`AudioOutputOptions`, `Silence`: what a game sets on its sound output) |
