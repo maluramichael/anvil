@@ -45,6 +45,14 @@ size_t after(const std::string& s, size_t at) {
     return at;
 }
 
+// The name as the control spells it, "" if the control does not take the key.
+std::string allowed_key_name(const Control& c, const std::string& name) {
+    if (c.key_names.empty()) return name;
+    const auto found =
+        std::find_if(c.key_names.begin(), c.key_names.end(), [&](const std::string& n) { return iequals(n, name); });
+    return found == c.key_names.end() ? std::string() : *found;
+}
+
 int rank(const std::string& page) {
     const KnownPage* known = known_page(page);
     return known ? known->rank : 7;  // a page of the game's own: before the mods
@@ -497,6 +505,285 @@ std::string BoxView::Impl::under(float x, float y) const {
     return std::string();
 }
 
+void BoxView::Impl::drag_pressed(Point logical) {
+    const Item* held = item(pressed);
+    if (!held || !held->drag) return;
+    const auto drag = held->drag;
+    drag(logical);
+    dirty = true;
+}
+
+void BoxView::Impl::press(const std::string& id, const Item* hit, Point logical) {
+    // A click on the waiting key cap binds the left button.
+    if (!capture.empty() && capture == id) {
+        const Control* c = launcher->model.find(control_of(id));
+        if (c && c->mouse) {
+            KeyInput button;
+            button.name = "MouseLeft";
+            button.mouse = true;
+            pressed.clear();  // the release must not start the capture again
+            self.key(button);
+            return;
+        }
+    }
+    if (top_layer() == 1 && !hit) {  // a click beside the open list closes it
+        open.clear();
+        end_edit();
+        dirty = true;
+        return;
+    }
+    if (edit != id) end_edit();
+    if (!capture.empty() && capture != id) capture.clear();
+    pressed = id;
+    dirty = true;
+    if (!hit) return;
+    if (hit->focusable) focus = id;
+    if (hit->drag && hit->enabled) {
+        const auto drag = hit->drag;
+        drag(logical);
+    }
+}
+
+void BoxView::Impl::release(const std::string& id) {
+    const std::string down = pressed;
+    pressed.clear();
+    drag_mod = -1;
+    scroll_grab = -1;
+    dirty = true;
+    if (!down.empty() && down == id) activate(id);
+}
+
+// The key cap that waits takes the key; Back deletes the key of the slot.
+void BoxView::Impl::bind_key(const KeyInput& k) {
+    int slot = 0;
+    const std::string id = control_of(capture, &slot);
+    const Control* c = launcher->model.find(id);
+    if (c && c->chords && !k.pad && (k.name == "Shift" || k.name == "Ctrl")) return;  // the key follows
+    capture.clear();
+    dirty = true;
+    if (!c || k.key == Key::Escape || (k.pad && k.key != Key::Back)) return;
+    std::vector<std::string> keys = key_list(c->value, c->separator);
+    if (k.key == Key::Back) {  // Delete is a key like any other
+        if (slot < int(keys.size())) keys.erase(keys.begin() + slot);
+    } else {
+        const std::string name = allowed_key_name(*c, self.key_name(k));
+        if (name.empty()) {
+            say(tr("This key cannot be used."), true);
+            return;
+        }
+        if (slot < int(keys.size()))
+            keys[slot] = name;
+        else
+            keys.push_back(name);
+    }
+    std::string value;
+    for (const std::string& key : keys) value += (value.empty() ? "" : c->separator) + key;
+    set_value(id, value);
+}
+
+bool BoxView::Impl::edit_key(const KeyInput& k) {
+    std::string value = edited_text();
+    caret = std::min(caret, value.size());
+    dirty = true;
+    switch (k.key) {
+        case Key::Left:
+            caret = before(value, caret);
+            return false;
+        case Key::Right:
+            caret = after(value, caret);
+            return false;
+        case Key::Home:
+            caret = 0;
+            return false;
+        case Key::End:
+            caret = value.size();
+            return false;
+        case Key::Back: {
+            const size_t from = before(value, caret);
+            value.erase(from, caret - from);
+            caret = from;
+            set_edited_text(value);
+            return false;
+        }
+        case Key::Delete:
+            value.erase(caret, after(value, caret) - caret);
+            set_edited_text(value);
+            return false;
+        case Key::Paste:
+            if (host.clipboard) self.text(host.clipboard());
+            return false;
+        case Key::Space:  // arrives as text
+            return false;
+        case Key::Enter:
+            if (edit == "own")
+                take_own_value();
+            else
+                end_edit();
+            return false;
+        case Key::Escape:
+            if (edit == "search") search.clear();
+            end_edit();
+            return !open.empty();  // and close the list
+        case Key::Up:
+        case Key::Down:
+        case Key::Tab:
+        case Key::PageUp:
+        case Key::PageDown:
+        case Key::Play:
+            end_edit();
+            return true;
+        default:
+            return false;
+    }
+}
+
+void BoxView::Impl::take_own_value() {
+    const Control* c = launcher->model.find(open);
+    std::string typed = trim(own);
+    int w = 0, h = 0;
+    if (c && c->size_pair && !parse_size(typed, &w, &h)) {
+        say(tr("Type it like 1600 x 1000."), true);
+        return;
+    }
+    if (c && c->size_pair) typed = std::to_string(w) + "x" + std::to_string(h);
+    end_edit();
+    const std::string control = open;
+    open.clear();
+    focus = "c:" + control;
+    if (!typed.empty()) set_value(control, typed);
+}
+
+void BoxView::Impl::command_key(const KeyInput& k) {
+    const Item* current = item(focus);
+    switch (k.key) {
+        case Key::Up:
+            if (!move_mod(current, k, "up:")) navigate(0, -1);
+            return;
+        case Key::Down:
+            if (!move_mod(current, k, "down:") && !enter_results(current)) navigate(0, 1);
+            return;
+        case Key::Left:
+        case Key::Right:
+            adjust_or_navigate(current, k.key == Key::Left ? -1 : 1);
+            return;
+        case Key::Tab:
+            tab(k.shift ? -1 : 1);
+            return;
+        case Key::Enter:
+        case Key::Space:
+            if (k.key == Key::Space && current && current->typing) return;  // the character would follow
+            if (!current || current->layer != top_layer())
+                focus_first();
+            else
+                activate(focus);
+            return;
+        case Key::Escape:
+            back_out();
+            return;
+        case Key::PageUp:
+        case Key::PageDown:
+            turn_page(k.key == Key::PageDown ? 1 : -1);
+            return;
+        case Key::Play:
+            if (dialogs.empty()) play();
+            return;
+        case Key::Search:
+            open_search();
+            return;
+        case Key::Paste:
+        default:
+            return;
+    }
+}
+
+// Shift and up or down moves a mod in the load order.
+bool BoxView::Impl::move_mod(const Item* current, const KeyInput& k, const char* way) {
+    if (!current || !starts_with(current->id, "mod:") || !k.shift) return false;
+    const int n = std::stoi(current->id.substr(4));
+    activate(way + std::to_string(n));
+    return true;
+}
+
+// From the search field into what it found, not to the foot below it.
+bool BoxView::Impl::enter_results(const Item* current) {
+    if (!current || current->id != "search") return false;
+    for (const Item& i : items)
+        if (i.scroll == 1 && i.focusable && i.id != "search") {
+            focus = i.id;
+            ensure_visible = dirty = true;
+            return true;
+        }
+    return false;
+}
+
+void BoxView::Impl::adjust_or_navigate(const Item* current, int step) {
+    if (!current || !current->adjust || current->layer != top_layer()) {
+        navigate(step, 0);
+        return;
+    }
+    if (!current->enabled) {
+        if (!current->why.empty()) say(current->why, true);
+        return;
+    }
+    const auto adjust = current->adjust;
+    adjust(step);
+    dirty = true;
+}
+
+void BoxView::Impl::tab(int step) {
+    std::vector<std::string> ids = self.items();
+    if (ids.empty()) return;
+    const auto at = std::find(ids.begin(), ids.end(), focus);
+    const int n = int(ids.size());
+    const int i = at == ids.end() ? 0 : int(at - ids.begin()) + step;
+    focus = ids[(i + n) % n];
+    ensure_visible = dirty = true;
+}
+
+// Closes the dialog, the open list or the page, in this order; on the main view it ends the launcher.
+void BoxView::Impl::back_out() {
+    if (!dialogs.empty()) {
+        const Dialog d = dialogs.front();
+        if (d.question) answer = d.fallback;
+        dialogs.pop_front();
+        focus = dialogs.empty() ? d.back : "dlg:0";
+        dirty = true;
+    } else if (!open.empty()) {
+        focus = "c:" + open;
+        open.clear();
+        dirty = true;
+    } else if (page_view) {
+        leave_page();
+    } else {
+        exit();
+    }
+}
+
+void BoxView::Impl::turn_page(int step) {
+    if (!dialogs.empty()) return;
+    const std::vector<PageRef> all = pages();
+    if (all.empty()) return;
+    const int n = int(all.size());
+    int i = step > 0 ? 0 : n - 1;
+    if (page_view)
+        for (int p = 0; p < n; ++p)
+            if (all[p].id == page) i = (p + step + n) % n;
+    go(true, all[i].id);
+    focus_first();
+}
+
+void BoxView::Impl::open_search() {
+    if (!dialogs.empty()) return;
+    if (!page_view) {
+        const std::vector<PageRef> all = pages();
+        if (all.empty()) return;
+        go(true, all[0].id);
+    }
+    focus = "search";
+    self.render();
+    start_edit("search");
+}
+
 // ---- BoxView ----
 
 BoxView::BoxView(Theme theme) : impl_(std::make_unique<Impl>(*this, std::move(theme))) {
@@ -614,51 +901,12 @@ void BoxView::pointer(Pointer type, float x, float y) {
     if (type != Pointer::Leave && m.keys_used) m.keys_used = false, m.dirty = true;
     if (id != m.hover) m.hover = id, m.dirty = true;
 
-    if (type == Pointer::Move && !m.pressed.empty()) {
-        const Item* held = m.item(m.pressed);
-        if (held && held->drag) {
-            const auto drag = held->drag;
-            drag(logical);
-            m.dirty = true;
-        }
-    } else if (type == Pointer::Down) {
-        // A click on the waiting key cap binds the left button.
-        if (!m.capture.empty() && m.capture == id) {
-            const Control* c = m.launcher->model.find(control_of(id));
-            if (c && c->mouse) {
-                KeyInput button;
-                button.name = "MouseLeft";
-                button.mouse = true;
-                m.pressed.clear();  // the release must not start the capture again
-                key(button);
-                return;
-            }
-        }
-        if (m.top_layer() == 1 && !hit) {  // a click beside the open list closes it
-            m.open.clear();
-            m.end_edit();
-            m.dirty = true;
-            return;
-        }
-        if (m.edit != id) m.end_edit();
-        if (!m.capture.empty() && m.capture != id) m.capture.clear();
-        m.pressed = id;
-        m.dirty = true;
-        if (hit) {
-            if (hit->focusable) m.focus = id;
-            if (hit->drag && hit->enabled) {
-                const auto drag = hit->drag;
-                drag(logical);
-            }
-        }
-    } else if (type == Pointer::Up) {
-        const std::string down = m.pressed;
-        m.pressed.clear();
-        m.drag_mod = -1;
-        m.scroll_grab = -1;
-        m.dirty = true;
-        if (!down.empty() && down == id) m.activate(id);
-    }
+    if (type == Pointer::Move && !m.pressed.empty())
+        m.drag_pressed(logical);
+    else if (type == Pointer::Down)
+        m.press(id, hit, logical);
+    else if (type == Pointer::Up)
+        m.release(id);
 }
 
 void BoxView::wheel(float x, float y, float notches) {
@@ -707,215 +955,11 @@ void BoxView::key(const KeyInput& k) {
     }
 
     if (!m.capture.empty()) {
-        int slot = 0;
-        const std::string id = control_of(m.capture, &slot);
-        const Control* c = m.launcher->model.find(id);
-        if (c && c->chords && !k.pad && (k.name == "Shift" || k.name == "Ctrl")) return;  // the key follows
-        m.capture.clear();
-        m.dirty = true;
-        if (!c || k.key == Key::Escape || (k.pad && k.key != Key::Back)) return;
-        std::vector<std::string> keys = key_list(c->value, c->separator);
-        if (k.key == Key::Back) {  // Delete is a key like any other
-            if (slot < int(keys.size())) keys.erase(keys.begin() + slot);
-        } else {
-            std::string name = key_name(k);
-            if (!c->key_names.empty()) {
-                const auto found = std::find_if(c->key_names.begin(), c->key_names.end(),
-                                                [&](const std::string& n) { return iequals(n, name); });
-                name = found == c->key_names.end() ? std::string() : *found;
-            }
-            if (name.empty()) {
-                m.say(m.tr("This key cannot be used."), true);
-                return;
-            }
-            if (slot < int(keys.size()))
-                keys[slot] = name;
-            else
-                keys.push_back(name);
-        }
-        std::string value;
-        for (const std::string& key : keys) value += (value.empty() ? "" : c->separator) + key;
-        m.set_value(id, value);
+        m.bind_key(k);
         return;
     }
-
-    if (!m.edit.empty() && m.dialogs.empty()) {
-        std::string value = m.edited_text();
-        m.caret = std::min(m.caret, value.size());
-        m.dirty = true;
-        switch (k.key) {
-            case Key::Left:
-                m.caret = before(value, m.caret);
-                return;
-            case Key::Right:
-                m.caret = after(value, m.caret);
-                return;
-            case Key::Home:
-                m.caret = 0;
-                return;
-            case Key::End:
-                m.caret = value.size();
-                return;
-            case Key::Back: {
-                const size_t from = before(value, m.caret);
-                value.erase(from, m.caret - from);
-                m.caret = from;
-                m.set_edited_text(value);
-                return;
-            }
-            case Key::Delete:
-                value.erase(m.caret, after(value, m.caret) - m.caret);
-                m.set_edited_text(value);
-                return;
-            case Key::Paste:
-                if (m.host.clipboard) text(m.host.clipboard());
-                return;
-            case Key::Space:  // arrives as text
-                return;
-            case Key::Enter:
-                if (m.edit == "own") {
-                    const Control* c = m.launcher->model.find(m.open);
-                    std::string typed = trim(m.own);
-                    int w = 0, h = 0;
-                    if (c && c->size_pair && !parse_size(typed, &w, &h)) {
-                        m.say(m.tr("Type it like 1600 x 1000."), true);
-                        return;
-                    }
-                    if (c && c->size_pair) typed = std::to_string(w) + "x" + std::to_string(h);
-                    m.end_edit();
-                    const std::string control = m.open;
-                    m.open.clear();
-                    m.focus = "c:" + control;
-                    if (!typed.empty()) m.set_value(control, typed);
-                    return;
-                }
-                m.end_edit();
-                return;
-            case Key::Escape:
-                if (m.edit == "search") m.search.clear();
-                m.end_edit();
-                if (!m.open.empty()) break;  // and close the list
-                return;
-            default:
-                if (k.key == Key::Up || k.key == Key::Down || k.key == Key::Tab) {
-                    m.end_edit();
-                    break;
-                }
-                if (k.key != Key::PageUp && k.key != Key::PageDown && k.key != Key::Play) return;
-                m.end_edit();
-        }
-    }
-
-    const Item* current = m.item(m.focus);
-    switch (k.key) {
-        case Key::Up:
-            if (current && current->id.rfind("mod:", 0) == 0 && k.shift) {
-                const int n = std::stoi(current->id.substr(4));
-                m.activate("up:" + std::to_string(n));
-                return;
-            }
-            m.navigate(0, -1);
-            return;
-        case Key::Down:
-            if (current && current->id.rfind("mod:", 0) == 0 && k.shift) {
-                const int n = std::stoi(current->id.substr(4));
-                m.activate("down:" + std::to_string(n));
-                return;
-            }
-            // From the search field into what it found, not to the foot below it.
-            if (current && current->id == "search") {
-                for (const Item& i : m.items)
-                    if (i.scroll == 1 && i.focusable && i.id != "search") {
-                        m.focus = i.id;
-                        m.ensure_visible = m.dirty = true;
-                        return;
-                    }
-            }
-            m.navigate(0, 1);
-            return;
-        case Key::Left:
-        case Key::Right: {
-            const int step = k.key == Key::Left ? -1 : 1;
-            if (current && current->adjust && current->layer == m.top_layer()) {
-                if (!current->enabled) {
-                    if (!current->why.empty()) m.say(current->why, true);
-                    return;
-                }
-                const auto adjust = current->adjust;
-                adjust(step);
-                m.dirty = true;
-                return;
-            }
-            m.navigate(step, 0);
-            return;
-        }
-        case Key::Tab: {
-            std::vector<std::string> ids = items();
-            if (ids.empty()) return;
-            const auto at = std::find(ids.begin(), ids.end(), m.focus);
-            const int n = int(ids.size());
-            const int i = at == ids.end() ? 0 : int(at - ids.begin()) + (k.shift ? -1 : 1);
-            m.focus = ids[(i + n) % n];
-            m.ensure_visible = m.dirty = true;
-            return;
-        }
-        case Key::Enter:
-        case Key::Space:
-            if (k.key == Key::Space && current && current->typing) return;  // the character would follow
-            if (!current || current->layer != m.top_layer())
-                m.focus_first();
-            else
-                m.activate(m.focus);
-            return;
-        case Key::Escape:
-            if (!m.dialogs.empty()) {
-                const Dialog d = m.dialogs.front();
-                if (d.question) m.answer = d.fallback;
-                m.dialogs.pop_front();
-                m.focus = m.dialogs.empty() ? d.back : "dlg:0";
-                m.dirty = true;
-            } else if (!m.open.empty()) {
-                m.focus = "c:" + m.open;
-                m.open.clear();
-                m.dirty = true;
-            } else if (m.page_view) {
-                m.leave_page();
-            } else {
-                m.exit();
-            }
-            return;
-        case Key::PageUp:
-        case Key::PageDown: {
-            if (!m.dialogs.empty()) return;
-            const std::vector<PageRef> pages = m.pages();
-            if (pages.empty()) return;
-            const int n = int(pages.size()), step = k.key == Key::PageDown ? 1 : -1;
-            int i = step > 0 ? 0 : n - 1;
-            if (m.page_view)
-                for (int p = 0; p < n; ++p)
-                    if (pages[p].id == m.page) i = (p + step + n) % n;
-            m.go(true, pages[i].id);
-            m.focus_first();
-            return;
-        }
-        case Key::Play:
-            if (m.dialogs.empty()) m.play();
-            return;
-        case Key::Search:
-            if (!m.dialogs.empty()) return;
-            if (!m.page_view) {
-                const std::vector<PageRef> pages = m.pages();
-                if (pages.empty()) return;
-                m.go(true, pages[0].id);
-            }
-            m.focus = "search";
-            render();
-            m.start_edit("search");
-            return;
-        case Key::Paste:
-        default:
-            return;
-    }
+    if (!m.edit.empty() && m.dialogs.empty() && !m.edit_key(k)) return;
+    m.command_key(k);
 }
 
 void BoxView::request_close() {

@@ -171,6 +171,24 @@ struct BoxView::Impl {
     std::string scrolled() const { return open.empty() ? "page " + page : "list " + open; }
     std::string under(float x, float y) const;  // the item at a real pixel, as last drawn
 
+    // the mouse
+    void drag_pressed(Point logical);
+    void press(const std::string& id, const Item* hit, Point logical);
+    void release(const std::string& id);
+
+    // keys, in the order BoxView::key hands them on
+    void bind_key(const KeyInput& k);
+    bool edit_key(const KeyInput& k);  // true: the key goes on to command_key
+    void take_own_value();             // Enter in the own value of an open list
+    void command_key(const KeyInput& k);
+    bool move_mod(const Item* current, const KeyInput& k, const char* way);
+    bool enter_results(const Item* current);
+    void adjust_or_navigate(const Item* current, int step);
+    void tab(int step);
+    void back_out();
+    void turn_page(int step);
+    void open_search();
+
     // ---- box_draw.cpp ----
     void draw();
 };
