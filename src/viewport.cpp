@@ -47,13 +47,13 @@ void window_to_image(const ViewRect& r, int src_w, int src_h, int px, int py, in
     y = map(py, r.y, r.h, src_h);
 }
 
-void make_backdrop(const uint32_t* src, int src_w, int src_h, int out_w, int out_h, std::vector<uint32_t>& out) {
-    constexpr int kW = 32, kH = 24;
-    // Darkened to 35 %: the borders should continue the image, not compete with it.
+namespace {
+
+constexpr int kW = 32, kH = 24;
+
+// The image as kW x kH block averages, darkened to 35 %: the borders should continue the image, not compete with it.
+void shrink(const uint32_t* src, int src_w, int src_h, int (&small)[kH][kW][3]) {
     constexpr int kDim = 90;  // out of 256
-    out.assign(size_t(out_w > 0 ? out_w : 0) * size_t(out_h > 0 ? out_h : 0), 0);
-    if (!src || src_w <= 0 || src_h <= 0 || out_w <= 0 || out_h <= 0) return;
-    int small[kH][kW][3];
     for (int by = 0; by < kH; ++by) {
         for (int bx = 0; bx < kW; ++bx) {
             const int x0 = bx * src_w / kW, x1 = (bx + 1) * src_w / kW > x0 ? (bx + 1) * src_w / kW : x0 + 1;
@@ -70,24 +70,41 @@ void make_backdrop(const uint32_t* src, int src_w, int src_h, int out_w, int out
             for (int c = 0; c < 3; ++c) small[by][bx][c] = n ? int(sum[c] / n) * kDim / 256 : 0;
         }
     }
-    // Stretched linearly, pixel centers mapped onto each other; fixed point with 8 fraction bits.
+}
+
+// The two cells around pixel i of out_size, and the weight of the second out of 256.
+struct Cells {
+    int first, second, weight;
+};
+
+// Pixel centers mapped onto each other; fixed point with 8 fraction bits.
+Cells cells_of(int i, int out_size, int cells) {
+    int f = int((int64_t(2 * i + 1) * cells * 256 / (2 * out_size))) - 128;
+    if (f < 0) f = 0;
+    int first = f >> 8, weight = f & 0xff;
+    if (first >= cells - 1) first = cells - 1, weight = 0;
+    return {first, first + (weight ? 1 : 0), weight};
+}
+
+}  // namespace
+
+void make_backdrop(const uint32_t* src, int src_w, int src_h, int out_w, int out_h, std::vector<uint32_t>& out) {
+    out.assign(size_t(out_w > 0 ? out_w : 0) * size_t(out_h > 0 ? out_h : 0), 0);
+    if (!src || src_w <= 0 || src_h <= 0 || out_w <= 0 || out_h <= 0) return;
+    int small[kH][kW][3];
+    shrink(src, src_w, src_h, small);
+    // Stretched linearly.
     for (int y = 0; y < out_h; ++y) {
-        int fy = int((int64_t(2 * y + 1) * kH * 256 / (2 * out_h))) - 128;
-        if (fy < 0) fy = 0;
-        int y0 = fy >> 8, wy = fy & 0xff;
-        if (y0 >= kH - 1) y0 = kH - 1, wy = 0;
-        const int y1 = y0 + (wy ? 1 : 0);
+        const Cells cy = cells_of(y, out_h, kH);
         for (int x = 0; x < out_w; ++x) {
-            int fx = int((int64_t(2 * x + 1) * kW * 256 / (2 * out_w))) - 128;
-            if (fx < 0) fx = 0;
-            int x0 = fx >> 8, wx = fx & 0xff;
-            if (x0 >= kW - 1) x0 = kW - 1, wx = 0;
-            const int x1 = x0 + (wx ? 1 : 0);
+            const Cells cx = cells_of(x, out_w, kW);
             uint32_t p = 0;
             for (int c = 0; c < 3; ++c) {
-                const int top = small[y0][x0][c] * (256 - wx) + small[y0][x1][c] * wx;
-                const int bot = small[y1][x0][c] * (256 - wx) + small[y1][x1][c] * wx;
-                const int v = (top * (256 - wy) + bot * wy) >> 16;
+                const int top =
+                    small[cy.first][cx.first][c] * (256 - cx.weight) + small[cy.first][cx.second][c] * cx.weight;
+                const int bot =
+                    small[cy.second][cx.first][c] * (256 - cx.weight) + small[cy.second][cx.second][c] * cx.weight;
+                const int v = (top * (256 - cy.weight) + bot * cy.weight) >> 16;
                 p |= uint32_t(v) << (16 - 8 * c);
             }
             out[size_t(y) * out_w + x] = p;
