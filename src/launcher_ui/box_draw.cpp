@@ -55,6 +55,47 @@ double snap(const Control& c, double v) {
     return std::max(c.min, std::min(c.max, v));
 }
 
+std::string letters_and_digits(const std::string& s) {
+    std::string out;
+    for (const char ch : lower(s))
+        if (std::isalnum(static_cast<unsigned char>(ch))) out += ch;
+    return out;
+}
+
+// Version, author, folder, engine and script of a mod, as one line.
+std::string mod_meta(const Mod& mod) {
+    std::string meta = mod.info.version;
+    const std::string lua = mod.info.api.empty() ? "Lua" : "Lua " + mod.info.api;
+    // The folder only if it says more than the name does ("brighter-lamps" for "Brighter Lamps" does not).
+    const bool folder_says_more = letters_and_digits(mod.folder) != letters_and_digits(mod.info.name);
+    for (const std::string& more : {mod.info.author, folder_says_more ? mod.folder : std::string(),
+                                    mod.info.min_engine.empty() ? std::string() : "engine " + mod.info.min_engine + "+",
+                                    mod.info.script.empty() ? std::string() : lua})
+        if (!more.empty()) meta += (meta.empty() ? "" : " - ") + more;
+    return meta;
+}
+
+// The index of the choice that holds the value (the last one if several do), -1 if none does.
+int chosen_index(const Control& control) {
+    int at = -1;
+    for (size_t n = 0; n < control.choices.size(); ++n)
+        if (control.choices[n].value == control.value) at = int(n);
+    return at;
+}
+
+// The caret position in value nearest to x, which counts from the start of the text.
+size_t caret_at(Canvas& canvas, const std::string& value, float x, const TextStyle& face) {
+    size_t best = 0;
+    float distance = 1e9f;
+    for (size_t at = 0;;) {
+        const float d = std::fabs(x - canvas.text_width(value.substr(0, at), face));
+        if (d < distance) distance = d, best = at;
+        if (at >= value.size()) break;
+        next_utf8(value, &at);
+    }
+    return best;
+}
+
 struct State {
     bool hover = false, focus = false, press = false;
 };
@@ -217,17 +258,7 @@ struct Pass {
         Item& i = add(id, r, [im, id, origin, semi] {
             im->start_edit(id);
             if (im->keys_used) return;  // the caret at the end
-            const std::string value_now = im->edited_text();
-            size_t best = 0;
-            float distance = 1e9f;
-            for (size_t at = 0;;) {
-                const float d =
-                    std::fabs(im->mouse.x / im->scale - origin - im->canvas.text_width(value_now.substr(0, at), semi));
-                if (d < distance) distance = d, best = at;
-                if (at >= value_now.size()) break;
-                next_utf8(value_now, &at);
-            }
-            im->caret = best;
+            im->caret = caret_at(im->canvas, im->edited_text(), im->mouse.x / im->scale - origin, semi);
         });
         i.enabled = enabled;
         i.why = why;
@@ -282,17 +313,13 @@ struct Pass {
             im->own.clear();
             im->scrolls[std::string()] = 0;
             const Control* now = im->launcher->model.find(cid);
-            im->focus = "opt:0";
-            for (size_t n = 0; now && n < now->choices.size(); ++n)
-                if (now->choices[n].value == now->value) im->focus = "opt:" + std::to_string(n);
+            im->focus = "opt:" + std::to_string(std::max(0, now ? chosen_index(*now) : 0));
             im->ensure_visible = true;
         });
         i.adjust = [im, cid](int step) {
             const Control* now = im->launcher->model.find(cid);
             if (!now || now->choices.empty()) return;
-            int at = 0;
-            for (size_t n = 0; n < now->choices.size(); ++n)
-                if (now->choices[n].value == now->value) at = int(n);
+            int at = std::max(0, chosen_index(*now));
             at = std::max(0, std::min(int(now->choices.size()) - 1, at + step));
             im->set_value(cid, now->choices[at].value);
         };
@@ -348,40 +375,46 @@ struct Pass {
         float x = r.right();
         for (size_t n = count; n-- > 0;) {
             const std::string slot = id + "#" + std::to_string(n);
-            const State st = state(slot);
-            const bool capturing = m.capture == slot, empty = n >= bound.size() && !capturing;
-            const std::string s = capturing ? m.tr("Press a key") : empty ? m.tr("none") : bound[n];
-            const TextStyle face = style(empty ? Face::Regular : Face::Bold, body());
-            const float w = std::max(48.0f, c.text_width(s, face) + 22);
-            x -= w;
-            Rect cap{x, r.y, w, 27};
+            x -= key_slot(slot, n < bound.size() ? &bound[n] : nullptr, {x, r.y}, enabled, why);
             x -= 8;
-            Color fill = kPaper, color = enabled ? kInk : kOff;
-            if (capturing)
-                fill = kRed, color = kPaper;
-            else if (enabled && st.hover)
-                fill = t.hot, color = t.dark;
-            float bottom = empty ? 2.0f : 5.0f;
-            if (enabled && st.press && !empty) bottom = 2, cap = {cap.x, cap.y + 3, cap.w, cap.h - 3};
-            const Color edge = capturing ? kRed : enabled ? kInk : kOff;
-            c.round_rect(cap, 5, edge);
-            c.round_rect({cap.x + 2, cap.y + 2, cap.w - 4, cap.h - 2 - bottom}, 3, fill);
-            if (empty)  // a dashed frame: gaps cut into it
-                for (float gx = cap.x + 9; gx < cap.right() - 8; gx += 10) {
-                    c.rect({gx, cap.y, 4, 2}, kPaper);
-                    c.rect({gx, cap.bottom() - 2, 4, 2}, kPaper);
-                }
-            centred({cap.x, cap.y, cap.w, cap.h - bottom + 2}, s, face, empty && !capturing ? rgb(0x5D5E65) : color);
-            if (st.focus) ring(cap);
-            BoxView::Impl* im = &m;
-            Item& i = add(slot, cap, [im, slot] {
-                if (im->busy()) return im->say(im->tr("Wait until this is done."), true);
-                im->end_edit();
-                im->capture = slot;
-            });
-            i.enabled = enabled;
-            i.why = why;
         }
+    }
+
+    // One key cap that ends at corner (top right), bound is null for a free slot. Returns its width.
+    float key_slot(const std::string& slot, const std::string* bound, Point corner, bool enabled,
+                   const std::string& why) {
+        const State st = state(slot);
+        const bool capturing = m.capture == slot, empty = !bound && !capturing;
+        const std::string s = capturing ? m.tr("Press a key") : empty ? m.tr("none") : *bound;
+        const TextStyle face = style(empty ? Face::Regular : Face::Bold, body());
+        const float w = std::max(48.0f, c.text_width(s, face) + 22);
+        Rect cap{corner.x - w, corner.y, w, 27};
+        Color fill = kPaper, color = enabled ? kInk : kOff;
+        if (capturing)
+            fill = kRed, color = kPaper;
+        else if (enabled && st.hover)
+            fill = t.hot, color = t.dark;
+        float bottom = empty ? 2.0f : 5.0f;
+        if (enabled && st.press && !empty) bottom = 2, cap = {cap.x, cap.y + 3, cap.w, cap.h - 3};
+        const Color edge = capturing ? kRed : enabled ? kInk : kOff;
+        c.round_rect(cap, 5, edge);
+        c.round_rect({cap.x + 2, cap.y + 2, cap.w - 4, cap.h - 2 - bottom}, 3, fill);
+        if (empty)  // a dashed frame: gaps cut into it
+            for (float gx = cap.x + 9; gx < cap.right() - 8; gx += 10) {
+                c.rect({gx, cap.y, 4, 2}, kPaper);
+                c.rect({gx, cap.bottom() - 2, 4, 2}, kPaper);
+            }
+        centred({cap.x, cap.y, cap.w, cap.h - bottom + 2}, s, face, empty && !capturing ? rgb(0x5D5E65) : color);
+        if (st.focus) ring(cap);
+        BoxView::Impl* im = &m;
+        Item& i = add(slot, cap, [im, slot] {
+            if (im->busy()) return im->say(im->tr("Wait until this is done."), true);
+            im->end_edit();
+            im->capture = slot;
+        });
+        i.enabled = enabled;
+        i.why = why;
+        return w;
     }
 
     // ---- rows ----
@@ -440,53 +473,23 @@ struct Pass {
                 slider(control, id, r, enabled, why);
                 break;
             case Kind::Text:
-            case Kind::Number: {
-                const bool number = control.kind == Kind::Number;
-                field(id, r, control.value, m.tr("Empty"), enabled, error, number, false, why);
-                if (number) {
-                    BoxView::Impl* im = &m;
-                    const std::string cid = control.id;
-                    m.items.back().adjust = [im, cid](int step) {
-                        const Control* now = im->launcher->model.find(cid);
-                        if (!now) return;
-                        const double by = now->step > 0 ? now->step : 1;
-                        double v = number_value(now->value, now->min) + step * by;
-                        if (now->max > now->min) v = std::max(now->min, std::min(now->max, v));
-                        im->set_value(cid, number_text(v));
-                    };
-                }
+                field(id, r, control.value, m.tr("Empty"), enabled, error, false, false, why);
                 break;
-            }
-            case Kind::Path: {
-                const std::string browse = m.tr("Browse");
-                const float bw = button_width(browse);
-                field(id, {r.x, r.y, r.w - bw - 10, r.h}, control.value, m.tr("Empty"), enabled, error, false, true,
-                      why);
-                BoxView::Impl* im = &m;
-                const std::string cid = control.id;
-                button("browse:" + cid, r.right() - bw, r.y - (button_height() - r.h) / 2, browse, enabled, false,
-                       [im, cid] { im->browse(cid); })
-                    .why = why;
+            case Kind::Number:
+                number_field(control, id, r, enabled, error, why);
                 break;
-            }
+            case Kind::Path:
+                path_field(control, id, r, enabled, error, why);
+                break;
             case Kind::Keys:
                 keys(control, id, r, enabled, why);
                 break;
-            case Kind::List: {  // a plain list of choices, one of them selected
+            case Kind::List:  // a plain list of choices, one of them selected
                 choice(control, id, r, enabled, why);
                 break;
-            }
-            case Kind::Button: {
-                const bool running = m.job && m.job->control == control.id;
-                BoxView::Impl* im = &m;
-                const std::string cid = control.id;
-                const std::string s = running ? m.tr("Stop") : label(control);
-                button(id, r.x, r.y + (r.h - button_height()) / 2, s, enabled, false, [im, cid] {
-                    im->press_button(cid);
-                }).why = why;
-                if (running) job_progress(r.x + button_width(s) + 16, r.y, r.right());
+            case Kind::Button:
+                action_button(control, id, r, enabled, why);
                 break;
-            }
             case Kind::Progress: {
                 const float fraction = float(number_value(control.value, 0));
                 disc(r.x + 29, r.y + 29, fraction);
@@ -498,6 +501,47 @@ struct Pass {
                 paragraph(r.x, r.y, r.w, l.texts(control.value), style(Face::SemiBold, body()), kInk, true);
                 break;
         }
+    }
+
+    // A field for a number; the arrow keys step it within its range.
+    void number_field(const Control& control, const std::string& id, const Rect& r, bool enabled, bool error,
+                      const std::string& why) {
+        field(id, r, control.value, m.tr("Empty"), enabled, error, true, false, why);
+        BoxView::Impl* im = &m;
+        const std::string cid = control.id;
+        m.items.back().adjust = [im, cid](int step) {
+            const Control* now = im->launcher->model.find(cid);
+            if (!now) return;
+            const double by = now->step > 0 ? now->step : 1;
+            double v = number_value(now->value, now->min) + step * by;
+            if (now->max > now->min) v = std::max(now->min, std::min(now->max, v));
+            im->set_value(cid, number_text(v));
+        };
+    }
+
+    void path_field(const Control& control, const std::string& id, const Rect& r, bool enabled, bool error,
+                    const std::string& why) {
+        const std::string browse = m.tr("Browse");
+        const float bw = button_width(browse);
+        field(id, {r.x, r.y, r.w - bw - 10, r.h}, control.value, m.tr("Empty"), enabled, error, false, true, why);
+        BoxView::Impl* im = &m;
+        const std::string cid = control.id;
+        button("browse:" + cid, r.right() - bw, r.y - (button_height() - r.h) / 2, browse, enabled, false, [im, cid] {
+            im->browse(cid);
+        }).why = why;
+    }
+
+    // A button that starts a job; while the job runs it stops it and shows the progress beside it.
+    void action_button(const Control& control, const std::string& id, const Rect& r, bool enabled,
+                       const std::string& why) {
+        const bool running = m.job && m.job->control == control.id;
+        BoxView::Impl* im = &m;
+        const std::string cid = control.id;
+        const std::string s = running ? m.tr("Stop") : label(control);
+        button(id, r.x, r.y + (r.h - button_height()) / 2, s, enabled, false, [im, cid] {
+            im->press_button(cid);
+        }).why = why;
+        if (running) job_progress(r.x + button_width(s) + 16, r.y, r.right());
     }
 
     void own_control(const Control& control, const std::shared_ptr<CustomControl>& own, const std::string& id,
@@ -543,16 +587,33 @@ struct Pass {
         text(x + 74, y + 19, c.fit(s, semi, right - x - 74), semi, kInk);
     }
 
+    // The control without a label beside it. A path takes the whole row: beside its label and the Browse button
+    // next to nothing of it would be left.
+    bool whole_row(const Control& control) const {
+        return control.kind == Kind::Check || control.kind == Kind::Button || control.kind == Kind::Message ||
+               control.kind == Kind::Progress || control.kind == Kind::Path || m.custom.count(control.id) > 0;
+    }
+
+    // An error below a row, on a red slip turned a little, as wide as its longest line.
+    void error_note(const Rect& area, const std::string& note, const std::vector<std::string>& lines,
+                    const TextStyle& face) {
+        float widest = 0;
+        for (const std::string& s : lines) widest = std::max(widest, c.text_width(s, face));
+        const Rect back{area.x, area.y, widest + 18, area.h};
+        c.save();
+        c.transform(Matrix::around(back.cx(), back.cy(), Matrix::rotate(-0.6f)));
+        c.rect(back, kRed);
+        paragraph(back.x + 9, back.y + 3, area.w - 18, note, face, kPaper, true, 17);
+        c.restore();
+    }
+
     // A label, the control and the line below it. Returns the height; paint false only measures.
     float row(const Control& control, float x, float y, float w, bool paint) {
         const float pad = compact ? 4.0f : 6.0f, line = body() * 1.35f;
         const std::string why = l.model.disabled_reason(control);
         const bool enabled = why.empty() && !control.read_only && !m.busy_blocks(control.id);
         const std::string error = why.empty() ? error_of(control) : std::string();
-        // A path takes the whole row: beside its label and the Browse button next to nothing of it would be left.
-        const bool full = control.kind == Kind::Check || control.kind == Kind::Button ||
-                          control.kind == Kind::Message || control.kind == Kind::Progress ||
-                          control.kind == Kind::Path || m.custom.count(control.id) > 0;
+        const bool full = whole_row(control);
         const float split = control.kind == Kind::Slider ? 0.7f / 2.2f : 1 / 2.15f;
         const float label_w = full ? w : (w - 12) * split, field_x = full ? x : x + label_w + 12,
                     field_w = full ? w : w - label_w - 12;
@@ -583,14 +644,7 @@ struct Pass {
             const std::vector<std::string> lines = c.wrap(note, face, w - indent - (bad ? 18 : 0));
             const float note_h = 17 * float(lines.size()) + (bad ? 10 : 2);
             if (paint && bad) {
-                float widest = 0;
-                for (const std::string& s : lines) widest = std::max(widest, c.text_width(s, face));
-                const Rect back{x + indent, y + height + 4, widest + 18, note_h - 4};
-                c.save();
-                c.transform(Matrix::around(back.cx(), back.cy(), Matrix::rotate(-0.6f)));
-                c.rect(back, kRed);
-                paragraph(back.x + 9, back.y + 3, w - indent - 18, note, face, kPaper, true, 17);
-                c.restore();
+                error_note({x + indent, y + height + 4, w - indent, note_h - 4}, note, lines, face);
             } else if (paint) {
                 paragraph(x + indent, y + height + 2, w - indent, note, face, kGrey, true, 17);
             }
@@ -827,7 +881,16 @@ struct Pass {
         c.restore();
     }
 
-    void pieces(const std::vector<PageRef>& pages, const Rect& area) {
+    // The sizes all pieces of the main view share.
+    struct PieceLayout {
+        int columns;
+        float gap, w, h;
+        float px, gutter, art_w;
+        TextStyle name, line;
+        size_t line_rows;
+    };
+
+    PieceLayout piece_layout(const std::vector<PageRef>& pages, const Rect& area) {
         const bool few = pages.size() < 4;
         const int columns = compact || few ? 1 : 2;
         const float gap = compact ? 7.0f : 16.0f, w = (area.w - gap * float(columns - 1)) / float(columns);
@@ -854,47 +917,62 @@ struct Pass {
         // Many pages in a low window: the cards move closer.
         const int rows = (int(pages.size()) + columns - 1) / columns;
         if (rows > 0) h = std::max(art + 4, std::min(h, (area.h - gap * float(rows - 1)) / float(rows)));
+        return {columns, gap, w, h, px, gutter, art_w, name, line, line_rows};
+    }
+
+    // The line below the name of a piece in at most `rows` rows; the last row says that there is more.
+    std::vector<std::string> piece_line(const std::string& sub, const TextStyle& line, float w, size_t rows) {
+        std::vector<std::string> out;
+        if (!sub.empty()) out = c.wrap(sub, line, w);
+        if (out.size() > rows) {
+            for (size_t i = rows; i < out.size(); ++i) out[rows - 1] += " " + out[i];
+            out.resize(rows);
+        }
+        return out;
+    }
+
+    void piece(const PageRef& p, const Rect& r, const PieceLayout& k) {
+        const std::string id = "page:" + p.id;
+        const State st = state(id);
+        const float lift = m.anim(id, st.hover && !st.press ? 1.0f : 0.0f);
+        const float shadow = compact ? 3.0f : 6.0f;
+        c.save();
+        if (st.press)
+            c.rect(r.moved(shadow, shadow), 0x44000000u), c.transform(Matrix::translate(4, 4));
+        else
+            c.rect(r.moved(shadow, shadow), 0x44000000u),
+                c.transform(Matrix::translate(-3 * lift, -5 * lift) *
+                            Matrix::around(r.cx(), r.cy(), Matrix::rotate(-1.2f * lift)));
+        c.rect(r, kPaper);
+        const float a = std::min(k.art_w, k.h - 4);
+        piece_art(p.id, r.x + k.px, r.cy() - a / 2, a);
+        const float tx = r.x + k.px + a + k.gutter, tw = r.right() - tx - 6;
+        const std::string sub =
+            p.id == "mods" && !p.line.empty() ? m.tr("%1 switched on", {std::to_string(enabled_mods())}) : p.line;
+        const std::vector<std::string> rows_of_sub = piece_line(sub, k.line, tw, k.line_rows);
+        const TextStyle& name = k.name;
+        const TextStyle& line = k.line;
+        const float top = r.cy() - (name.size * 1.1f + line.size * 1.2f * float(rows_of_sub.size())) / 2;
+        c.text_at(tx, top + name.size * 0.9f, c.fit(p.title, name, tw), name, kInk);
+        for (size_t i = 0; i < rows_of_sub.size(); ++i)
+            c.text_at(tx, top + name.size * 1.1f + line.size * (0.95f + 1.2f * float(i)),
+                      c.fit(rows_of_sub[i], line, tw), line, kInk);
+        c.restore();
+        if (st.focus) c.frame(r.grown(8), 5, m.table_focus());
+        BoxView::Impl* im = &m;
+        const std::string page = p.id;
+        add(id, r, [im, page] {
+            im->go(true, page);
+            if (im->keys_used) im->focus_first();
+        });
+    }
+
+    void pieces(const std::vector<PageRef>& pages, const Rect& area) {
+        const PieceLayout k = piece_layout(pages, area);
         for (size_t n = 0; n < pages.size(); ++n) {
-            const PageRef& p = pages[n];
-            const size_t row = n / columns;
-            const Rect r{area.x + float(n % columns) * (w + gap), area.y + float(row) * (h + gap), w, h};
-            const std::string id = "page:" + p.id;
-            const State st = state(id);
-            const float lift = m.anim(id, st.hover && !st.press ? 1.0f : 0.0f);
-            const float shadow = compact ? 3.0f : 6.0f;
-            c.save();
-            if (st.press)
-                c.rect(r.moved(shadow, shadow), 0x44000000u), c.transform(Matrix::translate(4, 4));
-            else
-                c.rect(r.moved(shadow, shadow), 0x44000000u),
-                    c.transform(Matrix::translate(-3 * lift, -5 * lift) *
-                                Matrix::around(r.cx(), r.cy(), Matrix::rotate(-1.2f * lift)));
-            c.rect(r, kPaper);
-            const float a = std::min(art_w, h - 4);
-            piece_art(p.id, r.x + px, r.cy() - a / 2, a);
-            const float tx = r.x + px + a + gutter, tw = r.right() - tx - 6;
-            const std::string sub =
-                p.id == "mods" && !p.line.empty() ? m.tr("%1 switched on", {std::to_string(enabled_mods())}) : p.line;
-            std::vector<std::string> rows_of_sub;
-            if (!sub.empty()) rows_of_sub = c.wrap(sub, line, tw);
-            if (rows_of_sub.size() > line_rows) {  // the last row says that there is more
-                for (size_t i = line_rows; i < rows_of_sub.size(); ++i)
-                    rows_of_sub[line_rows - 1] += " " + rows_of_sub[i];
-                rows_of_sub.resize(line_rows);
-            }
-            const float top = r.cy() - (name.size * 1.1f + line.size * 1.2f * float(rows_of_sub.size())) / 2;
-            c.text_at(tx, top + name.size * 0.9f, c.fit(p.title, name, tw), name, kInk);
-            for (size_t i = 0; i < rows_of_sub.size(); ++i)
-                c.text_at(tx, top + name.size * 1.1f + line.size * (0.95f + 1.2f * float(i)),
-                          c.fit(rows_of_sub[i], line, tw), line, kInk);
-            c.restore();
-            if (st.focus) c.frame(r.grown(8), 5, m.table_focus());
-            BoxView::Impl* im = &m;
-            const std::string page = p.id;
-            add(id, r, [im, page] {
-                im->go(true, page);
-                if (im->keys_used) im->focus_first();
-            });
+            const size_t row = n / k.columns;
+            piece(pages[n],
+                  {area.x + float(n % k.columns) * (k.w + k.gap), area.y + float(row) * (k.h + k.gap), k.w, k.h}, k);
         }
     }
 
@@ -917,50 +995,71 @@ struct Pass {
             if (!why.empty()) c.rect({r.x, r.y, 12, r.h}, kRed);
         }
         const TextStyle head = style(Face::Bold, compact ? 14.0f : 16.0f);
-        const std::string title = !l.folder_state().ok ? m.tr("The game is missing")
-                                  : !why.empty()       ? m.tr("Not ready")
-                                                       : m.tr("%1 found", {l.info.title});
-        if (paint) text(r.x + px, y, c.fit(title, head, w), head, kInk);
+        if (paint) text(r.x + px, y, c.fit(receipt_title(why), head, w), head, kInk);
         y += Canvas::line_height(head) + (compact ? 4.0f : 8.0f);
-        // What the game says about its folder beyond "ready": the version found, or that it is an unknown one.
-        const FolderState& folder_note = l.folder_state();
-        const bool plain_ready = folder_note.text == "Ready to play." || folder_note.text == l.tr("Ready to play.");
-        if (why.empty() && !folder_note.text.empty() && !plain_ready) {
-            const bool warns = folder_note.severity == Severity::Warning;
-            const TextStyle plain = style(Face::Regular, warns ? body() : 13);
-            y += paragraph(r.x + px, y, w, folder_note.text, plain, warns ? kInk : kGrey, paint) +
-                 (compact ? 4.0f : 8.0f);
-        }
-        if (!why.empty()) {
-            const TextStyle plain = style(Face::Regular, body());
-            const float h = paragraph(r.x + px, y, w, why, plain, kInk, paint);
-            if (paint) {
-                const Rect area{r.x + px, y, w, h};
-                if (state("reason").hover) c.rect({area.x, area.bottom() - 1.5f, area.w, 1.5f}, kRed);
-                if (state("reason").focus) ring(area);
-                BoxView::Impl* im = &m;
-                add("reason", area, [im] { im->to_problem(); });
-            }
-            y += h + (compact ? 4.0f : 8.0f);
-        }
+        const float x = r.x + px;
+        if (why.empty())
+            y = folder_note({x, y}, w, paint);
+        else
+            y = reason_line(why, {x, y}, w, paint);
         const Control* folder = l.model.find("game_dir");
-        if (folder && l.model.is_visible(*folder)) {
-            if (paint) {
-                const std::string reason = l.model.disabled_reason(*folder);
-                widget(*folder, {r.x + px, y + (button_height() - 26) / 2, w, 26}, reason.empty(), reason,
-                       !l.folder_state().ok, body() * 1.35f);
-            }
-            y += button_height();
-            const std::string hint = !t.folder_hint.empty() ? l.texts(t.folder_hint) : l.texts(folder->help);
-            if (!hint.empty() && !l.folder_state().ok) {
-                const TextStyle small_text = style(Face::Regular, 13);
-                y += paragraph(r.x + px, y, w, hint, small_text, kGrey, paint, 17);
-            }
-        }
+        if (folder && l.model.is_visible(*folder)) y = game_folder(*folder, {x, y}, w, paint);
         for (const Control& control : l.model.controls())
             if (control.page.empty() && control.id != "game_dir" && l.model.is_visible(control))
-                y += row(control, r.x + px, y, w, paint);
+                y += row(control, x, y, w, paint);
         return y + bottom - r.y;
+    }
+
+    std::string receipt_title(const std::string& why) {
+        if (!l.folder_state().ok) return m.tr("The game is missing");
+        if (!why.empty()) return m.tr("Not ready");
+        return m.tr("%1 found", {l.info.title});
+    }
+
+    // What the game says about its folder beyond "ready": the version found, or that it is an unknown one. Returns
+    // the y below it.
+    float folder_note(Point at, float w, bool paint) {
+        float y = at.y;
+        const FolderState& note = l.folder_state();
+        const bool plain_ready = note.text == "Ready to play." || note.text == l.tr("Ready to play.");
+        if (note.text.empty() || plain_ready) return y;
+        const bool warns = note.severity == Severity::Warning;
+        const TextStyle plain = style(Face::Regular, warns ? body() : 13);
+        y += paragraph(at.x, y, w, note.text, plain, warns ? kInk : kGrey, paint) + (compact ? 4.0f : 8.0f);
+        return y;
+    }
+
+    // Why Play is off; a click goes to the problem. Returns the y below it.
+    float reason_line(const std::string& why, Point at, float w, bool paint) {
+        float y = at.y;
+        const TextStyle plain = style(Face::Regular, body());
+        const float h = paragraph(at.x, y, w, why, plain, kInk, paint);
+        if (paint) {
+            const Rect area{at.x, y, w, h};
+            if (state("reason").hover) c.rect({area.x, area.bottom() - 1.5f, area.w, 1.5f}, kRed);
+            if (state("reason").focus) ring(area);
+            BoxView::Impl* im = &m;
+            add("reason", area, [im] { im->to_problem(); });
+        }
+        y += h + (compact ? 4.0f : 8.0f);
+        return y;
+    }
+
+    // The game folder, and while it is wrong the hint where to find it. Returns the y below it.
+    float game_folder(const Control& folder, Point at, float w, bool paint) {
+        float y = at.y;
+        if (paint) {
+            const std::string reason = l.model.disabled_reason(folder);
+            widget(folder, {at.x, y + (button_height() - 26) / 2, w, 26}, reason.empty(), reason, !l.folder_state().ok,
+                   body() * 1.35f);
+        }
+        y += button_height();
+        const std::string hint = !t.folder_hint.empty() ? l.texts(t.folder_hint) : l.texts(folder.help);
+        if (!hint.empty() && !l.folder_state().ok) {
+            const TextStyle small_text = style(Face::Regular, 13);
+            y += paragraph(at.x, y, w, hint, small_text, kGrey, paint, 17);
+        }
+        return y;
     }
 
     float hint_key_width(const std::string& key, const TextStyle& bold) {
@@ -1145,142 +1244,139 @@ struct Pass {
         return tallest;
     }
 
-    float mod_list(const Control& control, float x, float y, float w) {
-        const std::string why = l.model.disabled_reason(control);
-        const bool enabled = why.empty() && !m.busy();
-        const std::vector<Mod>& list = m.mods();
-        const std::vector<ModConflict> conflicts = m.busy() ? std::vector<ModConflict>() : l.conflicts();
-        float at = y + group_head(label(control), x, y, w, true);
+    // What the line under a mod says: its problem, its description, or which mod wins over it.
+    std::string mod_line(const Mod& mod, const std::vector<ModConflict>& conflicts) {
+        if (!mod.problem.empty() || !mod.exists) return l.texts(mod.problem);
+        std::string line = mod.info.description;
+        if (!mod.has_manifest) line = m.tr("No mod.ini in this folder");
+        int lost = 0;
+        std::string winner;
+        for (const ModConflict& k : conflicts)
+            if (k.loser == mod.info.name) ++lost, winner = k.winner;
+        if (lost == 1) return m.tr("%1 wins in one place", {winner});
+        if (lost) return m.tr("%1 wins in %2 places", {winner, std::to_string(lost)});
+        return line;
+    }
+
+    // What every row of the mod list needs to know.
+    struct ModRows {
+        const std::vector<ModConflict>& conflicts;
+        std::string why;  // why the list is off, "" if it is not
+        bool enabled;
+        int count;
+    };
+
+    void mod_row(const Mod& mod, int n, const Rect& whole, const ModRows& rows) {
+        const float x = whole.x, at = whole.y, h = whole.h;
+        const bool bad = !mod.problem.empty() || !mod.exists;
+        const std::string line = mod_line(mod, rows.conflicts);
+        const std::string id = "mod:" + std::to_string(n);
+        if (m.drag_mod == n) c.rect(whole, t.hot);
+        const Color number_back = mod.enabled ? t.main : rgb(0xCFCFD3),
+                    number_front = mod.enabled ? t.on_main : rgb(0x44454B);
+        const Rect disk{x + 4, at + 14, 34, 34};
+        c.polygon({{disk.x, disk.y},
+                   {disk.x + 28, disk.y},
+                   {disk.right(), disk.y + 6},
+                   {disk.right(), disk.bottom()},
+                   {disk.x, disk.bottom()}},
+                  number_back);
+        centred(disk, std::to_string(n + 1), style(Face::Black, 15), number_front);
+
+        const float bx = whole.right() - 4 - 34 * 2 - 6;
+        const Rect toggle{x + 52, at + 4, bx - x - 60, h - 8};
+        const State st = state(id);
+        check_box({toggle.x, at + 20, 22, 22}, mod.enabled, st, rows.enabled, 1);
+        const float tx = toggle.x + 33, tw = toggle.right() - tx;
+        const TextStyle name = style(Face::NarrowExtraBold, 18), version = style(Face::Regular, 13);
+        const std::string shown = c.fit(mod.info.name, name, tw - 50);
+        text(tx, at + 9, shown, name, rows.enabled ? kInk : kOff);
+        const float mx = tx + c.text_width(shown, name) + 8;
+        text(mx, at + 11, c.fit(mod_meta(mod), version, tx + tw - mx), version, kGrey);
+        const TextStyle detail = style(bad ? Face::Bold : Face::Regular, 14);
+        text(tx, at + 33, c.fit(line, detail, tw), detail, bad ? kRed : kGrey);
+        if (st.focus) ring(toggle);
         BoxView::Impl* im = &m;
-        const int count = int(list.size());
-        for (int n = 0; n < count; ++n) {
-            const Mod& mod = list[n];
-            const bool bad = !mod.problem.empty() || !mod.exists;
-            std::string line = bad ? l.texts(mod.problem) : mod.info.description;
-            if (!bad && !mod.has_manifest) line = m.tr("No mod.ini in this folder");
-            if (!bad) {
-                int lost = 0;
-                std::string winner;
-                for (const ModConflict& k : conflicts)
-                    if (k.loser == mod.info.name) ++lost, winner = k.winner;
-                if (lost == 1)
-                    line = m.tr("%1 wins in one place", {winner});
-                else if (lost)
-                    line = m.tr("%1 wins in %2 places", {winner, std::to_string(lost)});
+        Item& i = add(id, toggle, [im, n] {
+            if (im->busy()) return im->say(im->tr("Wait until this is done."), true);
+            const std::vector<Mod>& now = im->launcher->mods.list();
+            if (n < int(now.size())) im->launcher->mods.enable(size_t(n), !now[size_t(n)].enabled);
+            im->selected_mod = n;
+        });
+        i.enabled = rows.enabled;
+        i.why = rows.why;
+        mod_handle(disk, n, rows.enabled);
+        mod_arrows({bx, at}, n, rows.count, rows.enabled);
+    }
+
+    // The number of a mod is its handle: dragged over another row it moves the mod there.
+    void mod_handle(const Rect& disk, int n, bool enabled) {
+        BoxView::Impl* im = &m;
+        Item& drag = add("grab:" + std::to_string(n), disk);
+        drag.focusable = false;
+        drag.enabled = enabled;
+        drag.drag = [im, n](Point p) {
+            if (im->busy()) return;
+            if (im->drag_mod < 0) im->drag_mod = n;
+            for (const Item& other : im->items) {
+                if (other.id.rfind("mod:", 0) != 0) continue;
+                const float top = other.box.y - 4 * im->scale, bottom = other.box.bottom() + 4 * im->scale;
+                const float y = p.y * im->scale;
+                const int target = std::atoi(other.id.c_str() + 4);
+                if (y < top || y >= bottom || target == im->drag_mod) continue;
+                im->launcher->mods.move(size_t(im->drag_mod), target - im->drag_mod);
+                im->drag_mod = im->selected_mod = target;
+                break;
             }
-            const float h = 62;
-            const Rect whole{x, at, w, h};
-            const std::string id = "mod:" + std::to_string(n), grab = "grab:" + std::to_string(n);
-            if (m.drag_mod == n) c.rect(whole, t.hot);
-            const Color number_back = mod.enabled ? t.main : rgb(0xCFCFD3),
-                        number_front = mod.enabled ? t.on_main : rgb(0x44454B);
-            const Rect disk{x + 4, at + 14, 34, 34};
-            c.polygon({{disk.x, disk.y},
-                       {disk.x + 28, disk.y},
-                       {disk.right(), disk.y + 6},
-                       {disk.right(), disk.bottom()},
-                       {disk.x, disk.bottom()}},
-                      number_back);
-            centred(disk, std::to_string(n + 1), style(Face::Black, 15), number_front);
+        };
+    }
 
-            const float bx = whole.right() - 4 - 34 * 2 - 6;
-            const Rect toggle{x + 52, at + 4, bx - x - 60, h - 8};
-            const State st = state(id);
-            check_box({toggle.x, at + 20, 22, 22}, mod.enabled, st, enabled, 1);
-            const float tx = toggle.x + 33, tw = toggle.right() - tx;
-            const TextStyle name = style(Face::NarrowExtraBold, 18), version = style(Face::Regular, 13);
-            const std::string shown = c.fit(mod.info.name, name, tw - 50);
-            text(tx, at + 9, shown, name, enabled ? kInk : kOff);
-            // The folder only if it says more than the name does ("brighter-lamps" for "Brighter Lamps" does not).
-            const auto plain = [](const std::string& s) {
-                std::string out;
-                for (const char ch : lower(s))
-                    if (std::isalnum(static_cast<unsigned char>(ch))) out += ch;
-                return out;
-            };
-            std::string meta = mod.info.version;
-            const std::string lua = mod.info.api.empty() ? "Lua" : "Lua " + mod.info.api;
-            for (const std::string& more :
-                 {mod.info.author, plain(mod.folder) == plain(mod.info.name) ? std::string() : mod.folder,
-                  mod.info.min_engine.empty() ? std::string() : "engine " + mod.info.min_engine + "+",
-                  mod.info.script.empty() ? std::string() : lua})
-                if (!more.empty()) meta += (meta.empty() ? "" : " - ") + more;
-            const float mx = tx + c.text_width(shown, name) + 8;
-            text(mx, at + 11, c.fit(meta, version, tx + tw - mx), version, kGrey);
-            const TextStyle detail = style(bad ? Face::Bold : Face::Regular, 14);
-            text(tx, at + 33, c.fit(line, detail, tw), detail, bad ? kRed : kGrey);
-            if (st.focus) ring(toggle);
-            Item& i = add(id, toggle, [im, n] {
-                if (im->busy()) return im->say(im->tr("Wait until this is done."), true);
-                const std::vector<Mod>& now = im->launcher->mods.list();
-                if (n < int(now.size())) im->launcher->mods.enable(size_t(n), !now[size_t(n)].enabled);
-                im->selected_mod = n;
-            });
-            i.enabled = enabled;
-            i.why = why;
-
-            Item& drag = add(grab, disk);
-            drag.focusable = false;
-            drag.enabled = enabled;
-            drag.drag = [im, n](Point p) {
+    // Up and down at the right end of a row, from its top left corner.
+    void mod_arrows(Point corner, int n, int count, bool enabled) {
+        BoxView::Impl* im = &m;
+        for (int way : {-1, 1}) {
+            const std::string move = (way < 0 ? "up:" : "down:") + std::to_string(n);
+            const bool can = enabled && n + way >= 0 && n + way < count;
+            const Rect r{corner.x + (way < 0 ? 0 : 40), corner.y + 15, 34, 32};
+            const State s = state(move);
+            if (can && s.press)
+                c.rect(r, kInk);
+            else if (can && s.hover)
+                c.rect(r, t.hot);
+            const Color color = !can ? rgb(0xB9B9BE) : s.press ? kPaper : kInk;
+            c.frame(r, 2, color);
+            const float cx = r.cx(), cy = r.cy();
+            c.polygon({{cx - 6, cy + 4 * float(-way)}, {cx + 6, cy + 4 * float(-way)}, {cx, cy + 4 * float(way)}},
+                      color);
+            if (s.focus) ring(r);
+            add(move, r, [im, n, way] {
                 if (im->busy()) return;
-                if (im->drag_mod < 0) im->drag_mod = n;
-                for (const Item& other : im->items) {
-                    if (other.id.rfind("mod:", 0) != 0) continue;
-                    const float top = other.box.y - 4 * im->scale, bottom = other.box.bottom() + 4 * im->scale;
-                    const float y = p.y * im->scale;
-                    const int target = std::atoi(other.id.c_str() + 4);
-                    if (y < top || y >= bottom || target == im->drag_mod) continue;
-                    im->launcher->mods.move(size_t(im->drag_mod), target - im->drag_mod);
-                    im->drag_mod = im->selected_mod = target;
-                    break;
-                }
-            };
-
-            for (int way : {-1, 1}) {
-                const std::string move = (way < 0 ? "up:" : "down:") + std::to_string(n);
-                const bool can = enabled && n + way >= 0 && n + way < count;
-                const Rect r{bx + (way < 0 ? 0 : 40), at + 15, 34, 32};
-                const State s = state(move);
-                if (can && s.press)
-                    c.rect(r, kInk);
-                else if (can && s.hover)
-                    c.rect(r, t.hot);
-                const Color color = !can ? rgb(0xB9B9BE) : s.press ? kPaper : kInk;
-                c.frame(r, 2, color);
-                const float cx = r.cx(), cy = r.cy();
-                c.polygon({{cx - 6, cy + 4 * float(-way)}, {cx + 6, cy + 4 * float(-way)}, {cx, cy + 4 * float(way)}},
-                          color);
-                if (s.focus) ring(r);
-                add(move, r, [im, n, way] {
-                    if (im->busy()) return;
-                    im->selected_mod = int(im->launcher->mods.move(size_t(n), way));
-                    im->focus = "mod:" + std::to_string(im->selected_mod);
-                    im->ensure_visible = true;
-                }).enabled = can;
-            }
-            at += h;
-            c.rect({x, at - 1.5f, w, 1.5f}, 0x22000000u);
+                im->selected_mod = int(im->launcher->mods.move(size_t(n), way));
+                im->focus = "mod:" + std::to_string(im->selected_mod);
+                im->ensure_visible = true;
+            }).enabled = can;
         }
-        // Which files the upper of two ticked mods takes from the lower one.
+    }
+
+    // Which files the upper of two ticked mods takes from the lower one. Returns the y below it.
+    float conflict_list(const std::vector<ModConflict>& conflicts, float x, float at, float w) {
         constexpr size_t kShownConflicts = 6;
-        if (why.empty() && !conflicts.empty()) {
-            at += 6;
-            for (size_t n = 0; n < conflicts.size() && n < kShownConflicts; ++n) {
-                const ModConflict& k = conflicts[n];
-                const std::string text =
-                    k.loser.empty() ? k.what : m.tr("%1: %2 wins over %3", {k.what, k.winner, k.loser});
-                at += paragraph(x, at, w, text, style(Face::Regular, 13), kInk, true, 17);
-            }
-            if (conflicts.size() > kShownConflicts)
-                at += paragraph(x, at, w, m.tr("... and %1 more", {std::to_string(conflicts.size() - kShownConflicts)}),
-                                style(Face::Regular, 13), kGrey, true, 17);
-            at += 6;
+        at += 6;
+        for (size_t n = 0; n < conflicts.size() && n < kShownConflicts; ++n) {
+            const ModConflict& k = conflicts[n];
+            const std::string text =
+                k.loser.empty() ? k.what : m.tr("%1: %2 wins over %3", {k.what, k.winner, k.loser});
+            at += paragraph(x, at, w, text, style(Face::Regular, 13), kInk, true, 17);
         }
-        const std::string note = !why.empty() ? why : l.texts(control.help);
-        if (!note.empty()) at += paragraph(x, at, w, note, style(Face::Regular, 13), kGrey, true, 17);
-        at += 12;
+        if (conflicts.size() > kShownConflicts)
+            at += paragraph(x, at, w, m.tr("... and %1 more", {std::to_string(conflicts.size() - kShownConflicts)}),
+                            style(Face::Regular, 13), kGrey, true, 17);
+        return at + 6;
+    }
 
+    // Install, or Stop and the progress while it runs; open the folder and refresh. Returns the height.
+    float mod_buttons(float x, float at, float w, bool enabled) {
+        BoxView::Impl* im = &m;
         const bool running = m.job && m.job->control == "install";
         const std::string install = running ? m.tr("Stop") : m.tr("Install a mod (.zip)");
         const float h = running ? 58.0f : button_height();
@@ -1288,15 +1384,36 @@ struct Pass {
                [im] { im->install_mod(); });
         if (running) {
             job_progress(x + button_width(install) + 16, at, x + w);
-        } else {
-            const std::string open = m.tr("Open the mods folder");
-            const float open_x = x + button_width(install) + 12;
-            button("modsdir", open_x, at, open, true, false, [im] {
-                if (!im->launcher->background()) open_path(im->launcher->mods.dir());
-            });
-            button("modsrefresh", open_x + button_width(open) + 12, at, m.tr("Refresh"), !m.busy(), false,
-                   [im] { im->launcher->reload(); });
+            return h;
         }
+        const std::string open = m.tr("Open the mods folder");
+        const float open_x = x + button_width(install) + 12;
+        button("modsdir", open_x, at, open, true, false, [im] {
+            if (!im->launcher->background()) open_path(im->launcher->mods.dir());
+        });
+        button("modsrefresh", open_x + button_width(open) + 12, at, m.tr("Refresh"), !m.busy(), false,
+               [im] { im->launcher->reload(); });
+        return h;
+    }
+
+    float mod_list(const Control& control, float x, float y, float w) {
+        const std::string why = l.model.disabled_reason(control);
+        const bool enabled = why.empty() && !m.busy();
+        const std::vector<Mod>& list = m.mods();
+        const std::vector<ModConflict> conflicts = m.busy() ? std::vector<ModConflict>() : l.conflicts();
+        float at = y + group_head(label(control), x, y, w, true);
+        const ModRows rows{conflicts, why, enabled, int(list.size())};
+        for (int n = 0; n < rows.count; ++n) {
+            const float h = 62;
+            mod_row(list[n], n, {x, at, w, h}, rows);
+            at += h;
+            c.rect({x, at - 1.5f, w, 1.5f}, 0x22000000u);
+        }
+        if (why.empty() && !conflicts.empty()) at = conflict_list(conflicts, x, at, w);
+        const std::string note = !why.empty() ? why : l.texts(control.help);
+        if (!note.empty()) at += paragraph(x, at, w, note, style(Face::Regular, 13), kGrey, true, 17);
+        at += 12;
+        const float h = mod_buttons(x, at, w, enabled);
         return at + h + 26 - y;
     }
 
@@ -1333,80 +1450,64 @@ struct Pass {
         };
     }
 
-    void page_view(const Rect& leaf, const std::vector<PageRef>& pages) {
-        const float tab_h = compact ? 28.0f : 38.0f;
-        const Rect sheet{leaf.x, leaf.y + tab_h, leaf.w, leaf.h - tab_h};
-        // The shadow without its part under the sheet: blending that in was half of a frame.
-        c.rect({sheet.right() - 1, sheet.y + 14, 15, sheet.h}, 0x55000000u);
-        c.rect({sheet.x + 14, sheet.bottom() - 1, sheet.w - 15, 15}, 0x55000000u);
-        c.rect(sheet, kPaper);
-        tabs(pages, {leaf.x, leaf.y, leaf.w, tab_h});
-
+    // The open page, or the first one when it is gone.
+    const PageRef* current_page(const std::vector<PageRef>& pages) {
         const PageRef* current = nullptr;
         for (const PageRef& p : pages)
             if (p.id == m.page) current = &p;
         if (!current && !pages.empty()) current = &pages.front(), m.page = current->id;
+        return current;
+    }
 
-        const float foot_h = compact ? 44.0f : 57.0f;
-        const Rect view{sheet.x, sheet.y, sheet.w, sheet.h - foot_h};
-        const float px = compact ? 16.0f : 30.0f, py = compact ? 12.0f : 22.0f;
-        const float x = sheet.x + px, w = sheet.w - px * 2;
-        lay_out_foot(sheet, foot_h, x, w);
-
-        c.save();
-        c.clip(view);
-        scroll = 1;
-        const float offset = m.scrolls[m.page];
-        float y = view.y + py - offset;
-        const float start = y;
-
-        // heading and search
+    // The title of the page and the search field. Returns the y below them.
+    float page_head(const PageRef* current, float x, float y, float w) {
         const TextStyle head = style(Face::Black, compact ? 26.0f : 42.0f, -0.03f);
         const float search_w = compact ? 150.0f : 210.0f;
         if (current) c.text(x, y - head.size * 0.17f, c.fit(current->title, head, w - search_w - 12), head, kInk);
         field("search", {x + w - search_w, y + (head.size - 26) / 2, search_w, 26}, m.search, m.tr("Search (Ctrl+F)"),
               true, false, false, false, std::string());
-        y += head.size + (compact ? 8.0f : 18.0f);
+        return y + (head.size + (compact ? 8.0f : 18.0f));
+    }
 
-        const bool searching = !m.search.empty();
-        const Control* mods = l.model.find("mods");
-        const bool mod_page = !searching && mods && mods->kind == Kind::List && current && mods->page == current->id;
-        if (searching) {
+    // What the search found, or the groups of the page. Returns the y below it.
+    float page_content(const std::vector<PageRef>& pages, const PageRef* current, Point at, float w) {
+        const float x = at.x;
+        float y = at.y;
+        if (!m.search.empty()) {
             const std::vector<Group> groups = found(pages);
             if (groups.empty())
                 y += paragraph(x, y, w, m.tr("Nothing found."), style(Face::Regular, body()), kGrey, true);
             else
                 y += columns(groups, x, y, w, w < 420 ? 1 : 2);
-        } else if (current) {
-            std::vector<Group> groups = groups_of(current->id);
-            if (mod_page) {
-                for (Group& g : groups) g.rows.erase(std::remove(g.rows.begin(), g.rows.end(), mods), g.rows.end());
-                groups.erase(
-                    std::remove_if(groups.begin(), groups.end(), [](const Group& g) { return g.rows.empty(); }),
-                    groups.end());
-                y += mod_list(*mods, x, y, w);
-            }
-            y += columns(groups, x, y, w, w < 420 || mod_page ? 1 : 2);
-            if (current->id == "workshop") {
-                y += group_head(m.tr("Command line"), x, y, w, true);
-                y += paragraph(x, y, w, l.command_preview(), style(Face::SemiBold, 13), kInk, true, 17) + 20;
-            }
-            if (!mod_page) {
-                BoxView::Impl* im = &m;
-                const std::string page = current->id;
-                button("defaults:" + page, x, y, m.tr("Defaults"), !m.busy(), false,
-                       [im, page] { im->launcher->reset_defaults(page); });
-                y += button_height();
-            }
+            return y;
         }
-        // The star of Play covers a corner of the sheet: the last row can be scrolled clear of it.
-        m.scroll_max = std::max(0.0f, y + py + (compact ? 0.0f : 26.0f) + notice_cover() - start - view.h);
-        if (offset > m.scroll_max) m.scrolls[m.page] = m.scroll_max, m.dirty = m.animating = true;
-        c.restore();
-        scroll = 0;
-        if (m.scroll_max > 0) scroll_bar(view, offset);
+        if (!current) return y;
+        const Control* mods = l.model.find("mods");
+        const bool mod_page = mods && mods->kind == Kind::List && mods->page == current->id;
+        std::vector<Group> groups = groups_of(current->id);
+        if (mod_page) {
+            for (Group& g : groups) g.rows.erase(std::remove(g.rows.begin(), g.rows.end(), mods), g.rows.end());
+            groups.erase(std::remove_if(groups.begin(), groups.end(), [](const Group& g) { return g.rows.empty(); }),
+                         groups.end());
+            y += mod_list(*mods, x, y, w);
+        }
+        y += columns(groups, x, y, w, w < 420 || mod_page ? 1 : 2);
+        if (current->id == "workshop") {
+            y += group_head(m.tr("Command line"), x, y, w, true);
+            y += paragraph(x, y, w, l.command_preview(), style(Face::SemiBold, 13), kInk, true, 17) + 20;
+        }
+        if (!mod_page) {
+            BoxView::Impl* im = &m;
+            const std::string page = current->id;
+            button("defaults:" + page, x, y, m.tr("Defaults"), !m.busy(), false,
+                   [im, page] { im->launcher->reset_defaults(page); });
+            y += button_height();
+        }
+        return y;
+    }
 
-        // the foot
+    // Back, Play in a small window, Save and the hints between them.
+    void page_foot(const Rect& sheet, float foot_h, float x, float w) {
         const float fy = sheet.bottom() - foot_h;
         c.rect({sheet.x, fy, sheet.w, 1.5f}, 0x33000000u);
         const float by = fy + (foot_h - button_height()) / 2;
@@ -1437,6 +1538,38 @@ struct Pass {
         const float needed = hints(list, 0, 0, kInk, false, false);
         if (needed <= room && notice_text().empty())
             hints(list, room_left + (room - needed) / 2, fy + (foot_h - 17.5f) / 2, kInk, false, true);
+    }
+
+    void page_view(const Rect& leaf, const std::vector<PageRef>& pages) {
+        const float tab_h = compact ? 28.0f : 38.0f;
+        const Rect sheet{leaf.x, leaf.y + tab_h, leaf.w, leaf.h - tab_h};
+        // The shadow without its part under the sheet: blending that in was half of a frame.
+        c.rect({sheet.right() - 1, sheet.y + 14, 15, sheet.h}, 0x55000000u);
+        c.rect({sheet.x + 14, sheet.bottom() - 1, sheet.w - 15, 15}, 0x55000000u);
+        c.rect(sheet, kPaper);
+        tabs(pages, {leaf.x, leaf.y, leaf.w, tab_h});
+        const PageRef* current = current_page(pages);
+
+        const float foot_h = compact ? 44.0f : 57.0f;
+        const Rect view{sheet.x, sheet.y, sheet.w, sheet.h - foot_h};
+        const float px = compact ? 16.0f : 30.0f, py = compact ? 12.0f : 22.0f;
+        const float x = sheet.x + px, w = sheet.w - px * 2;
+        lay_out_foot(sheet, foot_h, x, w);
+
+        c.save();
+        c.clip(view);
+        scroll = 1;
+        const float offset = m.scrolls[m.page];
+        const float start = view.y + py - offset;
+        const float below_head = page_head(current, x, start, w);
+        const float y = page_content(pages, current, {x, below_head}, w);
+        // The star of Play covers a corner of the sheet: the last row can be scrolled clear of it.
+        m.scroll_max = std::max(0.0f, y + py + (compact ? 0.0f : 26.0f) + notice_cover() - start - view.h);
+        if (offset > m.scroll_max) m.scrolls[m.page] = m.scroll_max, m.dirty = m.animating = true;
+        c.restore();
+        scroll = 0;
+        if (m.scroll_max > 0) scroll_bar(view, offset);
+        page_foot(sheet, foot_h, x, w);
     }
 
     // ---- on top ----
@@ -1594,33 +1727,35 @@ struct Pass {
         y += paragraph(r.x + px, y, inner, d.title, head, kInk, true, head.size * 1.05f);
         if (!d.text.empty()) y += paragraph(r.x + px, y + 12, inner, d.text, plain, kInk, true) + 12;
         y += 22;
-        BoxView::Impl* im = &m;
-        const bool question = d.question;
-        for (size_t n = 0; n < d.buttons.size(); ++n) {
-            const std::string id = "dlg:" + std::to_string(n);
-            const Rect b{r.x + px + at[n].x, y + at[n].y, button_width(d.buttons[n]), button_height()};
-            const State st = state(id);
-            if (n == 0) {
-                c.rect(b, st.press ? rgb(0x000000) : st.hover ? kRed : kInk);
-                centred(b, d.buttons[n], style(Face::Bold, body()), kPaper);
-            } else {
-                c.rect(b, st.press ? kInk : st.hover ? t.hot : kPaper);
-                c.frame(b, 2.5f, kInk);
-                centred(b, d.buttons[n], style(Face::Bold, body()), st.press ? kPaper : kInk);
-            }
-            if (st.focus) c.frame(b.grown(7), 4, kBlue);
-            const int answer = int(n);
-            add(id, b, [im, answer, question] {
-                if (question) im->answer = answer;
-                if (im->dialogs.empty()) return;
-                const Dialog closed = im->dialogs.front();
-                im->dialogs.pop_front();
-                im->focus = im->dialogs.empty() ? closed.back : "dlg:0";
-                if (answer == 1 && closed.act) closed.act();
-            });
-        }
+        for (size_t n = 0; n < d.buttons.size(); ++n)
+            dialog_button(int(n), {r.x + px + at[n].x, y + at[n].y, button_width(d.buttons[n]), button_height()},
+                          d.buttons[n], d.question);
         c.restore();
         layer = 0;
+    }
+
+    // The first button is filled, the others are framed. A click closes the dialog, the second one acts.
+    void dialog_button(int answer, const Rect& b, const std::string& caption, bool question) {
+        const std::string id = "dlg:" + std::to_string(answer);
+        const State st = state(id);
+        if (answer == 0) {
+            c.rect(b, st.press ? rgb(0x000000) : st.hover ? kRed : kInk);
+            centred(b, caption, style(Face::Bold, body()), kPaper);
+        } else {
+            c.rect(b, st.press ? kInk : st.hover ? t.hot : kPaper);
+            c.frame(b, 2.5f, kInk);
+            centred(b, caption, style(Face::Bold, body()), st.press ? kPaper : kInk);
+        }
+        if (st.focus) c.frame(b.grown(7), 4, kBlue);
+        BoxView::Impl* im = &m;
+        add(id, b, [im, answer, question] {
+            if (question) im->answer = answer;
+            if (im->dialogs.empty()) return;
+            const Dialog closed = im->dialogs.front();
+            im->dialogs.pop_front();
+            im->focus = im->dialogs.empty() ? closed.back : "dlg:0";
+            if (answer == 1 && closed.act) closed.act();
+        });
     }
 };
 
