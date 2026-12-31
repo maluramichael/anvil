@@ -22,6 +22,85 @@ void list_files(const std::string& dir, const std::string& prefix, std::vector<s
         list_files(join_path(dir, name), prefix + name + "/", out, depth + 1);
 }
 
+// A mod archive and the files to unpack from it, each with its path inside the mod folder.
+struct Archive {
+    Zip zip;
+    std::vector<std::pair<const ZipEntry*, std::string>> files;
+};
+
+// One unsafe name rejects the whole archive before anything is written.
+bool collect_files(Archive& a, std::string* error) {
+    for (const ZipEntry& e : a.zip.entries()) {
+        std::string clean;
+        if (!safe_zip_path(e.name, &clean)) {
+            *error = "Unsafe path in the archive: \"" + e.name + "\". Nothing was installed.";
+            return false;
+        }
+        if (e.directory || e.symlink || lower(clean).compare(0, 9, "__macosx/") == 0) continue;
+        a.files.emplace_back(&e, clean);
+    }
+    if (a.files.empty()) {
+        *error = "The archive contains no files.";
+        return false;
+    }
+    return true;
+}
+
+// All files below one folder: that is the mod folder, and it is taken off their paths. Else the name of the archive.
+// "" if neither gives a safe name.
+std::string mod_folder(Archive& a, const std::string& zip_path) {
+    std::string top;
+    bool common = true;
+    for (const auto& file : a.files) {
+        const size_t slash = file.second.find('/');
+        const std::string first = slash == std::string::npos ? std::string() : file.second.substr(0, slash);
+        common = common && !first.empty() && (top.empty() || iequals(top, first));
+        if (top.empty()) top = first;
+    }
+    if (common) {
+        for (auto& file : a.files) file.second = file.second.substr(top.size() + 1);
+        return top;
+    }
+    std::string base = file_name(zip_path);
+    const size_t dot = base.find_last_of('.');
+    if (dot != std::string::npos && dot > 0) base = base.substr(0, dot);
+    std::string folder;
+    if (!safe_zip_path(base, &folder)) folder.clear();
+    return folder;
+}
+
+bool usable_folder(const std::string& folder) {
+    return !folder.empty() && folder[0] != '.' && folder[0] != '#' && !iequals(folder, kLoadOrder);
+}
+
+// Unpack and check everything once, then write: a broken archive leaves nothing behind.
+bool unpack(const Archive& a, const std::string& target, Progress* progress, InstallResult* res) {
+    std::string data;
+    const double steps = 2.0 * static_cast<double>(a.files.size());
+    size_t step = 0;
+    const auto report = [&](const std::string& name) {
+        if (progress) progress->report(static_cast<double>(++step) / steps, name);
+    };
+    for (const auto& file : a.files) {
+        if (progress && progress->cancelled()) {
+            res->error = "Cancelled. Nothing was installed.";
+            return false;
+        }
+        if (!a.zip.read(*file.first, &data, &res->error)) return false;
+        report(file.second);
+    }
+    for (const auto& file : a.files) {
+        if (!a.zip.read(*file.first, &data, &res->error)) return false;
+        if (!write_file(join_path(target, file.second), data)) {
+            res->error = "Could not write " + file.second + ".";
+            return false;
+        }
+        ++res->files;
+        report(file.second);
+    }
+    return true;
+}
+
 }  // namespace
 
 Mod Mods::make(const std::string& folder, bool enabled) const {
@@ -153,78 +232,20 @@ std::vector<ModConflict> Mods::file_conflicts() const {
 
 InstallResult Mods::install(const std::string& zip_path, bool overwrite, Progress* progress) {
     InstallResult res;
-    Zip zip;
-    if (!zip.open(zip_path, &res.error)) return res;
-
-    std::vector<std::pair<const ZipEntry*, std::string>> items;
-    for (const ZipEntry& e : zip.entries()) {
-        std::string clean;
-        // One unsafe name rejects the whole archive before anything is written.
-        if (!safe_zip_path(e.name, &clean)) {
-            res.error = "Unsafe path in the archive: \"" + e.name + "\". Nothing was installed.";
-            return res;
-        }
-        if (e.directory || e.symlink || lower(clean).compare(0, 9, "__macosx/") == 0) continue;
-        items.emplace_back(&e, clean);
-    }
-    if (items.empty()) {
-        res.error = "The archive contains no files.";
-        return res;
-    }
-
-    // All files below one folder: that is the mod folder, else the name of the archive.
-    std::string top;
-    bool common = true;
-    for (const auto& item : items) {
-        const size_t slash = item.second.find('/');
-        const std::string first = slash == std::string::npos ? std::string() : item.second.substr(0, slash);
-        common = common && !first.empty() && (top.empty() || iequals(top, first));
-        if (top.empty()) top = first;
-    }
-    if (common) {
-        res.folder = top;
-        for (auto& item : items) item.second = item.second.substr(top.size() + 1);
-    } else {
-        std::string base = file_name(zip_path);
-        const size_t dot = base.find_last_of('.');
-        if (dot != std::string::npos && dot > 0) base = base.substr(0, dot);
-        if (!safe_zip_path(base, &res.folder)) res.folder.clear();
-    }
-    if (res.folder.empty() || res.folder[0] == '.' || res.folder[0] == '#' || iequals(res.folder, kLoadOrder)) {
+    Archive a;
+    if (!a.zip.open(zip_path, &res.error) || !collect_files(a, &res.error)) return res;
+    res.folder = mod_folder(a, zip_path);
+    if (!usable_folder(res.folder)) {
         res.error = "The mod folder name \"" + res.folder + "\" cannot be used.";
         return res;
     }
-
     const std::string target = join_path(dir_, res.folder);
     if ((dir_exists(target) || file_exists(target)) && !overwrite) {
         res.exists = true;
         res.error = "The mod folder \"" + res.folder + "\" already exists.";
         return res;
     }
-    std::string data;
-    // Unpack and check everything once, then write: a broken archive leaves nothing behind.
-    const double steps = 2.0 * static_cast<double>(items.size());
-    size_t step = 0;
-    const auto report = [&](const std::string& name) {
-        if (progress) progress->report(static_cast<double>(++step) / steps, name);
-    };
-    for (const auto& item : items) {
-        if (progress && progress->cancelled()) {
-            res.error = "Cancelled. Nothing was installed.";
-            return res;
-        }
-        if (!zip.read(*item.first, &data, &res.error)) return res;
-        report(item.second);
-    }
-    for (const auto& item : items) {
-        if (!zip.read(*item.first, &data, &res.error)) return res;
-        if (!write_file(join_path(target, item.second), data)) {
-            res.error = "Could not write " + item.second + ".";
-            return res;
-        }
-        ++res.files;
-        report(item.second);
-    }
+    if (!unpack(a, target, progress, &res)) return res;
 
     const int at = index_of(res.folder);
     if (at >= 0) {
