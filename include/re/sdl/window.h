@@ -200,6 +200,7 @@ private:
     void release_mouse();
     void update_clip();
     void update_relative_mouse();
+    void draw_backdrop(const uint32_t* argb_pixels, int w, int h);
     void draw_overlay();
 
     void* window_ = nullptr;      // SDL_Window*

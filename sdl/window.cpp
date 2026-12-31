@@ -413,25 +413,27 @@ void Window::present(const uint32_t* argb_pixels, int w, int h) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     const bool borders = r.x > 0 || r.y > 0 || r.x + r.w < width_ || r.y + r.h < height_;
-    if (borders && blur_) {
-        // The border image is computed at a quarter of the resolution and stretched: it is blurred anyway.
-        const int bw = (width_ + 3) / 4, bh = (height_ + 3) / 4;
-        re::make_backdrop(argb_pixels, w, h, bw, bh, backdrop_);
-        if (!backdrop_tex_ || backdrop_w_ != bw || backdrop_h_ != bh) {
-            if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
-            backdrop_tex_ = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, bw, bh);
-            if (backdrop_tex_) SDL_SetTextureScaleMode(sdl_texture(backdrop_tex_), SDL_ScaleModeLinear);
-            backdrop_w_ = bw, backdrop_h_ = bh;
-        }
-        if (backdrop_tex_) {
-            SDL_UpdateTexture(sdl_texture(backdrop_tex_), nullptr, backdrop_.data(), bw * 4);
-            SDL_RenderCopy(ren, sdl_texture(backdrop_tex_), nullptr, nullptr);
-        }
-    }
+    if (borders && blur_) draw_backdrop(argb_pixels, w, h);
     const SDL_Rect dst = {r.x, r.y, r.w, r.h};
     SDL_RenderCopy(ren, sdl_texture(texture_), nullptr, &dst);
     if (overlay_) draw_overlay();
     SDL_RenderPresent(ren);
+}
+
+// The border image is computed at a quarter of the resolution and stretched: it is blurred anyway.
+void Window::draw_backdrop(const uint32_t* argb_pixels, int w, int h) {
+    SDL_Renderer* ren = sdl_renderer(renderer_);
+    const int bw = (width_ + 3) / 4, bh = (height_ + 3) / 4;
+    re::make_backdrop(argb_pixels, w, h, bw, bh, backdrop_);
+    if (!backdrop_tex_ || backdrop_w_ != bw || backdrop_h_ != bh) {
+        if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
+        backdrop_tex_ = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, bw, bh);
+        if (backdrop_tex_) SDL_SetTextureScaleMode(sdl_texture(backdrop_tex_), SDL_ScaleModeLinear);
+        backdrop_w_ = bw, backdrop_h_ = bh;
+    }
+    if (!backdrop_tex_) return;
+    SDL_UpdateTexture(sdl_texture(backdrop_tex_), nullptr, backdrop_.data(), bw * 4);
+    SDL_RenderCopy(ren, sdl_texture(backdrop_tex_), nullptr, nullptr);
 }
 
 void Window::draw_overlay() {
