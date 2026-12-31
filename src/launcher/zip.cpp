@@ -65,6 +65,37 @@ bool device_name(const std::string& part) {
            stem[3] <= '9';
 }
 
+// Where the last end record starts in tail, npos if there is none.
+size_t end_record(const std::string& tail) {
+    size_t end = tail.size() - kEndSize + 1;
+    while (end-- > 0)
+        if (le32(tail, end) == 0x06054b50) return end;
+    return std::string::npos;
+}
+
+// One record of the central directory at *at, which then points behind it. false: it is damaged.
+bool read_entry(const std::string& dir, size_t* at, ZipEntry* e) {
+    const size_t p = *at;
+    if (dir.size() - p < 46 || le32(dir, p) != 0x02014b50) return false;
+    const uint16_t made_by = le16(dir, p + 4);
+    e->flags = le16(dir, p + 8);
+    e->method = le16(dir, p + 10);
+    e->crc = le32(dir, p + 16);
+    e->packed_size = le32(dir, p + 20);
+    e->size = le32(dir, p + 24);
+    const size_t name_size = le16(dir, p + 28), extra = le16(dir, p + 30), comment = le16(dir, p + 32);
+    const uint32_t attributes = le32(dir, p + 38);
+    e->local_offset = le32(dir, p + 42);
+    if (dir.size() - p - 46 < name_size + extra + comment) return false;
+    e->name = dir.substr(p + 46, name_size);
+    if (!(e->flags & 0x800)) e->name = from_cp437(e->name);
+    std::replace(e->name.begin(), e->name.end(), '\\', '/');
+    e->directory = !e->name.empty() && e->name.back() == '/';
+    e->symlink = (made_by >> 8) == 3 && ((attributes >> 16) & 0170000) == 0120000;
+    *at = p + 46 + name_size + extra + comment;
+    return true;
+}
+
 }  // namespace
 
 bool inflate_raw(const uint8_t* in, size_t in_size, size_t out_size, std::string* out) {
@@ -115,10 +146,8 @@ bool Zip::open(const std::string& path, std::string* error) {
     std::string tail;
     const size_t want = static_cast<size_t>(std::min<uint64_t>(size_, kEndSize + 65535));
     if (want < kEndSize || !read_range(path, size_ - want, want, &tail)) return fail("This is not a ZIP file.");
-    size_t end = tail.size() - kEndSize + 1;
-    bool found = false;
-    while (!found && end-- > 0) found = le32(tail, end) == 0x06054b50;
-    if (!found) return fail("This is not a ZIP file.");
+    const size_t end = end_record(tail);
+    if (end == std::string::npos) return fail("This is not a ZIP file.");
     if (le16(tail, end + 4) != 0 || le16(tail, end + 6) != 0) return fail("Split archives are not supported.");
     const uint16_t count = le16(tail, end + 10);
     const uint32_t dir_size = le32(tail, end + 12), dir_at = le32(tail, end + 16);
@@ -129,25 +158,9 @@ bool Zip::open(const std::string& path, std::string* error) {
 
     size_t at = 0;
     for (uint16_t i = 0; i < count; ++i) {
-        if (dir.size() - at < 46 || le32(dir, at) != 0x02014b50) return fail("The ZIP directory is damaged.");
         ZipEntry e;
-        const uint16_t made_by = le16(dir, at + 4);
-        e.flags = le16(dir, at + 8);
-        e.method = le16(dir, at + 10);
-        e.crc = le32(dir, at + 16);
-        e.packed_size = le32(dir, at + 20);
-        e.size = le32(dir, at + 24);
-        const size_t name_size = le16(dir, at + 28), extra = le16(dir, at + 30), comment = le16(dir, at + 32);
-        const uint32_t attributes = le32(dir, at + 38);
-        e.local_offset = le32(dir, at + 42);
-        if (dir.size() - at - 46 < name_size + extra + comment) return fail("The ZIP directory is damaged.");
-        e.name = dir.substr(at + 46, name_size);
-        if (!(e.flags & 0x800)) e.name = from_cp437(e.name);
-        std::replace(e.name.begin(), e.name.end(), '\\', '/');
-        e.directory = !e.name.empty() && e.name.back() == '/';
-        e.symlink = (made_by >> 8) == 3 && ((attributes >> 16) & 0170000) == 0120000;
+        if (!read_entry(dir, &at, &e)) return fail("The ZIP directory is damaged.");
         entries_.push_back(e);
-        at += 46 + name_size + extra + comment;
     }
     return true;
 }
