@@ -31,6 +31,25 @@ bool is_version(const std::string& s) {
     return true;
 }
 
+// A device name of Windows, with and without extension ("nul.txt" opens the device).
+bool device_name(const std::string& part) {
+    const std::string stem = lower(part.substr(0, part.find('.')));
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || stem == "conin$" || stem == "conout$")
+        return true;
+    return stem.size() == 4 && (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) && stem[3] >= '0' &&
+           stem[3] <= '9';
+}
+
+// One folder or file name of a relative path.
+bool safe_part(const std::string& part) {
+    if (part.empty() || part == "." || part == "..") return false;
+    if (part.find_first_of(":*?\"<>|") != std::string::npos) return false;
+    for (const char c : part)
+        if (static_cast<unsigned char>(c) < 32) return false;
+    if (part.back() == '.' || part.back() == ' ') return false;
+    return !device_name(part);
+}
+
 }  // namespace
 
 ModManifest ModManifest::parse(const std::string& ini_text) {
@@ -98,20 +117,8 @@ bool is_safe_relative_path(const std::string& path) {
     while (pos <= path.size()) {
         size_t end = path.find_first_of("/\\", pos);
         if (end == std::string::npos) end = path.size();
-        const std::string part = path.substr(pos, end - pos);
+        if (!safe_part(path.substr(pos, end - pos))) return false;
         pos = end + 1;
-        if (part.empty() || part == "." || part == "..") return false;
-        if (part.find_first_of(":*?\"<>|") != std::string::npos) return false;
-        for (const char c : part)
-            if (static_cast<unsigned char>(c) < 32) return false;
-        if (part.back() == '.' || part.back() == ' ') return false;
-        // Device names, with and without extension ("nul.txt" opens the device on Windows).
-        const std::string stem = lower(part.substr(0, part.find('.')));
-        if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || stem == "conin$" || stem == "conout$")
-            return false;
-        if (stem.size() == 4 && (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) && stem[3] >= '0' &&
-            stem[3] <= '9')
-            return false;
     }
     return true;
 }
