@@ -196,6 +196,9 @@ private:
     };
     bool accept_one(double now);  // false: nobody waits; without a free slot the connection is closed at once
     void serve_connections(double now, const Handler& handler);
+    static bool receive(Conn& c);  // false: the peer closed or an error
+    static void answer(Conn& c, const Handler& handler);
+    static bool send_answer(Conn& c);  // true: all sent, or an error
     intptr_t listener_ = -1;
     [[maybe_unused]] bool wsa_ = false;  // only on Windows (WSAStartup)
     std::vector<Conn> conns_;

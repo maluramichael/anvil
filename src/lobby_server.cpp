@@ -363,6 +363,45 @@ std::string number_text(double v) {
     return b;
 }
 
+void append_json_ascii(std::string* r, unsigned char c) {
+    static const char* hex = "0123456789abcdef";
+    if (c == '"' || c == '\\') {
+        *r += '\\';
+        *r += char(c);
+    } else if (c < 0x20) {
+        *r += "\\u00";
+        *r += hex[c >> 4];
+        *r += hex[c & 15];
+    } else {
+        *r += char(c);
+    }
+}
+
+// The length of the UTF-8 sequence at p[i] (shortest form, no surrogates, at most U+10FFFF), 0 if it is none.
+size_t utf8_length(const unsigned char* p, size_t i, size_t n) {
+    const unsigned char c = p[i];
+    size_t len = 0;
+    uint32_t cp = 0;
+    if (c >= 0xc2 && c <= 0xdf) {
+        len = 2;
+        cp = c & 0x1f;
+    } else if (c >= 0xe0 && c <= 0xef) {
+        len = 3;
+        cp = c & 0x0f;
+    } else if (c >= 0xf0 && c <= 0xf4) {
+        len = 4;
+        cp = c & 0x07;
+    }
+    bool ok = len != 0 && i + len <= n;
+    for (size_t k = 1; ok && k < len; ++k) {
+        if ((p[i + k] & 0xc0) != 0x80) ok = false;
+        cp = (cp << 6) | (p[i + k] & 0x3f);
+    }
+    const bool overlong_or_surrogate = len == 3 && (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff));
+    const bool bad_four = len == 4 && (cp < 0x10000 || cp > 0x10ffff);
+    return ok && !overlong_or_surrogate && !bad_four ? len : 0;
+}
+
 }  // namespace
 
 HeadState parse_request_head(const std::string& text, HttpRequest* out) {
@@ -395,48 +434,18 @@ std::string http_wire(const HttpResponse& r) {
 }
 
 std::string json_string(const std::string& text) {
-    static const char* hex = "0123456789abcdef";
     std::string r = "\"";
     const auto* p = reinterpret_cast<const unsigned char*>(text.data());
     const size_t n = text.size();
     for (size_t i = 0; i < n;) {
-        const unsigned char c = p[i];
-        if (c < 0x80) {
-            if (c == '"' || c == '\\') {
-                r += '\\';
-                r += char(c);
-            } else if (c < 0x20) {
-                r += "\\u00";
-                r += hex[c >> 4];
-                r += hex[c & 15];
-            } else {
-                r += char(c);
-            }
+        if (p[i] < 0x80) {
+            append_json_ascii(&r, p[i]);
             ++i;
             continue;
         }
-        // Check UTF-8 (shortest form, no surrogates, at most U+10FFFF); otherwise U+FFFD for the one byte.
-        size_t len = 0;
-        uint32_t cp = 0;
-        if (c >= 0xc2 && c <= 0xdf) {
-            len = 2;
-            cp = c & 0x1f;
-        } else if (c >= 0xe0 && c <= 0xef) {
-            len = 3;
-            cp = c & 0x0f;
-        } else if (c >= 0xf0 && c <= 0xf4) {
-            len = 4;
-            cp = c & 0x07;
-        }
-        bool ok = len != 0 && i + len <= n;
-        for (size_t k = 1; ok && k < len; ++k) {
-            if ((p[i + k] & 0xc0) != 0x80) ok = false;
-            cp = (cp << 6) | (p[i + k] & 0x3f);
-        }
-        const bool overlong_or_surrogate = len == 3 && (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff));
-        const bool bad_four = len == 4 && (cp < 0x10000 || cp > 0x10ffff);
-        if (ok && (overlong_or_surrogate || bad_four)) ok = false;
-        if (ok) {
+        // Not UTF-8: U+FFFD for the one byte.
+        const size_t len = utf8_length(p, i, n);
+        if (len) {
             r.append(text, i, len);
             i += len;
         } else {
@@ -611,54 +620,10 @@ void HttpServer::serve_connections(double now, const Handler& handler) {
         Conn& c = conns_[i];
         bool drop = now > c.deadline;
         if (!drop && !c.answered) {
-            char buf[512];
-            for (;;) {
-                const auto n = ::recv(Native(c.fd), buf, int(sizeof(buf)), 0);
-                if (n > 0) {
-                    c.in.append(buf, size_t(n));
-                    if (c.in.size() > kHttpMaxHead + sizeof(buf)) break;
-                    continue;
-                }
-                if (n == 0 || !would_block()) drop = true;  // peer closed or error
-                break;
-            }
-            if (!drop) {
-                HttpRequest req;
-                HttpResponse res;
-                HeadState st = parse_request_head(c.in, &req);
-                if (st == HeadState::Incomplete && c.in.size() > kHttpMaxHead) {
-                    res.status = 431;
-                    res.body = "{\"error\":\"request too large\"}";
-                    c.out = http_wire(res);
-                    c.answered = true;
-                } else if (st == HeadState::Bad) {
-                    res.status = 400;
-                    res.body = "{\"error\":\"not a request\"}";
-                    c.out = http_wire(res);
-                    c.answered = true;
-                } else if (st == HeadState::Ok) {
-                    res = handler(req);
-                    if (res.body.size() > (req.path == "/metrics" ? kHttpMaxMetrics : kHttpMaxBody)) {
-                        res.status = 503;
-                        res.body = "{\"error\":\"answer too large\"}";
-                    }
-                    c.out = http_wire(res);
-                    c.answered = true;
-                }
-            }
+            drop = !receive(c);
+            if (!drop) answer(c, handler);
         }
-        if (!drop && c.answered) {
-            while (c.sent < c.out.size()) {
-                const auto n = ::send(Native(c.fd), c.out.data() + c.sent, int(c.out.size() - c.sent), kSendFlags);
-                if (n > 0) {
-                    c.sent += size_t(n);
-                    continue;
-                }
-                if (!would_block()) drop = true;
-                break;
-            }
-            if (c.sent >= c.out.size()) drop = true;  // done: no keep-alive
-        }
+        if (!drop && c.answered) drop = send_answer(c);
         if (drop) {
             if (c.answered && c.sent >= c.out.size()) {
 #ifdef _WIN32
@@ -673,6 +638,55 @@ void HttpServer::serve_connections(double now, const Handler& handler) {
             ++i;
         }
     }
+}
+
+bool HttpServer::receive(Conn& c) {
+    char buf[512];
+    for (;;) {
+        const auto n = ::recv(Native(c.fd), buf, int(sizeof(buf)), 0);
+        if (n > 0) {
+            c.in.append(buf, size_t(n));
+            if (c.in.size() > kHttpMaxHead + sizeof(buf)) return true;
+            continue;
+        }
+        return n != 0 && would_block();  // else the peer closed or an error
+    }
+}
+
+void HttpServer::answer(Conn& c, const Handler& handler) {
+    HttpRequest req;
+    HttpResponse res;
+    const HeadState st = parse_request_head(c.in, &req);
+    if (st == HeadState::Incomplete && c.in.size() > kHttpMaxHead) {
+        res.status = 431;
+        res.body = "{\"error\":\"request too large\"}";
+    } else if (st == HeadState::Bad) {
+        res.status = 400;
+        res.body = "{\"error\":\"not a request\"}";
+    } else if (st == HeadState::Ok) {
+        res = handler(req);
+        if (res.body.size() > (req.path == "/metrics" ? kHttpMaxMetrics : kHttpMaxBody)) {
+            res.status = 503;
+            res.body = "{\"error\":\"answer too large\"}";
+        }
+    } else {
+        return;  // more of the head is to come
+    }
+    c.out = http_wire(res);
+    c.answered = true;
+}
+
+bool HttpServer::send_answer(Conn& c) {
+    while (c.sent < c.out.size()) {
+        const auto n = ::send(Native(c.fd), c.out.data() + c.sent, int(c.out.size() - c.sent), kSendFlags);
+        if (n > 0) {
+            c.sent += size_t(n);
+            continue;
+        }
+        if (!would_block()) return true;
+        break;
+    }
+    return c.sent >= c.out.size();  // done: no keep-alive
 }
 
 bool http_exchange(uint32_t ip, uint16_t port, const std::string& request, std::string* response, int timeout_ms) {
