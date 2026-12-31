@@ -565,17 +565,7 @@ void Window::on_key_down(unsigned msg, int vk, std::intptr_t lparam) {
     // Alt was let go first: the Enter that switched the mode repeats without it.
     if (vk == VK_RETURN && repeat && !keys_[vk]) return;
 
-    // Windows reports AltGr as left Ctrl and right Alt of the same moment. Then there was no Ctrl.
-    const long time = GetMessageTime();
-    if (vk == VK_MENU && msg == WM_KEYDOWN && (lparam & kExtendedKey) && last_key_down_ == VK_CONTROL &&
-        last_key_time_ == time) {
-        take_back_key(VK_CONTROL);
-        alt_gr_ = true;
-    }
-    const bool real_control = vk == VK_CONTROL && (keys_[vk] || (lparam & kExtendedKey));
-    last_key_down_ = real_control ? 0 : vk;
-    last_key_time_ = time;
-
+    track_alt_gr(msg, vk, lparam);
     keys_[vk] = true;
     if (!repeat) {
         if (vk == VK_OEM_PLUS || vk == VK_ADD) ++plus_minus_;
@@ -588,6 +578,19 @@ void Window::on_key_down(unsigned msg, int vk, std::intptr_t lparam) {
     event.scan = int(lparam >> 16 & 0x7f) | ((lparam & kExtendedKey) ? 0x80 : 0);
     event.repeat = repeat;
     add_event(event);
+}
+
+// Windows reports AltGr as left Ctrl and right Alt of the same moment. Then there was no Ctrl.
+void Window::track_alt_gr(unsigned msg, int vk, std::intptr_t lparam) {
+    const long time = GetMessageTime();
+    if (vk == VK_MENU && msg == WM_KEYDOWN && (lparam & kExtendedKey) && last_key_down_ == VK_CONTROL &&
+        last_key_time_ == time) {
+        take_back_key(VK_CONTROL);
+        alt_gr_ = true;
+    }
+    const bool real_control = vk == VK_CONTROL && (keys_[vk] || (lparam & kExtendedKey));
+    last_key_down_ = real_control ? 0 : vk;
+    last_key_time_ = time;
 }
 
 void Window::on_alt_enter(bool repeat) {

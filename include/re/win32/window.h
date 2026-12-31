@@ -195,6 +195,7 @@ private:
     void rethrow();
     void reveal(bool show);
     void on_key_down(unsigned msg, int vk, std::intptr_t lparam);
+    void track_alt_gr(unsigned msg, int vk, std::intptr_t lparam);
     void on_alt_enter(bool repeat);
     void on_key_up(int vk, std::intptr_t lparam);
     void take_back_key(int vk);
