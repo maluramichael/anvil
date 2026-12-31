@@ -38,61 +38,31 @@ std::string key_name_of(SDL_Keycode k) {
     return name ? name : "";
 }
 
+const struct {
+    SDL_Keycode sym;
+    Key key;
+} kKeyCommands[] = {
+    {SDLK_UP, Key::Up},          {SDLK_DOWN, Key::Down},     {SDLK_LEFT, Key::Left},     {SDLK_RIGHT, Key::Right},
+    {SDLK_SPACE, Key::Space},    {SDLK_ESCAPE, Key::Escape}, {SDLK_PAGEUP, Key::PageUp}, {SDLK_PAGEDOWN, Key::PageDown},
+    {SDLK_BACKSPACE, Key::Back}, {SDLK_DELETE, Key::Delete}, {SDLK_HOME, Key::Home},     {SDLK_END, Key::End},
+    {SDLK_TAB, Key::Tab},
+};
+
+Key command_of(SDL_Keycode sym, bool ctrl) {
+    for (const auto& c : kKeyCommands)
+        if (c.sym == sym) return c.key;
+    if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) return ctrl ? Key::Play : Key::Enter;
+    if (ctrl && sym == SDLK_f) return Key::Search;
+    if (ctrl && sym == SDLK_v) return Key::Paste;
+    return Key::Other;
+}
+
 void key_down(State& s, const SDL_Keysym& sym) {
     KeyInput k;
     k.name = key_name_of(sym.sym);
     k.shift = (sym.mod & KMOD_SHIFT) != 0;
-    const bool ctrl = (sym.mod & (KMOD_CTRL | KMOD_GUI)) != 0;
-    k.ctrl = ctrl;
-    switch (sym.sym) {
-        case SDLK_UP:
-            k.key = Key::Up;
-            break;
-        case SDLK_DOWN:
-            k.key = Key::Down;
-            break;
-        case SDLK_LEFT:
-            k.key = Key::Left;
-            break;
-        case SDLK_RIGHT:
-            k.key = Key::Right;
-            break;
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-            k.key = ctrl ? Key::Play : Key::Enter;
-            break;
-        case SDLK_SPACE:
-            k.key = Key::Space;
-            break;
-        case SDLK_ESCAPE:
-            k.key = Key::Escape;
-            break;
-        case SDLK_PAGEUP:
-            k.key = Key::PageUp;
-            break;
-        case SDLK_PAGEDOWN:
-            k.key = Key::PageDown;
-            break;
-        case SDLK_BACKSPACE:
-            k.key = Key::Back;
-            break;
-        case SDLK_DELETE:
-            k.key = Key::Delete;
-            break;
-        case SDLK_HOME:
-            k.key = Key::Home;
-            break;
-        case SDLK_END:
-            k.key = Key::End;
-            break;
-        case SDLK_TAB:
-            k.key = Key::Tab;
-            break;
-        default:
-            if (ctrl && sym.sym == SDLK_f) k.key = Key::Search;
-            if (ctrl && sym.sym == SDLK_v) k.key = Key::Paste;
-            break;
-    }
+    k.ctrl = (sym.mod & (KMOD_CTRL | KMOD_GUI)) != 0;
+    k.key = command_of(sym.sym, k.ctrl);
     s.view.key(k);
 }
 
@@ -101,6 +71,47 @@ void pad_key(State& s, Key key) {
     k.key = key;
     k.pad = true;
     s.view.key(k);
+}
+
+void pad_button(State& s, Uint8 button) {
+    static const struct {
+        int button;
+        Key key;
+    } kButtons[] = {
+        {SDL_CONTROLLER_BUTTON_DPAD_UP, Key::Up},
+        {SDL_CONTROLLER_BUTTON_DPAD_DOWN, Key::Down},
+        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, Key::Left},
+        {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, Key::Right},
+        {SDL_CONTROLLER_BUTTON_A, Key::Enter},
+        {SDL_CONTROLLER_BUTTON_B, Key::Escape},
+        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Key::PageUp},
+        {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Key::PageDown},
+        {SDL_CONTROLLER_BUTTON_START, Key::Play},
+    };
+    for (const auto& b : kButtons)
+        if (b.button == button) pad_key(s, b.key);
+}
+
+// The left stick moves like the pad, once per push over the dead zone.
+void pad_stick(State& s, const SDL_ControllerAxisEvent& axis) {
+    if (axis.axis != SDL_CONTROLLER_AXIS_LEFTX && axis.axis != SDL_CONTROLLER_AXIS_LEFTY) return;
+    const bool vertical = axis.axis == SDL_CONTROLLER_AXIS_LEFTY;
+    const int way = axis.value > 20000 ? 1 : axis.value < -20000 ? -1 : 0;
+    int& held = vertical ? s.stick_y : s.stick_x;
+    if (way && way != held) pad_key(s, vertical ? (way > 0 ? Key::Down : Key::Up) : (way > 0 ? Key::Right : Key::Left));
+    held = way;
+}
+
+void mouse_button(State& s, const SDL_MouseButtonEvent& b) {
+    const float f = s.per_point;
+    if (b.button == SDL_BUTTON_LEFT) {
+        s.view.pointer(b.type == SDL_MOUSEBUTTONDOWN ? Pointer::Down : Pointer::Up, b.x * f, b.y * f);
+    } else if (b.type == SDL_MOUSEBUTTONDOWN && (b.button == SDL_BUTTON_RIGHT || b.button == SDL_BUTTON_MIDDLE)) {
+        KeyInput button;  // only a waiting key binding takes these
+        button.name = b.button == SDL_BUTTON_RIGHT ? "MouseRight" : "MouseMiddle";
+        button.mouse = true;
+        s.view.key(button);
+    }
 }
 
 bool event(State& s, const SDL_Event& e) {
@@ -127,16 +138,7 @@ bool event(State& s, const SDL_Event& e) {
             return true;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
-            if (e.button.button == SDL_BUTTON_LEFT) {
-                s.view.pointer(e.type == SDL_MOUSEBUTTONDOWN ? Pointer::Down : Pointer::Up, e.button.x * f,
-                               e.button.y * f);
-            } else if (e.type == SDL_MOUSEBUTTONDOWN &&
-                       (e.button.button == SDL_BUTTON_RIGHT || e.button.button == SDL_BUTTON_MIDDLE)) {
-                KeyInput button;  // only a waiting key binding takes these
-                button.name = e.button.button == SDL_BUTTON_RIGHT ? "MouseRight" : "MouseMiddle";
-                button.mouse = true;
-                s.view.key(button);
-            }
+            mouse_button(s, e.button);
             return true;
         case SDL_MOUSEWHEEL: {
             int x = 0, y = 0;
@@ -149,48 +151,11 @@ bool event(State& s, const SDL_Event& e) {
             if (SDL_GameController* pad = SDL_GameControllerOpen(e.cdevice.which)) s.pads.push_back(pad);
             return true;
         case SDL_CONTROLLERBUTTONDOWN:
-            switch (e.cbutton.button) {
-                case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                    pad_key(s, Key::Up);
-                    break;
-                case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                    pad_key(s, Key::Down);
-                    break;
-                case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
-                    pad_key(s, Key::Left);
-                    break;
-                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-                    pad_key(s, Key::Right);
-                    break;
-                case SDL_CONTROLLER_BUTTON_A:
-                    pad_key(s, Key::Enter);
-                    break;
-                case SDL_CONTROLLER_BUTTON_B:
-                    pad_key(s, Key::Escape);
-                    break;
-                case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
-                    pad_key(s, Key::PageUp);
-                    break;
-                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
-                    pad_key(s, Key::PageDown);
-                    break;
-                case SDL_CONTROLLER_BUTTON_START:
-                    pad_key(s, Key::Play);
-                    break;
-                default:
-                    break;
-            }
+            pad_button(s, e.cbutton.button);
             return true;
-        case SDL_CONTROLLERAXISMOTION: {
-            if (e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTX && e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTY) return true;
-            const bool vertical = e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY;
-            const int way = e.caxis.value > 20000 ? 1 : e.caxis.value < -20000 ? -1 : 0;
-            int& held = vertical ? s.stick_y : s.stick_x;
-            if (way && way != held)
-                pad_key(s, vertical ? (way > 0 ? Key::Down : Key::Up) : (way > 0 ? Key::Right : Key::Left));
-            held = way;
+        case SDL_CONTROLLERAXISMOTION:
+            pad_stick(s, e.caxis);
             return true;
-        }
         default:
             return false;
     }
