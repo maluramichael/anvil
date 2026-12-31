@@ -48,6 +48,7 @@ The games that use it, what works in which one and what is planned: [roadmap of 
 |  | `re/timeline.h` |
 |  | `re/user_dir.h` (`user_dir`, `dir_writable`, `data_dir`, `data_file`: where settings and the log go when the program folder cannot be written, the same folder for launcher and game) |
 |  | `re/video_recorder.h` (MP4 of a run through ffmpeg, picture and mixer sound) |
+|  | `re/frustum.h` (sphere and AABB culling, row or column vectors and either clip-depth convention) |
 |  | `re/viewport.h` (fit and blurred backdrop, no SDL) |
 |  | `re/utf8.h` (`code_points`, `next_code_point`, `append_utf8`, header only) |
 |  | `re/vk.h` (virtual-key codes, `re::Rect`) |

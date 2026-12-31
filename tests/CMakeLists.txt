@@ -12,6 +12,7 @@ add_executable(anvil_test
   test_deflate.cpp
   test_file.cpp
   test_file_map.cpp
+  test_frustum.cpp
   test_gamepad.cpp
   test_inflate.cpp
   test_ini.cpp
