@@ -62,6 +62,16 @@ std::vector<std::string> words(const std::string& value) {
     return out;
 }
 
+// The first of keys that has none of the names, nullptr if all have one.
+const std::string* unknown_key(const std::vector<std::string>& keys, const std::vector<std::string>& names) {
+    for (const std::string& key : keys) {
+        bool known = false;
+        for (const std::string& name : names) known = known || iequals(name, key);
+        if (!known) return &key;
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 std::string fill(std::string text, const std::vector<std::string>& parts) {
@@ -352,11 +362,8 @@ std::string Model::problem(const Control& c, const Translate& tr) const {
             if (c.max_keys && keys.size() > c.max_keys)
                 return wrong("%1: at most %3 keys.", std::to_string(c.max_keys));
             if (c.key_names.empty()) break;
-            for (const std::string& key : keys) {
-                bool known = false;
-                for (const std::string& name : c.key_names) known = known || iequals(name, key);
-                if (!known) return wrong("%1: no key is called \"%3\".", key);
-            }
+            if (const std::string* key = unknown_key(keys, c.key_names))
+                return wrong("%1: no key is called \"%3\".", *key);
             break;
         }
         default:
