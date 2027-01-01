@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // re/inflate.h against streams made by zlib (Python), damaged streams and the two checksums.
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "re/deflate.h"
 #include "re/inflate.h"
 #include "re/launcher/zip.h"
 #include "re/test.h"
@@ -130,6 +133,41 @@ RE_TEST(inflate_damaged) {
     Bytes wrong_length(std::begin(kStored), std::end(kStored));
     wrong_length[5] ^= 1;
     check(refused(wrong_length), "stored block with a wrong length");
+}
+
+// Outputs far larger than the first buffer: the buffer grows with and without a size hint and stops exactly at the
+// limit. Letters with short matches, then a long run (matches that overlap themselves).
+RE_TEST(inflate_large_output) {
+    std::mt19937 random(1950);
+    Bytes in(200000);
+    for (uint8_t& b : in) b = uint8_t('a' + random() % 8);
+    in.insert(in.end(), 100000, 0);
+    const Bytes stream = re::zlib_compress(ByteView(in.data(), in.size()));
+    const ByteView packed(stream.data(), stream.size());
+    check(re::zlib_decompress(packed) == in, "no size hint, no limit");
+    check(re::zlib_decompress(packed, in.size(), in.size()) == in, "the exact size as hint and limit");
+    check(re::zlib_decompress(packed, 0, in.size()) == in, "no size hint, exactly the limit");
+    check(refused(stream, in.size() - 1), "one byte above the limit");
+    Bytes out(5, 1);
+    check(re::try_zlib_decompress(packed, 0, &out) && out == in, "try, a small buffer grows");
+}
+
+// Codes longer than the lookup table. 40000 values, k with the chance 2^-(k+1), packed by Python's zlib at level 9
+// with Z_HUFFMAN_ONLY: the rare values get codes of 12 to 14 bits.
+RE_TEST(inflate_long_codes) {
+    Bytes want;
+    uint32_t x = 1950;
+    for (int i = 0; i < 40000; ++i) {
+        x = x * 1103515245u + 12345u;
+        uint32_t v = (x >> 16) | 0x8000u;
+        uint8_t k = 0;
+        for (; !(v & 1); v >>= 1) ++k;
+        want.push_back(k);
+    }
+    std::ifstream file(ANVIL_TEST_DATA "/inflate_long_codes.zlib", std::ios::binary);
+    const Bytes stream{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    check(!stream.empty() && re::zlib_decompress(ByteView(stream.data(), stream.size())) == want,
+          "codes of 12 to 14 bits");
 }
 
 // Random damage of a valid stream: decodes or throws, never reads or writes past a buffer (address sanitizer in CI).
