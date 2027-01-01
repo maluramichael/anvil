@@ -54,6 +54,15 @@ jobs:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
           ANVIL_TEST_GL: 1
+      # The whole program in one process, as the games run it: a case that leaves state behind breaks a later one only
+      # here. The step limit is the one the whole suite had as the single ctest test; --timeout 300 above is per case.
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24" ./anvil_test
+        working-directory: build/tests
+        timeout-minutes: 5
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+          ANVIL_TEST_GL: 1
       # Mesa gives the newest version it has. This run proves that 3.3 is enough for re/gl.
       - run: xvfb-run -a -s "-screen 0 1280x1024x24" build/tests/anvil_test . gl_
         env:
@@ -76,6 +85,14 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANVIL_SDL=ON -DANVIL_TEXT=ON
       - run: cmake --build build -j3
       - run: ctest --test-dir build --output-on-failure --timeout 300
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+      # The whole program in one process, as the games run it: a case that leaves state behind breaks a later one only
+      # here. The step limit is the one the whole suite had as the single ctest test; --timeout 300 above is per case.
+      - run: ./anvil_test
+        working-directory: build/tests
+        timeout-minutes: 5
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
@@ -130,4 +147,9 @@ jobs:
           cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DANVIL_TEXT=ON @toolset
       - run: cmake --build build --config Release -- /m:4
       - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      # The whole program in one process, as the games run it: a case that leaves state behind breaks a later one only
+      # here. The step limit is the one the whole suite had as the single ctest test; --timeout 300 above is per case.
+      - run: .\Release\anvil_test.exe
+        working-directory: build/tests
+        timeout-minutes: 5
       - run: build\tests\Release\anvil_test.exe --list
