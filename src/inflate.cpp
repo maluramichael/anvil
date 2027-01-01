@@ -62,7 +62,7 @@ public:
     }
     size_t pos() const { return pos_; }
 
-    // At least 25 bits, or all that are left. Four bytes in one step where there are four: the bits of the last,
+    // At least 24 bits, or all that are left. Four bytes in one step where there are four: the bits of the last,
     // partly taken byte above bitcnt_ are its real bits, the next refill puts the same bits there again.
     void refill() {
         if (in_.size - pos_ >= 4) {
