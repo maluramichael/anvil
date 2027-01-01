@@ -250,7 +250,7 @@ private:
     bool use_mods_ = false;
     int engine_exit_code_ = 0;
     std::function<std::optional<int>()> game_ended_;  // see RunResult::ended
-    std::optional<double> watch_until_;              // startup watch only, in re::now_seconds()
+    std::optional<double> watch_until_;               // startup watch only, in re::now_seconds()
 };
 
 }  // namespace re::launcher

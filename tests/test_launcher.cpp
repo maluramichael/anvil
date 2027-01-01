@@ -405,6 +405,7 @@ RE_TEST(launcher_captured_keys_survive_save_and_restart) {
     same(restarted.model.value("jump"), "none", "an unbound action survives a new launcher");
     same(restarted.model.value("fire"), "Space", "the new owner survives a new launcher");
     check(restarted.model.key_conflicts().empty(), "the old conflict was resolved");
+    set_env("ANVILTEST_GAME_BACKGROUND", "");
 }
 
 RE_TEST(launcher_folders) {
