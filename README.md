@@ -131,6 +131,10 @@ that share folders, ports or the screen wait for each other. While working, only
 `ctest --test-dir build -j 8 --output-on-failure -R "^(inflate|deflate)_"` (the Visual Studio build needs `-C Debug`).
 The games run all cases in one process: `anvil_test` without arguments in `build/tests` does the same and finds a case
 that leaves state behind for a later one. The CI runs both.
+`uv run --no-project python -I tools/affected.py` lists the cases your change can break, each with its reason, `--run`
+builds and runs them through ctest (`--explain <case>`, `--full`; how it chooses: the head of
+[tools/affected.py](tools/affected.py)); `.githooks/pre-push` runs the cheapest 90 s of
+them before a push on Windows, its head says how to switch it on.
 
 `anvil::text` (`-DANVIL_TEXT=ON`, Linux) needs `libfontconfig1-dev` and `libfreetype-dev`.
 

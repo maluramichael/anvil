@@ -1,0 +1,32 @@
+#!/bin/sh
+# Before each push: the cases the pushed commits can break, the cheapest 90 s of them (tools/affected.py --pre-push,
+# ctest runs them), on Windows. Elsewhere the CI runs everything after the push.
+# From re-playbook/templates/.githooks/pre-push, only its selector step: anvil has no game data, progress, gallery,
+# check.py or sauber.py, and no re-history.
+# Switch it on once per clone, with the absolute path of the main work tree, so that work trees have it too:
+#   git config core.hooksPath "<main work tree>/.githooks"
+# That local path hides the global one of the user (git lfs, commit-msg): this hook passes the push on to the global
+# pre-push, the other global hooks no longer run in this clone. Off again: git config --unset core.hooksPath
+# RE_CHECK_SKIP=1 git push skips the tests, only when the machine must not build right now.
+refs=$(cat)
+pass_on() {  # to the global hook of the user (git lfs), which this one hides
+  global=$(git config --global --path core.hooksPath)
+  if [ -n "$global" ] && [ -x "$global/pre-push" ]; then
+    if [ -n "$refs" ]; then printf '%s\n' "$refs"; fi | "$global/pre-push" "$@"
+    exit $?
+  fi
+  exit 0
+}
+# A push that only deletes branches carries no code. The local commit of a deleted ref is all zeros.
+if [ -n "$refs" ] && ! printf '%s\n' "$refs" | awk '{print $2}' | grep -qv '^0*$'; then pass_on "$@"; fi
+cd "$(git rev-parse --show-toplevel)" || exit 1
+case $(uname -s) in MINGW* | MSYS* | CYGWIN*) windows=1 ;; *) windows=0 ;; esac
+# In a linked worktree git hands the hook GIT_DIR. Everything started below would inherit it.
+unset $(git rev-parse --local-env-vars)
+# git starts the hook once per push address (origin has two): the second finds the green state that
+# tools/affected.py remembered and runs nothing.
+if [ $windows = 1 ] && [ -f tools/affected.py ] && [ "${RE_CHECK_SKIP:-0}" != 1 ]; then
+  printf '%s\n' "$refs" | uv run --no-project python -I tools/affected.py --pre-push >&2 ||
+    { echo "pre-push: build or tests of the change failed, log .local/affected/last.log (without build/: cmake -S . -B build first, README.md)" >&2; exit 1; }
+fi
+pass_on "$@"
