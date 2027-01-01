@@ -375,7 +375,21 @@ struct Pass {
         float x = r.right();
         for (size_t n = count; n-- > 0;) {
             const std::string slot = id + "#" + std::to_string(n);
-            x -= key_slot(slot, n < bound.size() ? &bound[n] : nullptr, {x, r.y}, enabled, why);
+            const std::string* key = n < bound.size() ? &bound[n] : nullptr;
+            if (key && enabled) {
+                constexpr float width = 21;
+                const Rect clear{x - width, r.y, width, 27};
+                const std::string clear_id = "clear:" + slot;
+                const State st = state(clear_id);
+                c.round_rect(clear, 4, st.hover ? t.hot : rgb(0xE8E8EC));
+                const Point center{clear.cx(), clear.cy()};
+                c.line({center.x - 3, center.y - 3}, {center.x + 3, center.y + 3}, 1.8f, kInk);
+                c.line({center.x - 3, center.y + 3}, {center.x + 3, center.y - 3}, 1.8f, kInk);
+                BoxView::Impl* im = &m;
+                add(clear_id, clear, [im, slot] { im->clear_key(slot); }).focusable = false;
+                x -= width + 3;
+            }
+            x -= key_slot(slot, key, {x, r.y}, enabled, why);
             x -= 8;
         }
     }
@@ -636,6 +650,10 @@ struct Pass {
         }
 
         float height = pad + main_h;
+        if (control.kind == Kind::Keys && m.capture.rfind("c:" + control.id + "#", 0) == 0) {
+            const std::string hint = m.tr("Press a bound key to remove it. Esc cancels.");
+            height += paragraph(x, y + height + 2, w, hint, style(Face::Regular, 13), kInk, paint, 17) + 2;
+        }
         const std::string note = !why.empty() ? why : !error.empty() ? error : l.texts(control.help);
         if (!note.empty()) {
             const float indent = control.kind == Kind::Check ? 33.0f : 0;

@@ -338,8 +338,8 @@ RE_TEST(launcher_ui_binds_mouse_buttons_and_delete) {
     check(rig.value("use") == "Delete", "Delete is a key, is " + rig.value("use"));
     rig.view.focus("c:use#0");
     rig.key(Key::Enter);
-    rig.key(Key::Back);
-    check(rig.value("use").empty(), "Backspace clears, is " + rig.value("use"));
+    rig.key(Key::Back, false, "Backspace");
+    check(rig.value("use") == "Backspace", "Backspace can be bound");
 }
 
 RE_TEST(launcher_ui_binds_a_key_with_shift_or_ctrl) {
@@ -420,15 +420,24 @@ RE_TEST(launcher_ui_keys) {
     s.push_back(around(rig, "c:use#1"));  // nothing bound
     rig.view.focus("c:use#1");
     rig.key(Key::Enter);
-    s.push_back(around(rig, "c:use#1", 60));  // waits for a key
+    s.push_back(around(rig, "c:use#1", 360, 8, 8, 32));  // waits for a key, including the hint below
     rig.key(Key::Other, false, "F");
     check(rig.value("use") == "E,F", "a second key, is " + rig.value("use"));
     rig.key(Key::Enter);
     rig.key(Key::Escape);
     check(rig.value("use") == "E,F", "Esc keeps the key");
     rig.key(Key::Enter);
-    rig.key(Key::Back);
-    check(rig.value("use") == "E", "Backspace clears, is " + rig.value("use"));
+    rig.key(Key::Other, false, "e");
+    check(rig.value("use") == "F", "a bound key clears even when another slot is listening");
+    rig.set("use", "E,F");
+    rig.click("c:use#1");
+    rig.click("clear:c:use#0");
+    check(rig.value("use") == "F", "mouse clears the first slot while the second slot is listening");
+    rig.click("clear:c:use#0");
+    check(rig.value("use").empty(), "mouse clears the last key");
+    rig.set("use", "E,F");
+    rig.click("clear:c:use#1");
+    check(rig.value("use") == "E", "mouse clears the second slot");
     rig.set("map", "E");
     check(!rig.game->model.key_conflicts().empty(), "E twice is a conflict");
     s.push_back(around(rig, "c:map#0", 320, 50, 90, 40));  // both rows say so

@@ -259,17 +259,23 @@ RE_TEST(menu_key_list_adds_removes_and_stores_text) {
     const int closed_height = menu.layout(c, m::Menu::style(c, 640, 480)).window.h;
     menu.nav(m::Nav::Activate);
     menu.draw(c, 640, 480);
-    check(menu.capturing() && texts.back() == "same key removes it" && menu.shown(*menu.rows()[0]) == "...",
-          "the hint line says how to remove a key");
-    check(menu.capture('K') && menu.keys("jump") == std::vector<int>{' ', 'K'} && !menu.capturing(), "added");
-    check(menu.shown(*menu.rows()[0]) == "Space,K", "shown by name");
+    check(menu.capturing() && texts.size() >= 2 && texts[texts.size() - 2] == "Same key removes" &&
+              texts.back() == "Esc cancels" && menu.shown(*menu.rows()[0]) == "...",
+          "the hint says how to remove a key or cancel");
+    check(menu.capture(re::kVkEscape) && menu.keys("jump") == std::vector<int>{' '} && !menu.capturing(),
+          "Esc keeps the binding");
+    menu.nav(m::Nav::Activate);
+    check(menu.capture(re::kVkBack) && menu.keys("jump") == std::vector<int>{' ', re::kVkBack} && !menu.capturing(),
+          "Backspace can be bound");
+    check(menu.shown(*menu.rows()[0]) == "Space,Backspace", "shown by name");
     menu.save(ini.store());
-    check(ini.v["keys/jump"] == "Space,K" && ini.v.size() == 1, "the store sees the text");
+    check(ini.v["keys/jump"] == "Space,Backspace" && ini.v.size() == 1, "the store sees the text");
     menu.nav(m::Nav::Activate);
     menu.capture(' ');
-    check(menu.keys("jump") == std::vector<int>{'K'} && counts == std::vector<int>{2, 1}, "same key removes it");
+    check(menu.keys("jump") == std::vector<int>{re::kVkBack} && counts == std::vector<int>{2, 1},
+          "same key removes it");
     menu.nav(m::Nav::Activate);
-    menu.capture('K');
+    menu.capture(re::kVkBack);
     menu.save(ini.store());
     check(menu.keys("jump").empty() && ini.v["keys/jump"].empty() && menu.shown(*menu.rows()[0]) == "-", "none left");
     check(menu.layout(c, m::Menu::style(c, 640, 480)).window.h == closed_height, "height does not jump");

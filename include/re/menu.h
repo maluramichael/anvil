@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "re/key_names.h"
+#include "re/vk.h"
 
 namespace re::menu {
 
@@ -307,6 +308,7 @@ public:
     bool capture(int vk) {
         if (!capturing_) return false;
         capturing_ = false;
+        if (vk == re::kVkEscape) return true;
         if (const Entry* e = current(); e && enabled(*e)) {
             if (e->kind == Kind::KeyList)
                 toggle_key(*e, vk);
@@ -388,13 +390,14 @@ public:
                 most, static_cast<std::size_t>(std::count_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
                     return visible(e) && id == e.tab;
                 })));
-        const bool hint_line = hooks_.hint || std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) {
-                                   return visible(e) && e.kind == Kind::KeyList;
-                               });
+        const bool has_key_list = std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) {
+            return visible(e) && e.kind == Kind::KeyList;
+        });
+        const int hint_lines = has_key_list ? 2 : hooks_.hint ? 1 : 0;
         // Tab lines, one blank line, the rows, optionally the hint.
         // ponytail: no scrolling; if the tallest tab does not fit into area, rows stick out.
         const int rows_top = (tab_line + 2) * s.line;
-        const int lines = tab_line + 2 + static_cast<int>(most) + (hint_line ? 1 : 0);
+        const int lines = tab_line + 2 + static_cast<int>(most) + hint_lines;
         const int h = std::min(s.area.h, s.line * lines + s.pad * 2);
         l.window = {s.area.x + (s.area.w - w) / 2, s.area.y + (s.area.h - h) / 2, w, h};
         const int top = l.window.y + s.pad;
@@ -402,7 +405,7 @@ public:
         const std::size_t count = rows().size();
         for (std::size_t i = 0; i < count; ++i)
             l.rows.push_back({l.window.x, top + rows_top + s.line * static_cast<int>(i), w, s.line});
-        if (hint_line) l.hint = {l.window.x, top + rows_top + s.line * static_cast<int>(most), w, s.line};
+        if (hint_lines) l.hint = {l.window.x, top + rows_top + s.line * static_cast<int>(most), w, s.line * hint_lines};
         return l;
     }
 
@@ -425,8 +428,14 @@ public:
             const int vx = s.value_x ? s.value_x : l.window.w - s.pad - c.text_width(v);
             c.text(l.window.x + vx, y, v, color);
         }
-        if (const Entry* e = current())
-            if (const std::string h = hint_of(*e); !h.empty()) c.text(l.hint.x + s.pad, l.hint.y, h, 0xFF808080u);
+        if (const Entry* e = current()) {
+            const std::string h = hint_of(*e);
+            if (h.empty()) return;
+            const std::size_t next = h.find('\n');
+            c.text(l.hint.x + s.pad, l.hint.y, h.substr(0, next), 0xFF808080u);
+            if (next != std::string::npos && l.hint.h >= 2 * s.line)
+                c.text(l.hint.x + s.pad, l.hint.y + s.line, h.substr(next + 1), 0xFF808080u);
+        }
     }
     void draw(const Canvas& c, int w, int h, int scale = 1) const { draw(c, style(c, w, h, scale)); }
 
@@ -480,7 +489,7 @@ private:
     std::string hint_of(const Entry& e) const {
         if (capturing_ && e.kind == Kind::KeyList) {
             const std::string h = label("key_list_hint");
-            return h == "key_list_hint" ? "same key removes it" : h;
+            return h == "key_list_hint" ? "Same key removes\nEsc cancels" : h;
         }
         return hooks_.hint ? hooks_.hint(e.id) : std::string();
     }
