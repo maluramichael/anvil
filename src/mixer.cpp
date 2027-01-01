@@ -54,8 +54,6 @@ float limit_pan(float pan) {
     return (std::max)(-1.0f, (std::min)(1.0f, pan));
 }
 
-enum class Supply : uint8_t { Ready, Starved, Ended };
-
 }  // namespace
 
 WaveStream::WaveStream(std::shared_ptr<const MappedFile> file)
@@ -83,7 +81,7 @@ public:
     Supply fill(uint64_t& pos, bool loop) {
         for (;;) {
             const size_t at = size_t(pos >> 32);
-            if (at + 1 < count_) return Supply::Ready;
+            if (at < count_ && count_ - at > 1) return Supply::Ready;
             drop((std::min)(at, count_), pos);
             if (!source_->ended()) {
                 const size_t got = source_->read(&buffer_[count_ * channels_], kRoom - count_);
@@ -110,6 +108,11 @@ public:
     uint64_t position(uint64_t pos) const {
         const uint64_t at = passed(pos);
         return at - (at >= round_ ? round_ : last_round_);
+    }
+
+    double position_frames(uint64_t pos) const {
+        const double fraction = over(pos) ? 0.0 : double(uint32_t(pos)) / double(kFrame);
+        return double(position(pos)) + fraction;
     }
 
 private:
@@ -303,6 +306,17 @@ int Mixer::position_ms(SoundHandle h) const {
     return int((v->pos >> 32) * 1000 / v->clip->rate);
 }
 
+double Mixer::position_frames(SoundHandle h) const {
+    const LockGuard guard(lock_);
+    const Voice* v = find(h);
+    if (!v) return -1.0;
+    if (v->stream) return v->stream->position_frames(v->pos);
+    const uint64_t end = uint64_t(v->clip->frames()) << 32;
+    // NOLINTNEXTLINE(clang-analyzer-core.DivideZero): play() refuses empty clips, end is never 0.
+    const uint64_t pos = v->loop ? v->pos % end : v->pos;
+    return double(pos) / double(kFrame);
+}
+
 void Mixer::set_master_volume(float v) {
     const LockGuard guard(lock_);
     master_ = (std::max)(0.0f, v);
@@ -374,22 +388,26 @@ bool Mixer::mix_voice(Voice& v, size_t frames) {
     return v.pos < end || v.loop;
 }
 
+Mixer::Supply Mixer::fill_stream(Voice& v, Streams& gone) {
+    const Supply supply = v.stream->fill(v.pos, v.loop && !v.stream->next);
+    if (supply != Supply::Ended || !v.stream->next) return supply;
+
+    // Without a gap: the part of the step that reaches beyond the end counts at the rate of the next stream.
+    const uint64_t rest = v.pos - (uint64_t(v.stream->count()) << 32);
+    v.stream->report(v.pos);
+    std::unique_ptr<Stream> next = std::move(v.stream->next);
+    v.pos = convert_step_remainder(rest, v.stream->rate(), next->rate());
+    v.step = step_of(next->rate(), v.speed);
+    take_stream(v, gone);
+    v.stream = std::move(next);
+    return v.stream->fill(v.pos, v.loop);
+}
+
 bool Mixer::mix_stream(Voice& v, size_t frames, Streams& gone) {
     const Gains gain = gains_of(v);
     const float scale = 1.0f / 4294967296.0f;
     for (size_t i = 0; i < frames; ++i) {
-        Supply supply = v.stream->fill(v.pos, v.loop && !v.stream->next);
-        if (supply == Supply::Ended && v.stream->next) {
-            // Without a gap: the part of the step that reaches beyond the end counts at the rate of the next stream.
-            const uint64_t rest = v.pos - (uint64_t(v.stream->count()) << 32);
-            v.stream->report(v.pos);
-            std::unique_ptr<Stream> next = std::move(v.stream->next);
-            v.pos = convert_step_remainder(rest, v.stream->rate(), next->rate());
-            v.step = step_of(next->rate(), v.speed);
-            take_stream(v, gone);
-            v.stream = std::move(next);
-            supply = v.stream->fill(v.pos, v.loop);
-        }
+        const Supply supply = fill_stream(v, gone);
         if (supply == Supply::Starved) v.stream->report_starved();
         if (supply != Supply::Ready) {
             v.stream->report(v.pos);
@@ -406,8 +424,11 @@ bool Mixer::mix_stream(Voice& v, size_t frames, Streams& gone) {
         mix_[i * 2 + 1] += r * gain.right;
         v.pos += v.step;
     }
+    bool on = !v.stream->finished(v.pos);
+    // Resolve a known boundary even when the last step lands there. The position is then in the next round or part.
+    if (!on && (v.loop || v.stream->next)) on = frames == 0 || fill_stream(v, gone) != Supply::Ended;
     v.stream->report(v.pos);
-    return v.loop || v.stream->next || !v.stream->finished(v.pos);
+    return on;
 }
 
 void Mixer::render(int16_t* stereo_out, size_t frames) {

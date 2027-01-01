@@ -132,6 +132,9 @@ public:
     // How far the sound is mixed, in ms from its start; -1 if the handle is gone. A source counts from play() or from
     // the start of the current round of its loop, `then` from its own start.
     int position_ms(SoundHandle h) const;
+    // Fractional frames from the start of the clip, the active stream, or the current loop round. -1 if the handle is
+    // gone.
+    double position_frames(SoundHandle h) const;
 
     void set_master_volume(float v);
     void set_category_volume(int category, float v);
@@ -154,6 +157,7 @@ public:
     void take_peaks(int& left, int& right);
 
 private:
+    enum class Supply : uint8_t { Ready, Starved, Ended };
     class Stream;  // a source and what was read ahead from it
     using Streams = std::vector<std::unique_ptr<Stream>>;
     struct Voice {
@@ -186,6 +190,7 @@ private:
     void remove_voices(Match match, Streams& gone);
     // Adds the voice to mix_; false when it is over.
     bool mix_voice(Voice& v, size_t frames);
+    Supply fill_stream(Voice& v, Streams& gone);
     bool mix_stream(Voice& v, size_t frames, Streams& gone);
     // render() under the lock; errors gets what the sources threw, to be logged after it.
     void render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std::vector<std::string>& errors);

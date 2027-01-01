@@ -520,6 +520,55 @@ RE_TEST(mixer_position) {
     check(m.position_ms(h) == -1 && m.position_ms(0) == -1, "-1 when the sound is gone");
 }
 
+RE_TEST(mixer_source_frame_position) {
+    const std::vector<int16_t> samples = {100, 200, 300};
+    for (const bool stream : {false, true}) {
+        Mixer m;
+        SoundParams p;
+        p.speed = 0.5;
+        const auto play = [&] {
+            return stream ? m.play(make_stream(44100, 1, samples), p) : m.play(make_clip(44100, 1, samples), p);
+        };
+        const SoundHandle h = play();
+        check(m.position_frames(h) == 0.0, "the voice starts at source frame zero");
+        render(m, 1);
+        check(m.position_frames(h) == 0.5 && m.position_ms(h) == 0, "position includes a fractional source frame");
+        m.set_paused(h, true);
+        render(m, 2);
+        check(m.position_frames(h) == 0.5, "a paused voice keeps its fractional cursor");
+        m.set_paused(h, false);
+        render(m, 5);
+        check(m.position_frames(h) == -1.0 && m.position_frames(0) == -1.0, "an ended voice differs from frame zero");
+
+        p.loop = true;
+        p.speed = 2.0;
+        const SoundHandle loop = play();
+        render(m, 2);
+        check(m.position_frames(loop) == 1.0, "the cursor wraps even when a step crosses the seam at the block end");
+        render(m, 1);
+        check(m.position_frames(loop) == 0.0 && m.playing(loop), "exactly at a loop seam the cursor is zero");
+        m.stop(loop);
+        check(m.position_frames(loop) == -1.0, "a stopped voice has no cursor");
+    }
+    Mixer m;
+    SoundParams offset;
+    offset.start_seconds = 1.5 / 44100;
+    check(std::abs(m.position_frames(m.play(make_clip(44100, 1, samples), offset)) - 1.5) < 1e-9,
+          "clip position includes its starting offset");
+}
+
+RE_TEST(mixer_source_frame_position_after_intro) {
+    Mixer m;
+    SoundParams p;
+    p.speed = 2.0;
+    const SoundHandle h = m.play(make_stream(44100, 1, {10, 20, 30}), make_stream(22050, 1, {100, 200, 300}), p);
+    render(m, 2);
+    check(m.position_frames(h) == 0.5,
+          "the position immediately uses the next source's frame rate across the intro end");
+    check(left_of(render(m, 1))[0] == 150 && m.position_frames(h) == 1.5,
+          "querying a position neither reads nor advances the source");
+}
+
 RE_TEST(mixer_peaks) {
     Mixer m;
     m.play(make_clip(44100, 2, {-3000, 1000, 2000, -500}));
