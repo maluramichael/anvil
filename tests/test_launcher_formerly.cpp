@@ -66,6 +66,13 @@ struct Session {
         args.insert(args.end(), more.begin(), more.end());
         launcher.start(dir, args);
     }
+    // The folder is named after the process, ctest starts one per case: nothing may stay behind.
+    ~Session() {
+        re::remove_file(path);
+        re::remove_dir(dir);
+    }
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
     std::string value(const std::string& id) const { return launcher.model.value(id); }
     std::string saved() {
         check(launcher.save(), "saved");

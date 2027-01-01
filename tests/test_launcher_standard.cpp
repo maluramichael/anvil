@@ -103,6 +103,13 @@ public:
         check(write_file(path_, text), "write " + path_);
         start(dir_, {"-background", "-ini", path_});
     }
+    // The folder is named after the process, ctest starts one per case: nothing may stay behind.
+    ~OneCheck() override {
+        re::remove_file(path_);
+        re::remove_dir(dir_);
+    }
+    OneCheck(const OneCheck&) = delete;
+    OneCheck& operator=(const OneCheck&) = delete;
     std::string saved() {
         check(save(), "saved");
         std::string text;
