@@ -12,6 +12,10 @@ third_party/archivo/OFL.txt. anvil::launcher_ui embeds them: whoever links it sh
 
 third_party/stb/stb_truetype.h is stb_truetype by Sean Barrett (https://github.com/nothings/stb), public domain.
 
+third_party/stb/stb_vorbis.c is stb_vorbis 1.25 by Sean Barrett and contributors (https://github.com/nothings/stb, commit
+033efa1bcb750136ac98e997d53833b758e0089b), unchanged, public domain or MIT. License text: at the end of the file. Used by
+anvil::vorbis.
+
 third_party/dr_libs/dr_mp3.h is dr_mp3 by David Reid (https://github.com/mackron/dr_libs, commit
 dfbebc36e7a17a0f9511798c1bd77d96f0e74413), public domain or MIT-0. It contains minimp3 by lieff et al. License text:
 third_party/dr_libs/LICENSE. Used by anvil::mp3.

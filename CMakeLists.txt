@@ -63,6 +63,8 @@
 #                  and the sender of the anonymous match report (re/match_sender.h, docs/match-report.md)
 #   anvil::lua     Lua 5.4 host for mods (re/lua_host.h, re/mod_manifest.h), only built when linked
 #   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
+#   anvil::vorbis  Ogg Vorbis decoder without a codec of the system, also for the sound of .ogv films, as a stream for the
+#                  mixer and as a whole clip (re/vorbis.h), only built when linked; brings anvil::audio
 #   anvil::video   Smacker films, picture and sound (re/smacker.h), only built when linked
 #   anvil::setup   the installer of a game: files, links, Apps entry, uninstall, its window and command line (re/setup.h,
 #                  docs/setup.md). anvil_add_setup() builds the setup exe. Windows only, except full_path and places_for;
@@ -243,6 +245,14 @@ if(NOT MSVC)
   set_source_files_properties(src/mixer.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 anvil_warnings(re_audio)
+
+# Ogg Vorbis (re/vorbis.h): target_link_libraries(<target> PRIVATE anvil::vorbis). No system library. A game that still
+# compiles its own stb_vorbis.c has its functions twice and does not link.
+add_library(re_vorbis STATIC EXCLUDE_FROM_ALL src/vorbis.cpp)
+add_library(anvil::vorbis ALIAS re_vorbis)
+target_link_libraries(re_vorbis PUBLIC re_audio)
+target_include_directories(re_vorbis SYSTEM PRIVATE third_party/stb)
+anvil_warnings(re_vorbis)
 
 # Films (re/smacker.h): target_link_libraries(<target> PRIVATE anvil::video). No system library.
 add_library(re_video STATIC EXCLUDE_FROM_ALL src/smacker.cpp)

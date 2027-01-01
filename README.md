@@ -70,6 +70,7 @@ The games that use it, what works in which one and what is planned: [roadmap of 
 | `anvil::win32` | `re/win32/window.h`, `re/win32/audio_output.h`, `re/win32/gamepad.h` (`read_gamepad`: XInput loaded at run time): Windows platform layer, Windows XP and up. `re::win32::Window` has the interface of `re::sdl::Window`: it shows an ARGB image with GDI (whole-number scaling, blurred borders, performance display), has an OpenGL context with a `re::GlConfig` (`opengl32.dll` loaded at run time) or the game draws into the `HWND` itself; window, borderless and exclusive full screen with a display mode that fits the picture (sample: `samples/window`), Alt+Enter, keys, mouse and text as one ordered event list, background mode off screen, a hook that sees every message inside the window procedure. `re::win32::AudioOutput` has the interface of `re::sdl::AudioOutput` on DirectSound 8: a thread pulls 16-bit stereo frames from a callback and mixes `ahead_ms` ahead, without a device it pulls at the pace of the clock. |
 |  | `re/win32/present_d3d9.h` (`re::win32::D3d9Presenter`: shows a software picture through Direct3D 9, scaled by the graphics card, with vertical sync, an overlay, blurred borders and read back; `d3d9.dll` loaded at run time, a lost device comes back by itself, without a device `ok()` is false and the game calls `present` of the window) |
 | `anvil::mp3` | `re/mp3.h`: MP3 to 16 bit stereo while it plays, title and artist from ID3v1 and ID3v2 (UTF-8). Works on bytes in memory, needs no codec of the system. |
+| `anvil::vorbis` | `re/vorbis.h`: Ogg Vorbis to 16 bit, mono or stereo, with exact seeking: `VorbisDecoder`, `VorbisStream` for the mixer, `decode_vorbis` for a whole `SoundClip`. Also reads the sound of an Ogg film (`.ogv`). Works on bytes in memory, needs no codec of the system. Brings `anvil::audio`. |
 | `anvil::lua` | `re/lua_host.h`, `re/mod_manifest.h`: sandboxed Lua 5.4 (bundled, unchanged) for mods |
 
 ## Rules for the code
@@ -178,5 +179,5 @@ pushed to every remote of the checkout, the games fetch from GitHub.
 ## License
 
 Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 (MIT), `third_party/archivo` the Archivo fonts
-(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain),
+(SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain) and stb_vorbis (public domain or MIT),
 `third_party/dr_libs` dr_mp3 (public domain or MIT-0).
