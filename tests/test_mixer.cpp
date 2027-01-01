@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -203,6 +204,35 @@ RE_TEST(mixer_clip_and_stream_checksum) {
     }
     const uint32_t hash = fnv1a(out);
     check(hash == 0x6cf6125cu, "mixed clips and stream checksum: " + std::to_string(hash));
+}
+
+RE_TEST(mixer_clip_start_offset) {
+    MixerConfig config;
+    config.rate = 8;
+    Mixer m(config);
+    const auto clip = make_clip(8, 1, {100, 200, 300, 400});
+    SoundParams p;
+    p.start_seconds = 0.1875;
+    check(m.play(clip, p) != 0 && left_of(render(m, 4)) == std::vector<int16_t>({250, 350, 400, 0}),
+          "a fractional offset starts between source frames");
+    p.start_seconds = 0.5;
+    check(m.play(clip, p) == 0, "an offset at the end is refused");
+    p.start_seconds = 0.6875;
+    check(m.play(clip, p) == 0, "an offset past the end is refused");
+    p.loop = true;
+    const SoundHandle loop = m.play(clip, p);
+    check(loop != 0 && left_of(render(m, 3)) == std::vector<int16_t>({250, 350, 250}),
+          "a loop wraps the offset and interpolates across the seam");
+    m.stop(loop);
+    p.loop = false;
+    for (double offset : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        p.start_seconds = offset;
+        check(m.play(clip, p) != 0 && left_of(render(m, 4))[0] == 100, "negative and non-finite offsets start at zero");
+    }
+    p.start_seconds = (std::numeric_limits<double>::max)();
+    check(m.play(clip, p) == 0, "a huge non-looping offset is refused");
+    p.loop = true;
+    check(m.play(clip, p) != 0 && left_of(render(m, 1))[0] == 100, "a huge looping offset wraps before conversion");
 }
 
 RE_TEST(mixer_sum) {

@@ -15,6 +15,26 @@
 namespace re {
 namespace {
 
+constexpr uint64_t kFrame = uint64_t(1) << 32;
+
+// Returns false for a non-looping clip that would start at or beyond its end.
+bool clip_start(const SoundClip& clip, const SoundParams& params, uint64_t& pos) {
+    const double offset = params.start_seconds;
+    if (!(offset > 0.0) || !std::isfinite(offset)) return true;
+    const double end = double(clip.frames());
+    const double seconds = clip.seconds();
+    double start = offset * clip.rate;
+    if (params.loop) {
+        if (offset == seconds) return true;
+        if (!std::isfinite(start)) start = std::fmod(offset, seconds) * clip.rate;
+        start = std::fmod(start, end);
+    } else if (offset >= seconds || start >= end) {
+        return false;
+    }
+    pos = uint64_t(start * kFrame);
+    return true;
+}
+
 bool has_bit(uint32_t mask, int bit) {
     return ((mask >> bit) & 1u) != 0;
 }
@@ -129,6 +149,7 @@ SoundHandle Mixer::play(std::shared_ptr<const SoundClip> clip, const SoundParams
     if (!clip || clip->frames() == 0 || clip->rate == 0 || clip->channels > 2 || !has_category(params.category))
         return 0;
     Voice v;
+    if (clip->frames() > UINT32_MAX || !clip_start(*clip, params, v.pos)) return 0;
     v.step = step_of(clip->rate);
     Streams gone;
     const LockGuard guard(lock_);

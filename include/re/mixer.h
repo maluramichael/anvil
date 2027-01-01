@@ -34,9 +34,10 @@ struct MixerConfig {
 
 struct SoundParams {
     int category = 0;
-    float volume = 1.0f;  // 0..1, above that amplified (the result is clipped)
-    float pan = 0.0f;     // -1 left .. 0 middle .. 1 right
-    bool loop = false;    // play in a circle until stop()
+    float volume = 1.0f;         // 0..1, above that amplified (the result is clipped)
+    float pan = 0.0f;            // -1 left .. 0 middle .. 1 right
+    bool loop = false;           // play in a circle until stop()
+    double start_seconds = 0.0;  // clips only; negative or non-finite values start at zero
 };
 
 // Sound that is read while it plays, signed 16 bit, interleaved. A source belongs to one voice at a time. After play()
@@ -101,7 +102,7 @@ public:
 
     // Returns 0 without a sound: an empty clip, another category than 0 to categories - 1, all voices used and none to
     // displace (the oldest voice without loop in an evictable category goes), or a second start in one frame (see
-    // set_once_per_frame).
+    // set_once_per_frame). At or past the end, a clip loops the offset if requested, or returns 0.
     SoundHandle play(std::shared_ptr<const SoundClip> clip, const SoundParams& params = {});
     // Plays a source from where it stands. Returns 0 as above, and for a source that has already ended. A source that
     // has nothing more right now is starved: the voice stays where it is and is silent until data comes. When the
