@@ -18,9 +18,11 @@ struct IniRules {
     bool last_wins = false;    // of two equal keys in a section the last one counts, not the first
     bool exact_keys = false;   // keys and sections compare with case
     bool keep_quotes = false;  // get() returns the quotes, set() adds none
-    // Between key and value of a new line; existing lines keep theirs. With the default " = " a new line is spaced like
+    // Between key and value of a new line; existing lines keep theirs (see rewrite_line). With the default " = " a new line is spaced like
     // the first assignment of the file, any other text is always written as it is.
     const char* separator = " = ";
+    // A changed line becomes key + separator + value, spelled as in the call; a new section gets no empty line.
+    bool rewrite_line = false;
     // For a file without a line end yet; nullptr: CRLF on Windows, LF elsewhere. An existing file keeps its own.
     const char* line_end = nullptr;
 };

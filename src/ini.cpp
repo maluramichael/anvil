@@ -258,11 +258,12 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
     }
     if (const auto found = find(section, key)) {
         std::string& line = lines_[found->line];
-        line = line.substr(0, found->value) + v;
+        line = (rules_.rewrite_line ? key + rules_.separator : line.substr(0, found->value)) + v;
         return true;
     }
     // A new key: after the last non-empty line of its section.
-    const std::string entry = key + separator_for(lines_, rules_.separator) + v;
+    const std::string separator = rules_.rewrite_line ? rules_.separator : separator_for(lines_, rules_.separator);
+    const std::string entry = key + separator + v;
     std::string current, name;
     bool have = section.empty();
     size_t at = 0;
@@ -274,7 +275,7 @@ bool IniFile::set(const std::string& section, const std::string& key, const std:
         if (header || !trim(lines_[i]).empty()) at = i + 1;
     }
     if (!have) {
-        if (!lines_.empty() && !trim(lines_.back()).empty()) lines_.emplace_back();
+        if (!rules_.rewrite_line && !lines_.empty() && !trim(lines_.back()).empty()) lines_.emplace_back();
         lines_.push_back("[" + section + "]");
         at = lines_.size();
     }

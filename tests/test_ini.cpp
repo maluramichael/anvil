@@ -124,6 +124,20 @@ RE_TEST(ini_rule_separator_and_line_end) {
     check(ini.text() == "b = 3\nc=4\n", "an existing file keeps its line end and its lines their spacing");
 }
 
+RE_TEST(ini_rule_rewrite_line) {
+    IniRules rules;
+    rules.rewrite_line = true;
+    IniFile ini(rules);
+    ini.parse("[a]\r\n  X=1\r\n\r\n[b]\r\n");
+    ini.set("a", "x", "2");
+    ini.set("a", "y", "3");
+    ini.set("c", "z", "4");
+    check(ini.text() == "[a]\r\nx = 2\r\ny = 3\r\n\r\n[b]\r\n[c]\r\nz = 4\r\n", "lines written anew, no empty line");
+    ini.parse("[DisPlay]\r\nWidth = 800\r\nwidth = 900\r\n");
+    ini.set("DISPLAY", "width", "1024");
+    check(ini.text() == "[DisPlay]\r\nwidth = 1024\r\nwidth = 900\r\n", "the key as called, the first line only");
+}
+
 // Without sections, CRLF: one set changes one line and nothing else.
 RE_TEST(ini_without_sections_keeps_bytes) {
     IniFile ini = parsed("// other\r\nwidth=800\r\nheight = 600\r\n");

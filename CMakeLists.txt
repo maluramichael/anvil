@@ -77,7 +77,7 @@
 #                  DirectSound (re/win32/audio_output.h) and game pads through XInput (re/win32/gamepad.h), only built when linked
 # Test frame: re_test_main(<target> <NAME> <data file> [data dir]) (src/test_main.cpp on Windows, src/test_main_posix.cpp elsewhere).
 cmake_minimum_required(VERSION 3.20)
-project(anvil VERSION 0.59.0 LANGUAGES CXX)
+project(anvil VERSION 0.60.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(ANVIL_IS_ROOT TRUE)
