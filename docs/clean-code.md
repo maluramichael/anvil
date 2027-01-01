@@ -1,6 +1,6 @@
 # Clean code: structure, names, comments
 
-For people and AI agents who work on the game rebuilds that use anvil. Mistakes that crash or leak are in
+For people and AI agents who work on the fan engines that use anvil. Mistakes that crash or leak are in
 [cpp-rules.md](cpp-rules.md), this file is about code that stays easy to read and to extend.
 
 One question decides most cases: **how much does somebody have to know to change this place safely?** Less is better.
@@ -61,7 +61,7 @@ passed in.
 An entity component system stores entities as ids, their data as plain components and the behaviour in systems. It is
 good for many objects in free combinations, for example a sandbox game with thousands of things.
 
-For the rebuilds the answer is almost always no. The old games have a few fixed kinds of objects and a fixed order of
+For our engines the answer is almost always no. The old games have a few fixed kinds of objects and a fixed order of
 updates that we have to match. An ECS adds a framework and makes that order harder to see. Take from it what helps
 anyway: plain data, behaviour in functions, composition, arrays of values for what is processed together. A real ECS only
 after a discussion, with a measurement or a need that cannot be met otherwise, and then an existing library.
@@ -129,7 +129,7 @@ to you. Texts that belong to the game itself keep their language.
 
 ## Sources
 
-Where they disagree, this file takes the side that fits rebuilds of old games.
+Where they disagree, this file takes the side that fits engines for old games.
 
 - Chains: [Law of Demeter](https://en.wikipedia.org/wiki/Law_of_Demeter), [message chains](https://refactoring.guru/smells/message-chains) and the opposite mistake, [middle man](https://refactoring.guru/smells/middle-man), Martin Fowler: [tell, don't ask](https://martinfowler.com/bliki/TellDontAsk.html) (he does not follow it strictly)
 - Managers: Jeff Atwood: [I shall call it SomethingManager](https://blog.codinghorror.com/i-shall-call-it-somethingmanager/), Robert Nystrom: [singleton](https://gameprogrammingpatterns.com/singleton.html) (the bullet example)

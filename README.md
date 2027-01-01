@@ -4,13 +4,17 @@
 [![Check out my page](https://malura.de/assets/badge/malura.svg)](https://malura.de/go/site?ref=anvil)
 [![Join the Discord](https://malura.de/assets/badge/discord.svg)](https://malura.de/go/discord?ref=anvil)
 
-Shared engine code for the `re-*` game rebuilds: logging, a small test framework, screen scaling, a timeline, input
+Shared code for the `re-*` projects, our unofficial fan-made engines for old games: logging, a small test framework, screen scaling, a timeline, input
 recording, video recording through ffmpeg, an in-game menu skeleton, a performance display, an SDL2 window and audio layer,
 sound output on DirectSound, a launcher core and its view, an installer, a Lua host for mods, a lobby server core and an opt-in anonymous match report.
 C++17, Apache-2.0.
 
-It is built for the rebuilds of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
+It is built for fan engines of old PC games, so it keeps the Windows XP target (Visual Studio 2022 with `v141_xp`,
 Win32) working, and builds the same code on Linux and macOS.
+
+anvil is an unofficial fan project like the engines that use it, not affiliated with or endorsed by the original developers
+or publishers of the games. All game names and trademarks belong to their owners. It is new C++ code and contains no game
+data; each engine reads the player's own copy of its game.
 
 The games that use it, what works in which one and what is planned: [roadmap of all games](https://github.com/maluramichael/re-games).
 
@@ -76,7 +80,7 @@ The games that use it, what works in which one and what is planned: [roadmap of 
 
 ## Rules for the code
 
-They hold for anvil and for the game rebuilds, for people and for AI agents: [50 C++ mistakes and how to avoid
+They hold for anvil and for the fan engines, for people and for AI agents: [50 C++ mistakes and how to avoid
 them](docs/cpp-rules.md) and [clean code](docs/clean-code.md) (structure, names, comments, language).
 
 ## Use it

@@ -1,6 +1,6 @@
 # C++ rules: 50 mistakes and how to avoid them
 
-For people and AI agents who work on the game rebuilds that use anvil. C++17, down to Windows XP. How to keep the
+For people and AI agents who work on the fan engines that use anvil. C++17, down to Windows XP. How to keep the
 structure clean is in [clean-code.md](clean-code.md). Each row: the mistake,
 what to write instead, and what finds it. "Review" means that no tool finds it reliably, so look for it yourself.
 
@@ -148,4 +148,4 @@ Do not silence a tool. If it is really wrong, `// NOLINT(check-name): reason` at
 - Tools: [MSVC ASan](https://learn.microsoft.com/en-us/cpp/sanitizers/asan), [CRT debug heap](https://learn.microsoft.com/en-us/cpp/c-runtime-library/find-memory-leaks-using-the-crt-library), [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html), [TSan](https://clang.llvm.org/docs/ThreadSanitizer.html), [LSan](https://clang.llvm.org/docs/LeakSanitizer.html), [libFuzzer](https://llvm.org/docs/LibFuzzer.html), [threadSafeInit](https://learn.microsoft.com/en-us/cpp/build/reference/zc-threadsafeinit-thread-safe-local-static-initialization), [lost devices](https://learn.microsoft.com/en-us/windows/win32/direct3d9/lost-devices)
 - Projects: [OpenMW](https://github.com/OpenMW/openmw/blob/master/CODESTYLE.md), [OpenTTD](https://github.com/OpenTTD/OpenTTD/blob/master/CONTRIBUTING.md), [DevilutionX](https://github.com/diasurgical/devilutionX/wiki/Code-Style)
 
-Rows without a source among these come from working on the rebuilds.
+Rows without a source among these come from working on the engines.

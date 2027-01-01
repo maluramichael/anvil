@@ -405,7 +405,7 @@ that the launcher closes right after Play. anvil ships one: [launcher-ui.md](lau
 
 ## Coverage of the existing launchers
 
-Taken from an inventory of twelve rebuilds: restta, sacredgold, silver, nfsu, gruntz, evermore, slavezero,
+Taken from an inventory of twelve fan engines: restta, sacredgold, silver, nfsu, gruntz, evermore, slavezero,
 funkflitzer, futurecop, startopia, freelancer (launchers) and roborumble (none yet).
 
 | Function | Core or hook | Used by |
