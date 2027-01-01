@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "audio_output_cases.h"
+#include "re/file.h"
 #include "re/perf.h"
 #include "re/sdl/audio_output.h"
 #include "re/sdl/window.h"
@@ -486,24 +487,49 @@ RE_TEST(sdl_window_present_dummy) {
 }
 
 RE_TEST(sdl_window_client_size) {
-    Env env(true);
-    re::sdl::Window w("anvil test", 320, 240);
-    w.set_client_size(500, 300);
-    w.pump_messages();
-    check(w.width() == 500 && w.height() == 300 && w.take_resized(), "the client area has the size asked for");
-    w.set_client_size(0, 300);
-    check(w.width() == 500, "an empty size is ignored");
-    w.set_mode(re::WindowMode::Borderless);
-    w.set_client_size(200, 100);
-    check(w.width() == 500, "no effect in full screen");
-    check(!w.minimized(), "never minimized in background mode");
-    w.set_title("other title");
-    check(std::string(SDL_GetWindowTitle(static_cast<SDL_Window*>(w.native_handle()))) == "other title", "new title");
+    const char* file = "sdl-client-size.ini";
+    check(re::remove_file(file), "start with no SDL placement");
+    re::WindowOptions options;
+    options.placement_file = file;
+    {
+        Env env(true);
+        re::sdl::Window w("anvil test", 320, 240, options);
+        w.set_client_size(500, 300);
+        w.pump_messages();
+        check(w.width() == 500 && w.height() == 300 && w.take_resized(), "the client area has the size asked for");
+        w.set_client_size(0, 300);
+        check(w.width() == 500, "an empty size is ignored");
+        w.set_mode(re::WindowMode::Borderless);
+        w.set_client_size(200, 100);
+        check(w.width() == 500, "no effect in full screen");
+        check(!w.minimized(), "never minimized in background mode");
+        w.set_title("other title");
+        check(std::string(SDL_GetWindowTitle(static_cast<SDL_Window*>(w.native_handle()))) == "other title",
+              "new title");
 
-    const re::Rect tile = {10, 20, 410, 320};
-    re::sdl::Window t("anvil tile", 640, 480, &tile);
-    t.set_client_size(200, 100);
-    check(t.width() == 400 && t.height() == 300, "a tile keeps its size");
+        const re::Rect tile = {10, 20, 410, 320};
+        re::sdl::Window t("anvil tile", 640, 480, &tile);
+        t.set_client_size(200, 100);
+        check(t.width() == 400 && t.height() == 300, "a tile keeps its size");
+    }
+    check(!re::WindowPlacementFile(file, true).saved(), "background SDL run saves nothing");
+
+    Env env(false);  // the dummy video driver still keeps this off the desktop
+    {
+        re::sdl::Window w("anvil test", 320, 240, options);
+        w.set_client_size(500, 300);
+        w.set_mode(re::WindowMode::Borderless);
+    }
+    {
+        re::sdl::Window w("anvil test", 320, 240, options);
+        check(w.width() == 500 && w.height() == 300, "SDL restarts at the last windowed size after fullscreen");
+    }
+    options.explicit_size = true;
+    {
+        re::sdl::Window w("anvil test", 320, 240, options);
+        check(w.width() == 320 && w.height() == 240, "SDL opens at the explicit startup size");
+    }
+    check(re::remove_file(file), "remove the SDL placement fixture");
 }
 
 RE_TEST(sdl_window_event_hook) {

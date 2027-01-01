@@ -84,6 +84,33 @@ int next_code_point(const char*& p) {
     return code;
 }
 
+// SDL desktop bounds, position and client size use the same units even on high-DPI screens. The drawable can
+// have more pixels, but a change in backing scale alone should not change the on-screen size.
+std::vector<WindowScreen> placement_screens(SDL_Window* window) {
+    int top = 0, left = 0, bottom = 0, right = 0;
+    SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+    std::vector<WindowScreen> screens;
+    const int count = SDL_GetNumVideoDisplays();
+    for (int i = 0; i < count; ++i) {
+        SDL_Rect work = {};
+        if (SDL_GetDisplayUsableBounds(i, &work) == 0)
+            screens.push_back({{work.x + left, work.y + top, work.x + work.w - right, work.y + work.h - bottom}});
+    }
+    return screens;
+}
+
+Rect window_bounds(SDL_Window* window) {
+    int x = 0, y = 0, w = 0, h = 0;
+    SDL_GetWindowPosition(window, &x, &y);
+    SDL_GetWindowSize(window, &w, &h);
+    return {x, y, x + w, y + h};
+}
+
+void apply_window_bounds(SDL_Window* window, const Rect& bounds) {
+    SDL_SetWindowSize(window, bounds.right - bounds.left, bounds.bottom - bounds.top);
+    SDL_SetWindowPosition(window, bounds.left, bounds.top);
+}
+
 class VideoRef {
 public:
     explicit VideoRef(bool background) { init_video(background); }
@@ -104,12 +131,13 @@ Window::Window(const std::string& title, int client_w, int client_h, const Windo
     : events_wanted_(options.events),
       background_(background),
       hidden_(background || !options.visible),
+      placement_(options.placement_file, !hidden_ && !options.tile),
       alt_enter_switches_(options.alt_enter_switches) {
     init_video(hidden_);
     const re::Rect* tile = options.tile;
     tiled_ = tile != nullptr;
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (hidden_) flags |= SDL_WINDOW_HIDDEN;
+    if (hidden_ || placement_.enabled()) flags |= SDL_WINDOW_HIDDEN;
     if (gl) {
         flags |= SDL_WINDOW_OPENGL;
         request_gl(*gl);  // SDL picks the pixel format with the window, so before it is created
@@ -122,6 +150,15 @@ Window::Window(const std::string& title, int client_w, int client_h, const Windo
         const std::string error = SDL_GetError();
         SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
         throw std::runtime_error("Could not create the window: " + error);
+    }
+    if (const auto saved = placement_.saved()) {
+        const auto screens = placement_screens(sdl_window(window_));
+        const auto restored =
+            restore_window_placement(*saved, screens, options.explicit_size ? Rect{0, 0, w, h} : Rect{});
+        if (restored.bounds.right > restored.bounds.left) {
+            apply_window_bounds(sdl_window(window_), restored.bounds);
+            windowed_placement_ = restored;
+        }
     }
     // SDL2 switches text input on with the video system, so macOS treats the window as a text field and shows the
     // accent popup when a key is held. Off until set_text_input(true), as text_input_ says.
@@ -147,6 +184,7 @@ Window::Window(const std::string& title, int client_w, int client_h, const Windo
     renderer_ = SDL_CreateRenderer(win, -1, background_ ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
     if (!renderer_) renderer_ = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!renderer_) throw std::runtime_error(std::string("Could not create the renderer: ") + SDL_GetError());
+    show_with_placement();
     update_size();
     resized_ = false;  // the first size is no change
 }
@@ -157,11 +195,34 @@ Window::Window(const std::string& title, int client_w, int client_h, const GlCon
     if (!gl_context_) throw std::runtime_error(std::string("Could not create the OpenGL context: ") + SDL_GetError());
     make_current();
     set_vsync(gl.vsync);
+    show_with_placement();
     update_size();
     resized_ = false;  // the first size is no change
 }
 
+void Window::show_with_placement() {
+    if (!placement_.enabled()) return;
+    SDL_Window* win = sdl_window(window_);
+    SDL_ShowWindow(win);
+    windowed_placement_.bounds = window_bounds(win);
+    if (windowed_placement_.maximized) SDL_MaximizeWindow(win);
+}
+
+void Window::remember_placement() {
+    if (!placement_.enabled() || mode_ != WindowMode::Windowed) return;
+    SDL_Window* win = sdl_window(window_);
+    const Uint32 flags = SDL_GetWindowFlags(win);
+    if (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIDDEN)) return;
+    if (!(flags & SDL_WINDOW_MINIMIZED)) {
+        windowed_placement_.maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+        if (!windowed_placement_.maximized) windowed_placement_.bounds = window_bounds(win);
+    }
+    placement_.remember(windowed_placement_, mode_);
+}
+
 Window::~Window() {
+    if (window_) remember_placement();
+    if (!placement_.save()) std::fputs("Could not save game window placement\n", stderr);
     release_mouse();
     if (overlay_tex_) SDL_DestroyTexture(sdl_texture(overlay_tex_));
     if (backdrop_tex_) SDL_DestroyTexture(sdl_texture(backdrop_tex_));
@@ -187,6 +248,7 @@ int Window::fitting_scale(int src_w, int src_h, const char* background_env) {
 bool Window::pump_messages() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) handle_event(&e);
+    remember_placement();
     // SDL reports the close button of the last window twice (window event and SDL_QUIT): one question for both.
     if (std::exchange(close_requested_, false) && (!close_query_ || close_query_())) closed_ = true;
     // Hide the pointer when the game draws its own.
@@ -522,6 +584,7 @@ void Window::set_mode(WindowMode m) {
     if (m == mode_) return;
     release_mouse();
     const bool was_windowed = mode_ == WindowMode::Windowed;
+    if (was_windowed) remember_placement();
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
     exclusive_w_ = exclusive_h_ = 0;  // no display mode switch: "exclusive" is borderless at desktop size
@@ -532,13 +595,19 @@ void Window::set_mode(WindowMode m) {
         SDL_GetWindowSize(win, &windowed_w_, &windowed_h_);
     }
     SDL_SetWindowFullscreen(win, m == WindowMode::Windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-    if (m == WindowMode::Windowed) {
+    if (m == WindowMode::Windowed && placement_.enabled() && windowed_placement_.maximized) {
+        if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED)) {
+            apply_window_bounds(win, windowed_placement_.bounds);
+            SDL_MaximizeWindow(win);
+        }
+    } else if (m == WindowMode::Windowed) {
         // sdl2-compat on macOS goes back to the size the window was created with, not to the last one.
         int w = 0, h = 0;
         SDL_GetWindowSize(win, &w, &h);
-        if (w != windowed_w_ || h != windowed_h_) {
-            SDL_SetWindowSize(win, windowed_w_, windowed_h_);
-            SDL_SetWindowPosition(win, windowed_x_, windowed_y_);
+        if (placement_.enabled()) {
+            apply_window_bounds(win, windowed_placement_.bounds);
+        } else if (w != windowed_w_ || h != windowed_h_) {
+            apply_window_bounds(win, {windowed_x_, windowed_y_, windowed_x_ + windowed_w_, windowed_y_ + windowed_h_});
         }
     }
     update_size();

@@ -40,6 +40,7 @@ add_executable(anvil_test
   test_utf8.cpp
   test_video_recorder.cpp
   test_viewport.cpp
+  test_window_placement.cpp
   test_wave.cpp
   test_wire.cpp)
 target_link_libraries(anvil_test PRIVATE

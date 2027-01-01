@@ -9,6 +9,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <tuple>
@@ -80,6 +81,42 @@ HMONITOR primary_monitor() {
 HMONITOR monitor_of(const re::Rect& rect) {
     const RECT r = to_win(rect);
     return MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
+}
+
+int placement_dpi(HMONITOR monitor) {
+    // Match the desktop coordinate space of the process. The API returns system DPI for anvil's system-aware
+    // windows and monitor DPI for a game declared per-monitor aware. Load it dynamically for XP.
+    constexpr DWORD kSearchSystem32 = 0x00000800;  // LOAD_LIBRARY_SEARCH_SYSTEM32
+    if (const HMODULE shcore = LoadLibraryExW(L"shcore.dll", nullptr, kSearchSystem32)) {
+        using GetMonitorDpi = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+        auto* const address = reinterpret_cast<void*>(GetProcAddress(shcore, "GetDpiForMonitor"));
+        UINT x = 0, y = 0;
+        constexpr int kEffectiveDpi = 0;
+        const bool ok = address && SUCCEEDED(reinterpret_cast<GetMonitorDpi>(address)(monitor, kEffectiveDpi, &x, &y));
+        FreeLibrary(shcore);
+        if (ok && x > 0) return int(x);
+    }
+    const HDC screen = GetDC(nullptr);
+    if (!screen) return 96;
+    const int dpi = GetDeviceCaps(screen, LOGPIXELSX);
+    ReleaseDC(nullptr, screen);
+    return dpi > 0 ? dpi : 96;
+}
+
+std::vector<WindowScreen> placement_screens() {
+    std::vector<WindowScreen> screens;
+    const auto visit = [](HMONITOR monitor, HDC, RECT*, LPARAM param) -> BOOL {
+        auto& result = *reinterpret_cast<std::vector<WindowScreen>*>(param);
+        const MONITORINFO info = monitor_info(monitor);
+        const WindowScreen screen{from_win(info.rcWork), placement_dpi(monitor)};
+        if (info.dwFlags & MONITORINFOF_PRIMARY)
+            result.insert(result.begin(), screen);
+        else
+            result.push_back(screen);
+        return TRUE;
+    };
+    EnumDisplayMonitors(nullptr, nullptr, visit, reinterpret_cast<LPARAM>(&screens));
+    return screens;
 }
 
 LONG change_display(const wchar_t* device, DEVMODEW* mode, DWORD flags) {
@@ -249,6 +286,7 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
                   re::background_mode(options.background_env ? options.background_env : "ANVIL_BACKGROUND")),
       hidden_(background_ || !options.visible),
       tiled_(options.tile != nullptr),
+      placement_(options.placement_file, !hidden_ && !tiled_),
       oversize_(options.oversize),
       renderer_exclusive_(options.renderer_exclusive),
       content_w_(client_w),
@@ -260,6 +298,14 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
     const wchar_t* const class_name = gl ? kGlClassName : kClassName;
     WindowProcedure::register_class(class_name, gl ? CS_OWNDC : 0);
     windowed_rect_ = options.tile ? *options.tile : centered(primary_monitor(), client_w, client_h);
+    if (const auto saved = placement_.saved()) {
+        const auto restored =
+            restore_window_placement(*saved, placement_screens(), options.explicit_size ? windowed_rect_ : Rect{});
+        if (restored.bounds.right > restored.bounds.left) {
+            windowed_rect_ = restored.bounds;
+            windowed_maximized_ = restored.maximized;
+        }
+    }
     const int w = windowed_rect_.right - windowed_rect_.left, h = windowed_rect_.bottom - windowed_rect_.top;
     // Background mode: outside all screens from the start, moving it there later would be seen.
     const int x = background_ ? re::kBackgroundPos : windowed_rect_.left;
@@ -293,7 +339,7 @@ void Window::show(const WindowOptions& options) {
     } else if (options.visible && tiled_) {
         SetWindowPos(handle_, HWND_NOTOPMOST, 0, 0, 0, 0, kShowInactive);
     } else if (options.visible) {
-        ShowWindow(handle_, SW_SHOWNORMAL);
+        ShowWindow(handle_, windowed_maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     }
     RECT client = {};
     GetClientRect(handle_, &client);
@@ -301,7 +347,29 @@ void Window::show(const WindowOptions& options) {
     resized_ = false;  // the first size is no change
 }
 
+void Window::remember_placement() {
+    if (!placement_.enabled() || !handle_ || mode_ != WindowMode::Windowed) return;
+    WINDOWPLACEMENT place = {};
+    place.length = sizeof(place);
+    if (!GetWindowPlacement(handle_, &place)) return;
+    const HMONITOR monitor = MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST);
+    RECT normal = {};
+    if (IsIconic(handle_) || IsZoomed(handle_)) {
+        // GetWindowPlacement reports workspace coordinates for this style. Use desktop coordinates in the file
+        // so moving the taskbar or restoring with CreateWindowExW does not offset the saved position.
+        normal = place.rcNormalPosition;
+        const auto info = monitor_info(monitor);
+        OffsetRect(&normal, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
+    } else if (!GetWindowRect(handle_, &normal)) {
+        return;
+    }
+    const bool maximized = IsIconic(handle_) ? placement_maximized_ : IsZoomed(handle_) != FALSE;
+    placement_.remember({from_win(normal), placement_dpi(monitor), maximized}, mode_);
+}
+
 Window::~Window() {
+    remember_placement();
+    if (!placement_.save()) std::fputs("Could not save game window placement\n", stderr);
     release_mouse();
     restore_display();
     destroy_gl();
@@ -392,7 +460,7 @@ std::intptr_t Window::process(unsigned msg, std::uintptr_t wparam, std::intptr_t
             if (wparam == SIZE_MINIMIZED)
                 release_input();
             else
-                on_size(LOWORD(lparam), HIWORD(lparam));
+                on_size(LOWORD(lparam), HIWORD(lparam), wparam == SIZE_MAXIMIZED);
             return 0;
         case WM_ERASEBKGND:
             if (paint_ || gl_context_) return 1;  // the game covers the whole client area
@@ -513,7 +581,8 @@ void Window::add_event(WindowEvent event) {
     events_.push_back(event);
 }
 
-void Window::on_size(int w, int h) {
+void Window::on_size(int w, int h, bool maximized) {
+    if (mode_ == WindowMode::Windowed) placement_maximized_ = maximized;
     if (paint_) InvalidateRect(handle_, nullptr, FALSE);  // the whole picture changes, not only the new strip
     if (w <= 0 || h <= 0 || (w == width_ && h == height_)) return;
     width_ = w, height_ = h;
@@ -851,6 +920,7 @@ void Window::set_mode(WindowMode m) {
     if (m == mode_ || tiled_) return;
     release_mouse();
     const bool was_windowed = mode_ == WindowMode::Windowed;
+    if (was_windowed) remember_placement();
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
     if (hidden_) return;  // only record it

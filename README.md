@@ -90,6 +90,13 @@ target_link_libraries(mygame PRIVATE anvil::core)
 
 To develop against a local checkout without changing the tag: `-DFETCHCONTENT_SOURCE_DIR_ANVIL=<path to anvil>`.
 
+Win32 and SDL game windows can remember their normal size, position, and maximized state between runs. Set
+`re::WindowOptions::placement_file` to an INI path in the game's writable settings directory and keep it separate
+from settings the game rewrites from memory. Set `explicit_size` when the constructor size comes from the launcher
+or command line. In that case the saved position still applies and the supplied size opens unmaximized.
+Background, hidden, and tiled windows skip placement persistence. Fullscreen leaves the last windowed placement
+available for the next run. On SDL, restoring a position depends on the window manager accepting placement requests.
+
 Test programs use `re_test_main(<target> <NAME> <data file> [data dir])`, which attaches the Windows frame
 (`src/test_main.cpp`) or the POSIX one (`src/test_main_posix.cpp`).
 `<test> [data dir] [filter]` runs the cases whose name contains the filter, `=name` exactly one, and prints the time of

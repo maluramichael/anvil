@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "re/vk.h"
+#include "re/window_placement.h"
 #include "re/window_types.h"
 
 struct SDL_Window;
@@ -196,6 +197,8 @@ private:
     void add_event(WindowEvent event, int sdl_modifiers);
     void add_control_code(int virtual_key);  // Text event of Backspace, Tab, Enter, Esc
     void client_pixels(int point_x, int point_y, int& x, int& y) const;
+    void show_with_placement();
+    void remember_placement();
     void update_size();  // width_, height_ in real pixels
     void release_mouse();
     void update_clip();
@@ -240,6 +243,8 @@ private:
     std::string text_;
     bool resized_ = false;
     bool tiled_ = false;
+    WindowPlacementFile placement_;
+    WindowPlacement windowed_placement_ = {};
 
     WindowMode mode_ = WindowMode::Windowed;
     WindowMode fullscreen_kind_ = WindowMode::Borderless;

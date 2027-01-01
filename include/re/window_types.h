@@ -56,6 +56,11 @@ struct WindowOptions {
     bool events = false;              // fill take_events()
     bool oversize = false;            // the client area may be larger than the monitor (4K pictures). No effect where
                                       // the system refuses it; SDL never limits the size itself
+    // Opt in with an INI path. Hidden, background and tiled windows skip placement persistence.
+    const char* placement_file = nullptr;
+    // True if the constructor size came from the launcher or command line. It takes precedence over the stored
+    // size and maximized state. The saved position is still used when possible.
+    bool explicit_size = false;
 };
 
 // OpenGL context of a window whose game draws itself.

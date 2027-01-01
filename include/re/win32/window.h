@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "re/vk.h"
+#include "re/window_placement.h"
 #include "re/window_types.h"
 
 struct HWND__;  // NOLINT(bugprone-reserved-identifier): the name <windows.h> gives it
@@ -202,7 +203,7 @@ private:
     void on_char(int utf16, bool repeat);
     void on_mouse_move(int x, int y);
     void on_button(int vk, bool down, int x, int y);
-    void on_size(int w, int h);
+    void on_size(int w, int h, bool maximized);
     void on_focus();
     void on_program_active(bool active);
     void release_keys();   // a menu or a dragged frame takes the keyboard: KeyUp for every held key
@@ -216,6 +217,7 @@ private:
     bool changes_display() const;
     void switch_display();
     void restore_display();
+    void remember_placement();
 
     HWND__* handle_ = nullptr;
     void* icon_ = nullptr;   // HICON of set_icon()
@@ -231,6 +233,8 @@ private:
     bool offscreen_ = false;
     bool revealed_ = false;  // a background window that was called onto the screen
     bool tiled_ = false;
+    WindowPlacementFile placement_;
+    bool placement_maximized_ = false;  // the last windowed show state before minimization
     bool oversize_ = false;
     bool renderer_exclusive_ = false;
     bool close_requested_ = false;

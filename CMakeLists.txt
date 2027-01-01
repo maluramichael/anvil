@@ -135,7 +135,8 @@ add_library(re_common STATIC
   src/sha256.cpp
   src/user_dir.cpp
   src/video_recorder.cpp
-  src/viewport.cpp)
+  src/viewport.cpp
+  src/window_placement.cpp)
 # MappedFile and RandomAccessFile of re/file.h.
 if(WIN32)
   target_sources(re_common PRIVATE src/file_map_win32.cpp)
