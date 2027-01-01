@@ -235,6 +235,63 @@ RE_TEST(mixer_clip_start_offset) {
     check(m.play(clip, p) != 0 && left_of(render(m, 1))[0] == 100, "a huge looping offset wraps before conversion");
 }
 
+RE_TEST(mixer_clip_and_stream_speed) {
+    const std::vector<int16_t> samples = {100, 200, 300, 400, 500, 600, 700, 800};
+    for (const bool stream : {false, true}) {
+        Mixer m;
+        SoundParams p;
+        p.speed = 2.0;
+        const auto play = [&] {
+            return stream ? m.play(make_stream(44100, 1, samples), p) : m.play(make_clip(44100, 1, samples), p);
+        };
+        const SoundHandle fast = play();
+        check(left_of(render(m, 2)) == std::vector<int16_t>({100, 300}), "2x starts with a two-frame step");
+        m.set_speed(fast, 0.5);
+        check(left_of(render(m, 4)) == std::vector<int16_t>({500, 550, 600, 650}),
+              "changing to half speed keeps the source cursor");
+        m.stop(fast);
+
+        p.speed = 0.5;
+        const SoundHandle slow = play();
+        check(left_of(render(m, 2)) == std::vector<int16_t>({100, 150}), "half speed starts with a half-frame step");
+        m.set_speed(slow, 2.0);
+        check(left_of(render(m, 2)) == std::vector<int16_t>({200, 400}), "changing to double speed keeps the cursor");
+    }
+}
+
+RE_TEST(mixer_speed_across_intro) {
+    Mixer m;
+    SoundParams p;
+    p.speed = 0.5;
+    p.loop = true;
+    const SoundHandle h = m.play(make_stream(44100, 1, {10, 20, 30}), make_stream(22050, 1, {100, 200, 300}), p);
+    check(left_of(render(m, 1)) == std::vector<int16_t>({10}), "the intro starts at the requested speed");
+    m.set_speed(h, 2.0);
+    check(left_of(render(m, 5)) == std::vector<int16_t>({15, 30, 175, 275, 150}),
+          "the changed speed and fractional transition carry into the next source and its loop");
+}
+
+RE_TEST(mixer_invalid_speed) {
+    const auto clip = make_clip(44100, 1, {10, 20, 30, 40});
+    for (double invalid :
+         {0.0, -2.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        Mixer m;
+        SoundParams p;
+        p.speed = invalid;
+        const SoundHandle h = m.play(clip, p);
+        check(left_of(render(m, 2)) == std::vector<int16_t>({10, 20}), "an invalid initial speed uses unit speed");
+        m.set_speed(h, 2.0);
+        m.set_speed(h, invalid);
+        check(left_of(render(m, 2)) == std::vector<int16_t>({30, 40}) && !m.playing(h),
+              "an invalid live speed resets to unit speed");
+    }
+    Mixer m;
+    SoundParams p;
+    p.speed = (std::numeric_limits<double>::max)();
+    m.play(make_stream(44100, 1, {10, 20}), p);
+    check(left_of(render(m, 2)) == std::vector<int16_t>({10, 0}), "a huge speed crosses the end safely");
+}
+
 RE_TEST(mixer_sum) {
     {
         Mixer m;

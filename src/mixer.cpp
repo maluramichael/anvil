@@ -16,6 +16,17 @@ namespace re {
 namespace {
 
 constexpr uint64_t kFrame = uint64_t(1) << 32;
+constexpr uint64_t kMaxVariableStep = 4096 * kFrame;
+
+double valid_speed(double speed) {
+    return speed > 0.0 && std::isfinite(speed) ? speed : 1.0;
+}
+
+uint64_t convert_step_remainder(uint64_t rest, uint32_t from_rate, uint32_t to_rate) {
+    if (rest <= UINT64_MAX / to_rate) return rest * to_rate / from_rate;
+    // Extreme rates can overflow the product. Bound the number of frames a streaming decoder has to skip.
+    return uint64_t((std::min)(double(kMaxVariableStep), double(rest) * to_rate / from_rate));
+}
 
 // Returns false for a non-looping clip that would start at or beyond its end.
 bool clip_start(const SoundClip& clip, const SoundParams& params, uint64_t& pos) {
@@ -145,12 +156,19 @@ const Mixer::Voice* Mixer::find(SoundHandle h) const {
     return nullptr;
 }
 
+uint64_t Mixer::step_of(uint32_t rate, double speed) const {
+    if (speed == 1.0) return (uint64_t(rate) << 32) / config_.rate;
+    const double step = double(rate) / config_.rate * speed * double(kFrame);
+    return uint64_t((std::max)(1.0, (std::min)(step, double(kMaxVariableStep))));
+}
+
 SoundHandle Mixer::play(std::shared_ptr<const SoundClip> clip, const SoundParams& params) {
     if (!clip || clip->frames() == 0 || clip->rate == 0 || clip->channels > 2 || !has_category(params.category))
         return 0;
     Voice v;
     if (clip->frames() > UINT32_MAX || !clip_start(*clip, params, v.pos)) return 0;
-    v.step = step_of(clip->rate);
+    v.speed = valid_speed(params.speed);
+    v.step = step_of(clip->rate, v.speed);
     Streams gone;
     const LockGuard guard(lock_);
     if (once_per_frame_ && !params.loop && has_bit(config_.once_per_frame, params.category)) {
@@ -170,7 +188,8 @@ SoundHandle Mixer::play(std::shared_ptr<PcmSource> intro, std::shared_ptr<PcmSou
     if (!intro || !usable(*intro) || intro->ended() || !has_category(params.category)) return 0;
     if (then && !usable(*then)) return 0;
     Voice v;
-    v.step = step_of(intro->rate());
+    v.speed = valid_speed(params.speed);
+    v.step = step_of(intro->rate(), v.speed);
     v.stream = std::make_unique<Stream>(std::move(intro));
     if (then && !then->ended()) v.stream->next = std::make_unique<Stream>(std::move(then));
     Streams gone;
@@ -263,6 +282,14 @@ void Mixer::set_gains(SoundHandle h, float left, float right) {
     }
 }
 
+void Mixer::set_speed(SoundHandle h, double factor) {
+    const LockGuard guard(lock_);
+    if (Voice* v = find(h)) {
+        v->speed = valid_speed(factor);
+        v->step = step_of(v->stream ? v->stream->rate() : v->clip->rate, v->speed);
+    }
+}
+
 int Mixer::position_ms(SoundHandle h) const {
     const LockGuard guard(lock_);
     const Voice* v = h ? find(h) : nullptr;
@@ -331,6 +358,12 @@ bool Mixer::mix_voice(Voice& v, size_t frames) {
         const float r = ch == 2 ? pa[1] + (pb[1] - pa[1]) * t : l;
         mix_[i * 2] += l * gain.left;
         mix_[i * 2 + 1] += r * gain.right;
+        if (v.step > UINT64_MAX - v.pos) {
+            if (!v.loop) return false;
+            // NOLINTNEXTLINE(clang-analyzer-core.DivideZero): play() refuses empty clips, end is never 0.
+            v.pos = (v.step - (end - v.pos)) % end;
+            continue;
+        }
         v.pos += v.step;
     }
     return v.pos < end || v.loop;
@@ -346,8 +379,8 @@ bool Mixer::mix_stream(Voice& v, size_t frames, Streams& gone) {
             const uint64_t rest = v.pos - (uint64_t(v.stream->count()) << 32);
             v.stream->report(v.pos);
             std::unique_ptr<Stream> next = std::move(v.stream->next);
-            v.pos = rest * next->rate() / v.stream->rate();
-            v.step = step_of(next->rate());
+            v.pos = convert_step_remainder(rest, v.stream->rate(), next->rate());
+            v.step = step_of(next->rate(), v.speed);
             take_stream(v, gone);
             v.stream = std::move(next);
             supply = v.stream->fill(v.pos, v.loop);

@@ -38,6 +38,7 @@ struct SoundParams {
     float pan = 0.0f;            // -1 left .. 0 middle .. 1 right
     bool loop = false;           // play in a circle until stop()
     double start_seconds = 0.0;  // clips only; negative or non-finite values start at zero
+    double speed = 1.0;          // clips and sources; see set_speed
 };
 
 // Sound that is read while it plays, signed 16 bit, interleaved. A source belongs to one voice at a time. After play()
@@ -123,6 +124,9 @@ public:
     // Gain per channel, replaces volume and pan of that voice until the next set_volume or set_pan. Category and master
     // volume still apply.
     void set_gains(SoundHandle h, float left, float right);
+    // Changes the playback rate without moving the cursor. 1 uses the source rate, 2 plays twice as fast. Non-positive
+    // and non-finite factors use 1. Other factors advance by 2^-32 to 4096 source frames per output frame.
+    void set_speed(SoundHandle h, double factor);
     // How far the sound is mixed, in ms from its start; -1 if the handle is gone. A source counts from play() or from
     // the start of the current round of its loop, `then` from its own start.
     int position_ms(SoundHandle h) const;
@@ -157,6 +161,7 @@ private:
         std::unique_ptr<Stream> stream;
         uint64_t pos = 0;   // read position in source frames, fixed point 32.32; a stream: from the start of its buffer
         uint64_t step = 0;  // advance per output frame, fixed point 32.32
+        double speed = 1.0;
         float volume = 1, pan = 0;
         bool loop = false;
         bool direct = false;  // set_gains: left and right replace volume and pan
@@ -169,7 +174,7 @@ private:
         float left, right;
     };
     Gains gains_of(const Voice& v) const;
-    uint64_t step_of(uint32_t rate) const { return (uint64_t(rate) << 32) / config_.rate; }
+    uint64_t step_of(uint32_t rate, double speed) const;
     // The new voice gets a handle, or 0 when all are used. Like all functions with `gone` this runs under the lock and
     // puts the streams that are over there: the caller frees them after the lock, that may close a file or a codec.
     SoundHandle add(Voice v, const SoundParams& params, Streams& gone);
