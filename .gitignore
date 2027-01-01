@@ -6,3 +6,4 @@ build-*/
 test-results.json
 test-temp/
 graphify-out/
+__pycache__/
