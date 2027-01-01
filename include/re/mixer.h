@@ -5,7 +5,9 @@
 // to a category with its own volume; what a category means belongs to the game. Short sounds are clips in memory, long
 // ones come piece by piece from a PcmSource: a WAV file (WaveStream), sound that another thread hands over (PcmFeed in
 // re/pcm_feed.h) or the game's own decoder. It needs no device: re::sdl::AudioOutput or the game's own output pulls
-// render(), tests mix into a buffer. All public calls are thread safe. Link anvil::audio.
+// render(), tests mix into a buffer. Voices can run at different speeds, pause independently and report their
+// fractional source position. A mix hook can process the stereo sum and an optional mono send before master volume.
+// All public calls are thread safe. Link anvil::audio.
 #pragma once
 #include <cstddef>
 #include <cstdint>

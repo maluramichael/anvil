@@ -56,7 +56,7 @@ The games that use it, what works in which one and what is planned: [roadmap of 
 |  | `re/window_types.h` (window modes and options, `GlConfig` for an OpenGL context, input events, display modes; no SDL, no `<windows.h>`) |
 |  | `re/wire.h` (`re::net::WireWriter`, `WireReader`, `clean_name`: bytes of network datagrams, never throws) |
 | `anvil::audio` | `re/wave.h` (WAV with PCM and IMA ADPCM, mono or stereo: `WaveInfo`, streaming `WaveDecoder`, `decode_wave`, `encode_wav`, one `ImaState` for every ADPCM container) |
-|  | `re/mixer.h` (software mixer: many clips and streams at once to 16 bit stereo; a stream is any `PcmSource`, for a WAV file `WaveStream`, on request with an intro before the loop; volume, pan, loop, categories with their own volume, voice limit, peaks; no device needed) |
+|  | `re/mixer.h` (software mixer for clips and `PcmSource` streams with optional intros, per-voice controls, category volumes, voice limits, peaks and a mix hook; no device needed) |
 |  | `re/pcm_feed.h` (`PcmFeed`: a stream that another thread fills, such as the sound of a film; counts what was played and every gap) |
 | `anvil::text` | `re/system_font.h` (`re::SystemFont`: text in a font of the system, width and coverage pixel by pixel). Windows (GDI), macOS (Core Text) and Linux (fontconfig and FreeType), `-DANVIL_TEXT=ON`. |
 | `anvil::video` | `re/smacker.h` (Smacker films, SMK2 and SMK4: `parse_smacker_header`, `SmackerDecoder` frame by frame with ring frame, 8 bit indices and a palette; sound of up to seven tracks as 16 bit PCM, per frame through a callback or a whole track with `decode_audio`; `find_smacker_movies` for several films in one file) |
@@ -106,6 +106,19 @@ each case and the slowest at the end. `<test> --list` prints the names, for a ru
 
 The lobby server also builds without CMake: compile `src/lobby_server.cpp` with `-I<anvil>/include` and link
 statically (`-static`, `-pthread` not needed on musl).
+
+### Mixer voice controls
+
+- `SoundParams::start_seconds` starts a clip partway through. A looping clip wraps the offset. A non-looping clip
+  returns handle `0` at or past its end. Negative and non-finite offsets start at zero.
+- `SoundParams::speed` and `Mixer::set_speed(handle, factor)` work on clips and streams. `1.0` plays at the source rate,
+  `2.0` plays twice as fast, and the factor carries across an intro. Non-positive and non-finite factors use `1.0`.
+- `Mixer::set_paused(handle, paused)` keeps the voice registered and its cursor stationary. Category hold is independent.
+  `Mixer::position_frames(handle)` reports fractional source frames within the current part or loop round, or `-1` for
+  a missing handle.
+- `Mixer::set_mix_hook` receives the mutable stereo sum and a read-only mono buffer for `SoundParams::send` voices before
+  master volume and 16-bit clipping. The hook runs under the mixer lock on every render, including silent blocks, and
+  must not call the mixer or throw. Pass an empty hook to disable it.
 
 ## Build and test
 
