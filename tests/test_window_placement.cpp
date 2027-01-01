@@ -31,6 +31,7 @@ RE_TEST(game_window_placement) {
     const auto normal = restarted.saved();
     check(normal && matches(normal->bounds, -1100, 100, -500, 500) && normal->dpi == 96 && normal->maximized,
           "round trip uses the windowed state, even when quitting fullscreen");
+    if (!normal) return;
 
     const re::WindowScreen primary{{0, 40, 1000, 740}, 144};
     const re::WindowScreen external{{-1280, 0, 0, 720}, 96};

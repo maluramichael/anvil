@@ -239,6 +239,10 @@ add_library(anvil::mpeg1 ALIAS re_mpeg1)
 target_include_directories(re_mpeg1 PUBLIC include)
 target_include_directories(re_mpeg1 SYSTEM PRIVATE third_party)
 anvil_warnings(re_mpeg1)
+if(MSVC)
+  # v141 reports C4706 in pl_mpeg.h although src/mpeg1.cpp includes it at warning level 0.
+  target_compile_options(re_mpeg1 PRIVATE /wd4706)
+endif()
 
 # WAV files (re/wave.h), the software mixer (re/mixer.h) and sound from another thread for it (re/pcm_feed.h):
 # target_link_libraries(<target> PRIVATE anvil::audio). No system library.
