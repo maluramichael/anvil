@@ -196,6 +196,36 @@ RE_TEST(menu_types_numbers_and_clamps) {
           "negative Zahl bei negativem Minimum");
 }
 
+RE_TEST(menu_number_row_wraps) {
+    std::vector<m::Entry> list = {
+        {"map", "cheats", m::Kind::Number, nullptr, nullptr, 0, 0, 126, 1},
+        {"tens", "cheats", m::Kind::Number, nullptr, nullptr, 0, 0, 10, 5},
+        {"volume", "cheats", m::Kind::Number, nullptr, nullptr, 0, 0, 10, 5},
+    };
+    list[0].wrap = list[1].wrap = true;
+    m::Menu menu(list, hooks());
+    menu.open();
+    menu.nav(m::Nav::Left);
+    check(menu.value("map") == 126, "below min gives max");
+    menu.nav(m::Nav::Right);
+    check(menu.value("map") == 0, "past max gives min");
+    menu.nav(m::Nav::Left);
+    menu.nav(m::Nav::Activate);
+    check(menu.value("map") == 0, "Activate wraps too");
+    check(menu.type('9') && menu.type('9') && menu.type('9') && menu.commit() && menu.value("map") == 126,
+          "a typed number is clamped");
+    menu.nav(m::Nav::Down);
+    menu.nav(m::Nav::Left);
+    check(menu.value("tens") == 10, "step 5: 0 left gives 10");
+    menu.nav(m::Nav::Right);
+    check(menu.value("tens") == 0, "step 5: 10 right gives 0");
+    menu.nav(m::Nav::Down);
+    menu.nav(m::Nav::Left);
+    check(menu.value("volume") == 0, "without wrap it stops at min");
+    for (int i = 0; i < 3; ++i) menu.nav(m::Nav::Right);
+    check(menu.value("volume") == 10, "without wrap it stops at max");
+}
+
 RE_TEST(menu_layout_and_hit_share_the_drawing_geometry) {
     m::Hooks h = hooks();
     h.hint = [](std::string_view id) { return std::string(id) == "scaling" ? "hint" : ""; };

@@ -49,6 +49,7 @@ struct Entry {
     std::string_view key_set = {};  // independent bindings, for example those of player two
     const char* title = nullptr;    // default label for a shared row
     const char* help = nullptr;     // default hint, up to two lines
+    bool wrap = false;              // Number: one step past an end goes to the other end
 };
 
 // Ini of the game. Unknown keys must be kept when writing.
@@ -708,7 +709,10 @@ private:
         } else if (e.kind == Kind::Choice) {  // wrap around
             change(e, (value(e.id) + dir + e.max + 1) % (e.max + 1));
         } else {
-            change(e, value(e.id) + dir * e.step);
+            int next = value(e.id) + dir * e.step;
+            if (e.wrap && next > e.max) next = e.min;
+            if (e.wrap && next < e.min) next = e.max;
+            change(e, next);
         }
     }
     int parse(const Entry& e, const std::string& s) const {
