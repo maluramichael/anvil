@@ -173,13 +173,17 @@ constexpr uint8_t kDistExtra[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5, 
 
 // The functions below return nullptr or what is wrong with the input.
 
-// Makes out at least need bytes long and at most limit (need <= limit). It first takes the capacity reserved for the
-// expected size, then doubles: a size per symbol would cost a check and a push_back for every byte. The small start
-// keeps a short result without a size hint from holding much more memory than it needs.
+// Makes out at least need bytes long and at most limit (need <= limit), in steps of half its length: a size per symbol
+// would cost a check and a push_back for every byte. Inside the capacity reserved for the expected size the steps
+// touch only a little more than the output, beyond it the new capacity is set exactly, not doubled by resize: on a
+// 32-bit system the memory for a stream of hundreds of megabytes is short. The small start keeps a short result
+// without a size hint from holding much more memory than it needs.
 void grow(std::vector<uint8_t>& out, size_t need, size_t limit) {
     constexpr size_t kFirst = 256;
-    const size_t want = std::max({need, out.capacity(), out.size() * 2, kFirst});
-    out.resize(std::min(want, limit));
+    size_t want = std::min(std::max({need, out.size() + out.size() / 2, kFirst}), limit);
+    if (need <= out.capacity()) want = std::min(want, out.capacity());
+    if (want > out.capacity()) out.reserve(want);
+    out.resize(want);
 }
 
 // The symbols of one compressed block into out[n...]. out may be longer than n, the bytes behind n are not used yet.

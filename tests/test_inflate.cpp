@@ -144,7 +144,10 @@ RE_TEST(inflate_large_output) {
     in.insert(in.end(), 100000, 0);
     const Bytes stream = re::zlib_compress(ByteView(in.data(), in.size()));
     const ByteView packed(stream.data(), stream.size());
-    check(re::zlib_decompress(packed) == in, "no size hint, no limit");
+    const Bytes unsized = re::zlib_decompress(packed);
+    check(unsized == in, "no size hint, no limit");
+    // Doubling would hold up to twice the output (524288 bytes here), too much for large streams in 32 bits.
+    check(unsized.capacity() <= in.size() + in.size() / 2, "the buffer grows by half its length, not doubled");
     check(re::zlib_decompress(packed, in.size(), in.size()) == in, "the exact size as hint and limit");
     check(re::zlib_decompress(packed, 0, in.size()) == in, "no size hint, exactly the limit");
     check(refused(stream, in.size() - 1), "one byte above the limit");
