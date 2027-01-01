@@ -517,10 +517,6 @@ std::intptr_t Window::process(unsigned msg, std::uintptr_t wparam, std::intptr_t
             if (!oversize_) break;
             reinterpret_cast<MINMAXINFO*>(lparam)->ptMaxTrackSize = {kOversizeLimit, kOversizeLimit};
             return 0;
-        case WM_ENTERSIZEMOVE:
-            dragging_edge_ = false;
-            drag_start_ = {width_, height_};
-            break;
         case WM_SIZING:
             dragging_edge_ = true;
             break;
@@ -580,6 +576,8 @@ std::intptr_t Window::process(unsigned msg, std::uintptr_t wparam, std::intptr_t
             release_input();
             return 0;
         case WM_ENTERSIZEMOVE:
+            dragging_edge_ = false;
+            drag_start_ = {width_, height_};
             armed_ = false;
             release_mouse();
             release_keys();
