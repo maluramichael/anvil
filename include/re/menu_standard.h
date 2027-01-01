@@ -32,10 +32,9 @@ inline constexpr const char* kStandardTabs[] = {kTabGame, kTabPicture, kTabSound
 // Tab Picture: window, integer_scale, borders. exclusive: the game also has a full screen that switches the mode of the
 // screen.
 inline std::vector<Entry> window_entries(const char* section, bool exclusive) {
-    const auto index_of = [](const char* const* names, std::string_view word) {
-        int i = 0;
-        while (word != names[i]) ++i;
-        return i;
+    // Bounded: a search that only stops at a match reads past the list in the eyes of clang-tidy with Microsoft's STL.
+    const auto index_of = [](const auto& names, std::string_view word) {
+        return static_cast<int>(std::find(std::begin(names), std::end(names), word) - std::begin(names));
     };
     return {
         {settings::kWindowKey, kTabPicture, Kind::Choice, section, settings::kWindowKey,
