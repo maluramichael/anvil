@@ -47,7 +47,7 @@ RECORD_BUILD = [["cmake", "-S", ".", "-B", RECORD_DIR, "-G", "Visual Studio 17 2
                  f"-DCMAKE_RUNTIME_OUTPUT_DIRECTORY={Path(__file__).resolve().parent.parent.as_posix()}/{RECORD_DIR}/bin"],
                 ["cmake", "--build", RECORD_DIR, "--config", "Release", "--target", "anvil_test", "--", "/nologo",
                  "/v:minimal", "/m:4"]]
-RECORD_JOBS = 1  # cases of one group share folders and ports; under the debugger nothing keeps them apart
+SERIAL = (".",)  # one case at a time: those of one group share folders and ports, and only ctest keeps them apart
 GAME = ".local/game"  # anvil has none; two cases skip themselves without it
 GAME_FILE = "vorhanden.txt"
 ENV: dict[str, str] = {}  # the test program sets PROBE_BACKGROUND itself
