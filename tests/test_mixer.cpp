@@ -407,6 +407,41 @@ RE_TEST(mixer_hold) {
 }
 
 // Recording faster than 1x: the same effect starts once per video frame, loops and speech are not touched.
+RE_TEST(mixer_pause_voice_and_hold) {
+    Mixer m;
+    const SoundHandle h = m.play(make_clip(44100, 1, {10, 20, 30}), in(kEffects, true));
+    m.play(make_clip(44100, 1, {100, 200, 300, 400, 500}), in(kMusic, true));
+    check(left_of(render(m, 1))[0] == 110, "the two voices play together");
+    m.set_paused(h, true);
+    check(left_of(render(m, 1))[0] == 200 && m.playing(h) && m.voice_count() == 2,
+          "a paused voice stays registered and silent while another plays");
+    m.set_hold(true);
+    m.set_paused(h, false);
+    check(left_of(render(m, 1))[0] == 300, "clearing a voice pause does not release a category hold");
+    m.set_paused(h, true);
+    m.set_hold(false);
+    check(left_of(render(m, 1))[0] == 400, "clearing the category hold does not release a voice pause");
+    m.set_paused(h, false);
+    check(left_of(render(m, 1))[0] == 520, "the voice resumes from the same sample");
+}
+
+RE_TEST(mixer_paused_stream_played) {
+    Mixer m;
+    auto feed = std::make_shared<PcmFeed>(44100, uint16_t(1));
+    const int16_t samples[] = {10, 20, 30, 40, 50, 60};
+    feed->push(samples, 6);
+    const SoundHandle h = m.play(feed, in(kMusic));
+    render(m, 2);
+    check(feed->frames_played() == 2, "the stream has played two frames before pause");
+    m.set_paused(h, true);
+    check(left_of(render(m, 5)) == std::vector<int16_t>(5, 0) && feed->frames_played() == 2 && feed->underruns() == 0 &&
+              m.playing(h),
+          "a paused stream reports neither playback nor an underrun");
+    m.set_paused(h, false);
+    check(left_of(render(m, 2)) == std::vector<int16_t>({30, 40}) && feed->frames_played() == 4,
+          "a resumed stream reports the frames it played since resuming");
+}
+
 RE_TEST(mixer_once_per_frame) {
     Mixer m;
     m.set_once_per_frame(true);

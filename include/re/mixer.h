@@ -127,6 +127,8 @@ public:
     // Changes the playback rate without moving the cursor. 1 uses the source rate, 2 plays twice as fast. Non-positive
     // and non-finite factors use 1. Other factors advance by 2^-32 to 4096 source frames per output frame.
     void set_speed(SoundHandle h, double factor);
+    // A paused voice is silent and keeps its cursor and handle. A category hold can also pause it independently.
+    void set_paused(SoundHandle h, bool paused);
     // How far the sound is mixed, in ms from its start; -1 if the handle is gone. A source counts from play() or from
     // the start of the current round of its loop, `then` from its own start.
     int position_ms(SoundHandle h) const;
@@ -164,6 +166,7 @@ private:
         double speed = 1.0;
         float volume = 1, pan = 0;
         bool loop = false;
+        bool paused = false;
         bool direct = false;  // set_gains: left and right replace volume and pan
         float left = 0, right = 0;
     };

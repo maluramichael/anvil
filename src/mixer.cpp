@@ -290,6 +290,11 @@ void Mixer::set_speed(SoundHandle h, double factor) {
     }
 }
 
+void Mixer::set_paused(SoundHandle h, bool paused) {
+    const LockGuard guard(lock_);
+    if (Voice* v = find(h)) v->paused = paused;
+}
+
 int Mixer::position_ms(SoundHandle h) const {
     const LockGuard guard(lock_);
     const Voice* v = h ? find(h) : nullptr;
@@ -418,7 +423,7 @@ void Mixer::render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std
     for (size_t i = 0; i < voices_.size();) {
         Voice& v = voices_[i];
         bool on = true;
-        if (!hold_ || !has_bit(config_.held, v.category)) {
+        if (!v.paused && (!hold_ || !has_bit(config_.held, v.category))) {
             try {
                 on = v.stream ? mix_stream(v, frames, gone) : mix_voice(v, frames);
             } catch (const std::exception& e) {
