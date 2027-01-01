@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "lantern.h"
+#include "re/clock.h"
 #include "re/launcher/command.h"
 #include "re/launcher/launcher.h"
 #include "re/launcher/zip.h"
@@ -184,6 +185,7 @@ struct TestGame : Launcher {
     std::vector<Run> runs;
     int changes = 0, presses = 0;
     bool hooked_switch = false;
+    std::function<std::optional<int>()> game_ended;
     std::string config;  // set by the game switch -config, decides where the ini is
 
     void declare() override {
@@ -208,6 +210,7 @@ struct TestGame : Launcher {
         RunResult result;
         result.started = true;
         result.exit_code = 7;
+        if (r.watch) result.ended = game_ended;
         return result;
     }
     std::string ini_path(const IniSpec& spec) const override {
@@ -561,6 +564,40 @@ RE_TEST(launcher_hooks) {
     check(game.may_close(), "discard closes");
     game.reset_defaults("game");
     check(game.model.value("volume") == "80", "defaults");
+}
+
+RE_TEST(launcher_refreshes_game_settings_when_left_open) {
+    const Setup s;
+    write(s.ini, "[display]\nrenderer=auto\nfullscreen=1\n");
+    FakeView view;
+    std::optional<int> exit_code;
+    TestGame game(test_info(), view);
+    game.candidate = s.game;
+    game.start_watch_ms = 1;
+    game.game_ended = [&] { return exit_code; };
+    game.start(s.dir, {});
+    game.model.add("game", Kind::Check, "close_on_play", "Close").with_default("0");
+
+    check(game.play(), "first Play starts the game");
+    re::sleep_ms(10);
+    game.tick();  // the game is still running beyond the startup watch
+    check(game.set("fullscreen", "0"), "the player edits a setting in the launcher");
+    write(s.ini, "[display]\nrenderer=d3d9\nfullscreen=1\n");
+    game.tick();
+    same(game.model.value("renderer"), "auto", "the game still runs");
+    exit_code = 0;
+    game.tick(true);
+    same(game.model.value("renderer"), "auto", "defer model changes while a launcher job is busy");
+    game.tick();
+    same(game.model.value("renderer"), "d3d9", "game exit refreshes the settings");
+    check(game.model.find("fullscreen")->changed() && !view.closed, "the pending edit and window stay");
+
+    // Another write reaches the file before Play, without another exit notification.
+    write(s.ini, "[display]\nrenderer=glide\nfullscreen=1\n");
+    check(game.play() && game.runs.size() == 2, "second Play starts the game");
+    if (game.runs.size() == 2)
+        same(game.runs.back().args, {"-data", s.game, "-renderer", "glide", "-window", "-traffic", "1"},
+             "Play passes the latest game setting and the pending launcher edit");
 }
 
 RE_TEST(launcher_remembers_the_folder) {

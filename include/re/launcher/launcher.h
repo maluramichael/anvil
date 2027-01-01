@@ -247,8 +247,8 @@ private:
     FolderState folder_state_;
     bool use_mods_ = false;
     int engine_exit_code_ = 0;
-    std::function<std::optional<int>()> game_ended_;  // while the game is watched, see RunResult::ended
-    double watch_until_ = 0;                          // re::now_seconds()
+    std::function<std::optional<int>()> game_ended_;  // see RunResult::ended
+    std::optional<double> watch_until_;              // startup watch only, in re::now_seconds()
 };
 
 }  // namespace re::launcher

@@ -575,8 +575,9 @@ bool Launcher::report(const std::vector<Problem>& problems) {
 }
 
 bool Launcher::play(const std::vector<std::string>& extra) {
+    reload();
     // Pressed again while the launcher is about to close: the game is already starting, a second one is not wanted.
-    if (game_ended_ && !game_ended_() && close_after_play()) return true;
+    if (watch_until_ && game_ended_ && !game_ended_() && close_after_play()) return true;
     const std::string blocker = play_blocker();
     if (!blocker.empty()) {
         notify(Severity::Error, blocker);
@@ -591,7 +592,7 @@ bool Launcher::play(const std::vector<std::string>& extra) {
         r.wait = r.inherit_output = true;
         r.timeout_ms = kBackgroundTimeoutMs;
     } else {
-        r.watch = start_watch_ms > 0;
+        r.watch = start_watch_ms > 0 || !close_after_play();
     }
     re::log_line("%s: %s %s", info.id.c_str(), r.exe.c_str(), join_command_line(r.args).c_str());
     const RunResult result = run_engine(r);
@@ -606,7 +607,8 @@ bool Launcher::play(const std::vector<std::string>& extra) {
     }
     if (switches_.background) return true;
     game_ended_ = result.ended;
-    watch_until_ = re::now_seconds() + start_watch_ms / 1000.0;
+    watch_until_.reset();
+    if (game_ended_ && start_watch_ms > 0) watch_until_ = re::now_seconds() + start_watch_ms / 1000.0;
     if (!game_ended_ && close_after_play()) view_.close();
     return true;
 }
@@ -614,12 +616,21 @@ bool Launcher::play(const std::vector<std::string>& extra) {
 void Launcher::tick(bool busy) {
     if (!game_ended_) return;
     const std::optional<int> code = game_ended_();
-    if (!code && re::now_seconds() < watch_until_) return;
-    game_ended_ = nullptr;
-    if (code && *code != 0)
-        start_failed(*code);
-    else if (!busy && !unsaved() && close_after_play())  // stays open for a person who went on working in it
-        view_.close();
+    if (watch_until_ && (code || re::now_seconds() >= *watch_until_)) {
+        watch_until_.reset();
+        if (code && *code != 0) {
+            start_failed(*code);
+        } else if (!busy && !unsaved() && close_after_play()) {
+            game_ended_ = nullptr;
+            view_.close();
+            return;
+        }
+    }
+    // A launcher that stayed open keeps polling after the startup watch. Wait for any model readers to finish.
+    if (code && !busy) {
+        game_ended_ = nullptr;
+        reload();
+    }
 }
 
 void Launcher::start_failed(int exit_code) {
