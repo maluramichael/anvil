@@ -9,6 +9,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,6 +40,7 @@ struct SoundParams {
     bool loop = false;           // play in a circle until stop()
     double start_seconds = 0.0;  // clips only; negative or non-finite values start at zero
     double speed = 1.0;          // clips and sources; see set_speed
+    bool send = false;           // adds this voice to the mono send when a mix hook is installed
 };
 
 // Sound that is read while it plays, signed 16 bit, interleaved. A source belongs to one voice at a time. After play()
@@ -147,6 +149,13 @@ public:
     void set_once_per_frame(bool once);
     void next_frame();
 
+    // Runs once per render under the mixer lock, even with no voices. `stereo` is the mutable interleaved sum before
+    // master volume and clipping. The mono `send` is the sum of (left + right) / 2 times the larger channel gain,
+    // including category volume, from voices with SoundParams::send. The buffers are valid only during the call.
+    // The hook must not call this mixer or throw. Pass an empty hook to disable processing and the send.
+    using MixHook = std::function<void(float* stereo, const float* send, size_t frames)>;
+    void set_mix_hook(MixHook hook);
+
     // Mixes `frames` stereo frames (interleaved left, right) to stereo_out and advances all sounds: the callback of
     // re::sdl::AudioOutput.
     void render(int16_t* stereo_out, size_t frames);
@@ -171,6 +180,7 @@ private:
         float volume = 1, pan = 0;
         bool loop = false;
         bool paused = false;
+        bool send = false;
         bool direct = false;  // set_gains: left and right replace volume and pan
         float left = 0, right = 0;
     };
@@ -178,9 +188,10 @@ private:
     Voice* find(SoundHandle h);
     const Voice* find(SoundHandle h) const;
     struct Gains {
-        float left, right;
+        float left, right, send = 0.0f;
     };
     Gains gains_of(const Voice& v) const;
+    void mix_frame(size_t i, float left, float right, const Gains& gain);
     uint64_t step_of(uint32_t rate, double speed) const;
     // The new voice gets a handle, or 0 when all are used. Like all functions with `gone` this runs under the lock and
     // puts the streams that are over there: the caller frees them after the lock, that may close a file or a codec.
@@ -194,6 +205,7 @@ private:
     bool mix_stream(Voice& v, size_t frames, Streams& gone);
     // render() under the lock; errors gets what the sources threw, to be logged after it.
     void render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std::vector<std::string>& errors);
+    void write_output(int16_t* stereo_out);
 
     MixerConfig config_;
     mutable Lock lock_;
@@ -205,6 +217,8 @@ private:
     SoundHandle next_handle_ = 1;
     std::vector<Voice> voices_;
     std::vector<float> mix_;
+    MixHook mix_hook_;
+    std::vector<float> send_;
     uint64_t clipped_ = 0;
     int peak_left_ = 0, peak_right_ = 0;
 };

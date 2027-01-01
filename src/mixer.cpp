@@ -217,6 +217,7 @@ SoundHandle Mixer::add(Voice v, const SoundParams& params, Streams& gone) {
     v.volume = params.volume;
     v.pan = limit_pan(params.pan);
     v.loop = params.loop;
+    v.send = params.send;
     voices_.push_back(std::move(v));
     return voices_.back().handle;
 }
@@ -347,11 +348,25 @@ void Mixer::next_frame() {
     started_.clear();
 }
 
+void Mixer::set_mix_hook(MixHook hook) {
+    const LockGuard guard(lock_);
+    mix_hook_.swap(hook);  // Release the previous callback after unlocking.
+}
+
 Mixer::Gains Mixer::gains_of(const Voice& v) const {
     const float cat = category_volume_[size_t(v.category)];
-    if (v.direct) return {v.left * cat, v.right * cat};
     // Linear balance: the middle plays both sides fully, all the way left only the left one.
-    return {v.volume * cat * (std::min)(1.0f, 1.0f - v.pan), v.volume * cat * (std::min)(1.0f, 1.0f + v.pan)};
+    Gains gain = v.direct ? Gains{v.left * cat, v.right * cat}
+                          : Gains{v.volume * cat * (std::min)(1.0f, 1.0f - v.pan),
+                                  v.volume * cat * (std::min)(1.0f, 1.0f + v.pan)};
+    if (v.send && mix_hook_) gain.send = (std::max)(gain.left, gain.right);
+    return gain;
+}
+
+void Mixer::mix_frame(size_t i, float left, float right, const Gains& gain) {
+    mix_[i * 2] += left * gain.left;
+    mix_[i * 2 + 1] += right * gain.right;
+    if (gain.send != 0.0f) send_[i] += (left + right) * 0.5f * gain.send;
 }
 
 bool Mixer::mix_voice(Voice& v, size_t frames) {
@@ -375,8 +390,7 @@ bool Mixer::mix_voice(Voice& v, size_t frames) {
         const int16_t* pb = &c.samples[b * ch];
         const float l = pa[0] + (pb[0] - pa[0]) * t;
         const float r = ch == 2 ? pa[1] + (pb[1] - pa[1]) * t : l;
-        mix_[i * 2] += l * gain.left;
-        mix_[i * 2 + 1] += r * gain.right;
+        mix_frame(i, l, r, gain);
         if (v.step > UINT64_MAX - v.pos) {
             if (!v.loop) return false;
             // NOLINTNEXTLINE(clang-analyzer-core.DivideZero): play() refuses empty clips, end is never 0.
@@ -420,8 +434,7 @@ bool Mixer::mix_stream(Voice& v, size_t frames, Streams& gone) {
         const int16_t* pb = a + 1 < s.count() ? s.frame(a + 1) : pa;
         const float l = pa[0] + (pb[0] - pa[0]) * t;
         const float r = s.channels() == 2 ? pa[1] + (pb[1] - pa[1]) * t : l;
-        mix_[i * 2] += l * gain.left;
-        mix_[i * 2 + 1] += r * gain.right;
+        mix_frame(i, l, r, gain);
         v.pos += v.step;
     }
     bool on = !v.stream->finished(v.pos);
@@ -441,6 +454,7 @@ void Mixer::render(int16_t* stereo_out, size_t frames) {
 void Mixer::render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std::vector<std::string>& errors) {
     const LockGuard guard(lock_);
     mix_.assign(frames * 2, 0.0f);
+    if (mix_hook_) send_.assign(frames, 0.0f);
     for (size_t i = 0; i < voices_.size();) {
         Voice& v = voices_[i];
         bool on = true;
@@ -459,7 +473,12 @@ void Mixer::render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std
             voices_.erase(voices_.begin() + std::ptrdiff_t(i));
         }
     }
-    for (size_t i = 0; i < frames * 2; ++i) {
+    if (mix_hook_) mix_hook_(mix_.data(), send_.data(), frames);
+    write_output(stereo_out);
+}
+
+void Mixer::write_output(int16_t* stereo_out) {
+    for (size_t i = 0; i < mix_.size(); ++i) {
         const float s = std::floor(mix_[i] * master_ + 0.5f);
         int16_t o = 0;
         if (s > 32767.0f) {
@@ -468,7 +487,7 @@ void Mixer::render_locked(int16_t* stereo_out, size_t frames, Streams& gone, std
         } else if (s < -32768.0f) {
             o = -32768;
             ++clipped_;
-        } else {
+        } else if (!std::isnan(s)) {
             o = int16_t(s);
         }
         stereo_out[i] = o;

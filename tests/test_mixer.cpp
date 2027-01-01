@@ -4,6 +4,7 @@
 // fixed scene that has to give the same samples as the mixer it came from. Streams: loop, end, intro, a feed that runs
 // empty, position, errors, two threads.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -587,6 +588,86 @@ RE_TEST(mixer_peaks) {
 }
 
 // Longer than what the mixer reads ahead, and three rounds in blocks of an odd size.
+RE_TEST(mixer_mix_hook) {
+    Mixer m;
+    SoundParams tagged = in(kEffects);
+    tagged.send = true;
+    const SoundHandle effect = m.play(make_clip(44100, 2, {1000, -200, 200, -600}), tagged);
+    m.set_gains(effect, 0.25f, 0.75f);
+    m.set_category_volume(kEffects, 0.5f);
+    tagged.category = kMusic;
+    tagged.volume = 0.5f;
+    tagged.pan = -1.0f;
+    m.play(make_stream(44100, 1, {200, 400}), tagged);
+    m.play(make_clip(44100, 1, {40, 80}), in(kSpeech));
+    m.set_master_volume(2.0f);
+
+    std::vector<size_t> blocks;
+    m.set_mix_hook([&](float* stereo, const float* send, size_t frames) {
+        blocks.push_back(frames);
+        if (blocks.size() == 1) {
+            check(frames == 2 && stereo[0] == 265.0f && stereo[1] == -35.0f && stereo[2] == 305.0f &&
+                      stereo[3] == -145.0f,
+                  "the hook sees both voices and dry-only audio before master gain");
+            check(frames == 2 && send[0] == 250.0f && send[1] == 125.0f,
+                  "the send uses each tagged voice's channel average and greater gain");
+            for (size_t i = 0; i < frames; ++i) {
+                stereo[i * 2] += send[i];
+                stereo[i * 2 + 1] = 20000.0f;
+            }
+        } else {
+            for (size_t i = 0; i < frames; ++i) {
+                check(send[i] == 0.0f, "the mono send is reset for each block");
+                stereo[i * 2] += 7.0f;
+            }
+        }
+    });
+    check(render(m, 2) == std::vector<int16_t>({1030, 32767, 860, 32767}) && m.clipped() == 2,
+          "master gain and clipping follow the hook");
+    check(m.voice_count() == 0 && render(m, 3) == std::vector<int16_t>({14, 0, 14, 0, 14, 0}),
+          "the hook can supply a tail in a silent block");
+    m.play(make_clip(44100, 1, {40}), in(kSpeech));
+    check(render(m, 1) == std::vector<int16_t>({94, 80}), "a voice without send still reaches the hook");
+    render(m, 0);
+    check(blocks == std::vector<size_t>({2, 3, 1, 0}), "the hook runs once per render, including a zero-length block");
+    m.set_mix_hook({});
+    m.play(make_clip(44100, 1, {40}), tagged);
+    check(render(m, 1) == std::vector<int16_t>({40, 0}) && blocks.size() == 4,
+          "clearing the hook discards the send and uses the ordinary output");
+}
+
+RE_TEST(mixer_mix_hook_two_threads) {
+    Mixer m;
+    const SoundHandle h = m.play(make_clip(44100, 1, {100, 100}), in(kEffects, true));
+    size_t calls = 0;
+    const auto set_hook = [&](float gain) {
+        m.set_mix_hook([&, gain](float* stereo, const float*, size_t frames) {
+            ++calls;
+            for (size_t i = 0; i < frames * 2; ++i) stereo[i] += gain;
+        });
+    };
+    set_hook(10.0f);
+    bool stable = true;
+    std::thread output([&] {
+        std::array<int16_t, 34> samples{};
+        for (size_t i = 0; i < 500; ++i) {
+            m.render(samples.data(), samples.size() / 2);
+            const int16_t first = samples[0];
+            stable = stable && (first == 10 || first == 20 || first == 110 || first == 120) &&
+                     std::all_of(samples.begin(), samples.end(), [first](int16_t sample) { return sample == first; });
+            std::this_thread::yield();
+        }
+    });
+    for (size_t i = 0; i < 500; ++i) {
+        set_hook(i % 2 == 0 ? 20.0f : 10.0f);
+        m.set_paused(h, i % 2 == 0);
+        m.set_speed(h, i % 2 == 0 ? 0.5 : 2.0);
+        std::this_thread::yield();
+    }
+    output.join();
+    check(stable && calls == 500, "render serializes a changing hook and voice controls for each whole block");
+}
+
 RE_TEST(mixer_stream_loop) {
     Mixer m;
     constexpr size_t kFrames = 10000;
