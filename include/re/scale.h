@@ -38,4 +38,25 @@ inline Fit fit(int screen_w, int screen_h, int virt_w, int virt_h, bool integer_
     return f;
 }
 
+namespace detail {
+
+// The largest requested whole factor that fits both axes, or zero when none is requested or fits.
+inline int fixed_zoom_factor(int screen_w, int screen_h, int virt_w, int virt_h, int zoom) {
+    if (zoom <= 0 || screen_w <= 0 || screen_h <= 0 || virt_w <= 0 || virt_h <= 0) return 0;
+    const int across = screen_w / virt_w, down = screen_h / virt_h;
+    const int limit = across < down ? across : down;
+    return zoom < limit ? zoom : limit;
+}
+
+}  // namespace detail
+
+// Use drawable dimensions in physical pixels. Zero uses the same rules as fit(). A fixed choice never crops and
+// falls back to fractional fitting only when the window is too small for 1x.
+inline Fit fit_zoom(int screen_w, int screen_h, int virt_w, int virt_h, bool integer_scale, int zoom,
+                    bool allow_crop = true) {
+    if (zoom <= 0) return fit(screen_w, screen_h, virt_w, virt_h, integer_scale, 0, allow_crop);
+    const int factor = detail::fixed_zoom_factor(screen_w, screen_h, virt_w, virt_h, zoom);
+    return fit(screen_w, screen_h, virt_w, virt_h, false, static_cast<float>(factor));
+}
+
 }  // namespace re

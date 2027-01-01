@@ -15,6 +15,7 @@
 
 #include "lantern.h"
 #include "re/clock.h"
+#include "re/launcher/standard.h"
 #include "re/launcher/system.h"
 #include "re/match_report.h"
 #include "re/test.h"
@@ -259,6 +260,20 @@ RE_TEST(launcher_ui_check) {
     s.push_back(around(rig, "c:fullscreen"));
     s.push_back(around(rig, "c:vsync", 8, 8, 8, 30));  // disabled, says why
     expect("check", stack(s));
+}
+
+RE_TEST(launcher_ui_zoom) {
+    Rig rig;
+    rig.open("picture");
+    add_zoom(rig.game->model, "game", "picture");
+    rig.view.refresh();
+    check(rig.value("zoom") == "auto", "zoom defaults to Automatic");
+    rig.view.focus("c:zoom");
+    rig.key(Key::Enter);
+    check(rig.view.focused() == "opt:0", "Automatic is the selected choice");
+    rig.key(Key::Down);
+    rig.key(Key::Enter);
+    check(rig.value("zoom") == "1x", "the launcher accepts fixed 1x");
 }
 
 RE_TEST(launcher_ui_choice) {

@@ -16,6 +16,7 @@ struct D3d9PresentOptions {
     bool integer_scale = false;  // enlarge by whole factors (otherwise fit)
     bool blur_borders = false;   // blurred borders (otherwise black)
     bool smooth = false;         // blend neighbouring pixels of the picture (otherwise hard edges)
+    int zoom = 0;                // automatic or fixed whole factor (see re::fit_view)
 };
 
 // For a window without OpenGL, in window mode or borderless; it never changes the display mode. Create, use and destroy

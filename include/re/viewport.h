@@ -16,7 +16,9 @@ struct ViewRect {
 // to the nearest factor as long as the image overshoots the area by at most about 10 % (then only borders are cut off
 // and x/y become negative), otherwise rounded down. If rounding down would cost more than a quarter (factor below
 // 0.75 of the possible one) or not even 1x fits, the image is fitted fractionally as without integer.
-ViewRect fit_view(int src_w, int src_h, int dst_w, int dst_h, bool integer);
+// Pass physical drawable pixels. A positive zoom selects the largest whole factor up to that value that fits
+// without cropping. If even 1x is too large, fit fractionally. Zero keeps the automatic rules above.
+ViewRect fit_view(int src_w, int src_h, int dst_w, int dst_h, bool integer, int zoom = 0);
 
 // The way back: which pixel of the image (src_w x src_h, shown in r) window pixel px, py shows, clamped to the image.
 // Goes through the centre of the window pixel, like the nearest sampling that draws the image. Without the half pixel

@@ -152,6 +152,7 @@ for the engine and the menu in the game.
 |---|---|---|---|---|---|---|
 | window mode | `add_window_mode(model, ini, section, exclusive)` | `window` | `windowed`, `borderless`, with `exclusive` also `fullscreen` | `borderless` | Window mode | picture |
 | window size | `add_window_size(model, ini, section)` | `width`, `height` | numbers, 0 and 0 = automatic | 0, 0 | Window size | picture |
+| fixed zoom | `add_zoom(model, ini, section)` | `zoom` | `auto`, `1x`, `2x`, `3x`, `4x` | `auto` | Zoom | picture |
 | whole pixel scale | `add_integer_scale(model, ini, section)` | `integer_scale` | `0`, `1` | `0` | Sharp pixels | picture |
 | borders | `add_borders(model, ini, section)` | `borders` | `blur`, `black` | `blur` | Borders | picture |
 | renderer | `add_renderer(model, ini, section, values)` | `renderer` | the list of the game in its order, lower case | the first one | Renderer | picture |
@@ -210,9 +211,17 @@ The menu in the game (F10, `re/menu.h`) has the same tabs in every game. `re/men
 | Function | Tab | Rows |
 |---|---|---|
 | `window_entries(section, exclusive)` | Picture | `window`, `integer_scale`, `borders` |
+| `zoom_entry(section)` | Picture | `zoom` |
 | `volume_entries(section, {"master", "music", "sfx", "voice"})` | Sound | one per channel, 0 to 100 in steps of 5 |
 | `skip_intro_entry(section)` | Game | `skip_intro` |
 | `menu_key_entry(section)` | Controls | `menu_key`, default F10 |
+
+Add the Zoom control and row when the game reads `zoom`. Label `zoom` as “Zoom” and `auto` as “Automatic” in the
+menu's `Hooks::label`. Read the ini with `re::settings::zoom_factor` and apply the index from `Hooks::changed` right
+away. The software window's third `set_presentation` argument and `D3d9PresentOptions::zoom` take that index.
+Custom renderers can use `re::fit_zoom` or `re::fit_view` with physical drawable dimensions for both drawing and
+pointer mapping. At Automatic the existing fit and Sharp pixels setting apply. A fixed choice uses a whole factor
+up to the selected value and fits fractionally if the drawable is smaller than the source.
 
 Id, ini key and words are those of the table above, the id is also the label key. The rows of the performance display
 come from `re::perf::menu_entries(re::menu::kTabPicture, section)`. The menu shows the tabs in the order their first

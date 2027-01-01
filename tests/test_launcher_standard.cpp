@@ -216,6 +216,9 @@ RE_TEST(launcher_settings_table) {
     row(size, "window_size", "width", "0x0 1280x720 1920x1080 2560x1440", "0x0", "Window size", "picture");
     check(size.size_pair && size.editable && size.ini[1].key == "height", "two keys and any size");
     row(add_integer_scale(m, ini, at), "integer_scale", "integer_scale", "0 1", "0", "Sharp pixels", "picture");
+    const Control& zoom = add_zoom(m, ini, at);
+    row(zoom, "zoom", "zoom", "auto 1x 2x 3x 4x", "auto", "Zoom", "picture");
+    same(zoom.choices.front().label, "Automatic", "first label");
     row(add_borders(m, ini, at), "borders", "borders", "blur black", "blur", "Borders", "picture");
     row(add_vsync(m, ini, at), "vsync", "vsync", "0 1", "1", "Vertical sync", "picture");
     const std::pair<Volume, std::pair<const char*, const char*>> volumes[] = {

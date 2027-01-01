@@ -46,6 +46,12 @@ inline std::vector<Entry> window_entries(const char* section, bool exclusive) {
          index_of(settings::kBordersValues, settings::kBordersDefault), 0, 1, 1, settings::kBordersValues}};
 }
 
+// Tab Picture. Use Hooks::changed to apply the choice to the next frame and Hooks::label for "zoom" and "auto".
+inline Entry zoom_entry(const char* section) {
+    return {settings::kZoomKey,     kTabPicture, Kind::Choice,       section, settings::kZoomKey,
+            settings::kZoomDefault, 0,           settings::kZoomMax, 1,       settings::kZoomValues};
+}
+
 // Tab Sound: one number from 0 to 100 per channel, in the order given: "master", "music", "sfx", "voice". Throws
 // std::logic_error for another word.
 inline std::vector<Entry> volume_entries(const char* section, std::initializer_list<const char*> channels) {

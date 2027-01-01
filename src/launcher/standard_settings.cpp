@@ -57,6 +57,7 @@ const Control* standard_control(const Control& c, Model& model) {
     add_window_mode(model, "", "", has_choice(c, settings::kWindowValues[2]));
     add_window_size(model, "", "");
     add_integer_scale(model, "", "");
+    add_zoom(model, "", "");
     add_borders(model, "", "");
     add_renderer(model, "", "", {"auto"});
     add_vsync(model, "", "");
@@ -138,6 +139,17 @@ Control& add_integer_scale(Model& model, const std::string& ini, const std::stri
     return add_check(model, settings_page(model, "picture"), settings::kIntegerScaleKey, "Sharp pixels", ini, section,
                      initial)
         .with_help("Enlarges the picture only by whole numbers.");
+}
+
+Control& add_zoom(Model& model, const std::string& ini, const std::string& section) {
+    std::vector<Choice> choices = {{settings::kZoomValues[0], "Automatic"}};
+    for (int factor = 1; factor <= settings::kZoomMax; ++factor) {
+        const char* value = settings::kZoomValues[factor];
+        choices.push_back({value, value});
+    }
+    return add_choice(model, settings::kZoomKey, "Zoom", ini, section, std::move(choices),
+                      settings::kZoomValues[settings::kZoomDefault])
+        .with_help("Uses the selected zoom or the largest whole zoom that fits.");
 }
 
 Control& add_borders(Model& model, const std::string& ini, const std::string& section, const std::string& initial) {

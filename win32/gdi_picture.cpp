@@ -37,7 +37,8 @@ void stretch(HDC dc, const Picture& from, const re::ViewRect& to) {
 
 // backdrop without pixels: black borders.
 void draw_layers(HDC dc, const Picture& picture, const Picture& backdrop, const View& view) {
-    const re::ViewRect r = re::fit_view(picture.width, picture.height, view.width, view.height, view.integer);
+    const re::ViewRect r =
+        re::fit_view(picture.width, picture.height, view.width, view.height, view.integer, view.zoom);
     const int saved = SaveDC(dc);
     SetStretchBltMode(dc, COLORONCOLOR);
     stretch(dc, picture, r);
@@ -54,7 +55,8 @@ void draw_layers(HDC dc, const Picture& picture, const Picture& backdrop, const 
 void draw_picture(HDC dc, const Picture& picture, const View& view, const re::perf::Image* panel,
                   std::vector<std::uint32_t>& backdrop) {
     Picture behind;
-    const re::ViewRect r = re::fit_view(picture.width, picture.height, view.width, view.height, view.integer);
+    const re::ViewRect r =
+        re::fit_view(picture.width, picture.height, view.width, view.height, view.integer, view.zoom);
     const bool borders = r.x > 0 || r.y > 0 || r.x + r.w < view.width || r.y + r.h < view.height;
     if (borders && view.blur_borders) {
         // A quarter of the resolution is enough, it is blurred anyway.

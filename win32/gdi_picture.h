@@ -24,6 +24,7 @@ struct View {
     int width = 0, height = 0;
     bool integer = true;       // enlarge by whole factors
     bool blur_borders = true;  // otherwise black
+    int zoom = 0;
 };
 
 // Covers the whole view: picture, borders and panel (nullptr: none), each pixel once, so nothing flickers. backdrop is

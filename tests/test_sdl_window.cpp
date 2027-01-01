@@ -473,6 +473,10 @@ RE_TEST(sdl_window_present_dummy) {
     w.present(img.data(), 200, 100);  // fitted, black borders
     check(w.pump_messages(), "window open after presenting three images");
 
+    // Change the scale on the live window. The left edge of the source moves to the physical pixel at x = 100.
+    w.set_presentation(false, false, 1);
+    w.present(img.data(), 200, 100);
+
     // Read back the frame: the image sits in the middle, the left half red and the right half blue.
     SDL_Renderer* ren = SDL_GetRenderer(static_cast<SDL_Window*>(w.native_handle()));
     int ow = 0, oh = 0;
@@ -482,6 +486,9 @@ RE_TEST(sdl_window_present_dummy) {
             const uint32_t left = px[size_t(oh / 2) * ow + ow / 2 - ow / 8] & 0xffffff;
             const uint32_t right = px[size_t(oh / 2) * ow + ow / 2 + ow / 8] & 0xffffff;
             check(left == 0xc80000u && right == 0x0000c8u, "frame read back: left red, right blue");
+            const auto middle = px.begin() + size_t(oh / 2) * ow;
+            check((middle[ow / 2 - 101] & 0xFFFFFFu) == 0 && (middle[ow / 2 - 100] & 0xFFFFFFu) == 0xC80000u,
+                  "live 1x starts exactly 100 physical pixels left of centre");
         }
     }
 }

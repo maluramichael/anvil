@@ -85,6 +85,36 @@ RE_TEST(menu_standard_window_rows) {
         "the words of the ini");
 }
 
+RE_TEST(menu_standard_zoom) {
+    const Entry zoom = zoom_entry("s");
+    row(zoom, kTabPicture, Kind::Choice, "zoom", 0);
+    check(zoom.max == 4, "Automatic and four fixed factors");
+
+    std::string stored = "unsupported";
+    int applied = -1;
+    Hooks hooks;
+    hooks.changed = [&](const char* id, int value) {
+        check(std::string_view(id) == "zoom", "the zoom change uses the shared key");
+        applied = value;
+    };
+    const Store store = {[&](const char*, const char*) -> std::optional<std::string> { return stored; },
+                         [&](const char*, const char*, const std::string& value) { stored = value; }};
+    Menu menu({zoom}, hooks);
+    menu.load(store);
+    check(menu.value("zoom") == 0 && re::settings::zoom_factor(stored) == 0, "unknown choice uses Automatic");
+    menu.open();
+    for (int factor = 1; factor <= 4; ++factor) {
+        menu.nav(Nav::Right);
+        check(applied == factor, "each choice is applied immediately");
+        menu.save(store);
+        check(stored == std::to_string(factor) + "x" && re::settings::zoom_factor(stored) == factor,
+              "menu and engine use the same stored choice");
+    }
+    menu.nav(Nav::Right);
+    menu.save(store);
+    check(applied == 0 && stored == "auto", "cycling back immediately restores Automatic");
+}
+
 RE_TEST(menu_standard_volume_rows) {
     const std::vector<Entry> rows = volume_entries("s", {"master", "music", "sfx", "voice"});
     check(rows.size() == 4, "one row per channel");

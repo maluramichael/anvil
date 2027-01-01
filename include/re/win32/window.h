@@ -77,7 +77,12 @@ public:
     // Throws std::logic_error in a window with OpenGL.
     void present(const std::uint32_t* argb_pixels, int w, int h);
     // integer: enlarge by whole factors (otherwise fit); blur_borders: blurred borders (otherwise black). Both are on.
-    void set_presentation(bool integer, bool blur_borders) { integer_ = integer, blur_ = blur_borders; }
+    // zoom: zero for automatic, or a fixed whole factor (see re::fit_view).
+    void set_presentation(bool integer, bool blur_borders, int zoom = 0) {
+        integer_ = integer;
+        blur_ = blur_borders;
+        zoom_ = zoom;
+    }
     // The performance display (re/perf.h) that present() draws on top, nullptr for none. The display must live as long
     // as it is set. A renderer of the game draws it itself.
     void set_overlay(re::perf::Display* overlay) { overlay_ = overlay; }
@@ -242,6 +247,7 @@ private:
     int width_ = 0, height_ = 0;
     bool resized_ = false;
     int content_w_ = 0, content_h_ = 0;
+    int zoom_ = 0;
     bool integer_ = true, blur_ = true;
     std::vector<std::uint32_t> backdrop_;
     re::perf::Display* overlay_ = nullptr;

@@ -43,6 +43,7 @@ Control& add_window_size(Model& model, const std::string& ini, const std::string
                          int width = settings::kWidthDefault, int height = settings::kHeightDefault);
 Control& add_integer_scale(Model& model, const std::string& ini, const std::string& section,
                            bool initial = settings::kIntegerScaleDefault);
+Control& add_zoom(Model& model, const std::string& ini, const std::string& section);
 Control& add_borders(Model& model, const std::string& ini, const std::string& section,
                      const std::string& initial = settings::kBordersDefault);
 // values: what the game can draw with, in its order. initial "": the first of them. Throws std::logic_error if there is

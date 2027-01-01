@@ -4,17 +4,19 @@
 
 #include <cmath>
 
+#include "re/scale.h"
+
 namespace re {
 
-ViewRect fit_view(int src_w, int src_h, int dst_w, int dst_h, bool integer) {
+ViewRect fit_view(int src_w, int src_h, int dst_w, int dst_h, bool integer, int zoom) {
     ViewRect r;
     if (src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return r;
     const double sx = double(dst_w) / src_w, sy = double(dst_h) / src_h;
     const double s = sx < sy ? sx : sy;
     // Integer: 1.875 (1600x900) becomes 2 instead of 1, 2.25 (1920x1080) stays 2. If rounding down would shrink the
     // image by more than a quarter (1.6 at 1366x768 would become 1), it is fitted fractionally (25 % limit).
-    int k = 0;
-    if (integer && s >= 1) {
+    int k = detail::fixed_zoom_factor(dst_w, dst_h, src_w, src_h, zoom);
+    if (zoom <= 0 && integer && s >= 1) {
         const double up = std::floor(s + 0.5);
         const bool fits = src_w * up <= dst_w * 1.1 && src_h * up <= dst_h * 1.1;
         k = int(up > std::floor(s) && fits ? up : std::floor(s));

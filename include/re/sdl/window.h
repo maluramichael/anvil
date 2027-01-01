@@ -122,7 +122,12 @@ public:
     // Always false for a tile.
     bool take_alt_enter();
     // integer: enlarge by whole factors (otherwise fit); blur_borders: blurred borders (otherwise black).
-    void set_presentation(bool integer, bool blur_borders) { integer_ = integer, blur_ = blur_borders; }
+    // zoom: zero for automatic, or a fixed whole factor (see re::fit_view).
+    void set_presentation(bool integer, bool blur_borders, int zoom = 0) {
+        integer_ = integer;
+        blur_ = blur_borders;
+        zoom_ = zoom;
+    }
 
     // ---- Mouse ----
     // Keep the mouse in the window while want holds, the window is in front and (in window mode) it was clicked once
@@ -251,6 +256,7 @@ private:
     bool mode_changed_ = false;
     bool alt_enter_switches_ = true;
     int alt_enter_presses_ = 0;
+    int zoom_ = 0;
     bool integer_ = true;
     bool blur_ = true;
     int src_w_ = 0, src_h_ = 0;  // last shown image

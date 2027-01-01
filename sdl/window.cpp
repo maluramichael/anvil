@@ -471,7 +471,7 @@ void Window::present(const uint32_t* argb_pixels, int w, int h) {
     SDL_UpdateTexture(sdl_texture(texture_), nullptr, argb_pixels, w * 4);
 
     update_size();
-    const re::ViewRect r = re::fit_view(w, h, width_, height_, integer_);
+    const re::ViewRect r = re::fit_view(w, h, width_, height_, integer_, zoom_);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     const bool borders = r.x > 0 || r.y > 0 || r.x + r.w < width_ || r.y + r.h < height_;
@@ -518,7 +518,7 @@ void Window::draw_overlay() {
 }
 
 void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {
-    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_);
+    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_, zoom_);
     re::window_to_image(r, src_w, src_h, mouse_x_, mouse_y_, x, y);
 }
 

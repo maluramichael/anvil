@@ -24,6 +24,18 @@ inline constexpr int kHeightDefault = 0;
 inline constexpr const char* kIntegerScaleKey = "integer_scale";
 inline constexpr bool kIntegerScaleDefault = false;
 
+// The choice index is the requested whole factor. Zero keeps the game's automatic scaling.
+inline constexpr const char* kZoomKey = "zoom";
+inline constexpr const char* kZoomValues[] = {"auto", "1x", "2x", "3x", "4x"};
+inline constexpr int kZoomDefault = 0;
+inline constexpr int kZoomMax = 4;
+
+constexpr int zoom_factor(std::string_view value) {
+    for (int factor = kZoomDefault; factor <= kZoomMax; ++factor)
+        if (value == kZoomValues[factor]) return factor;
+    return kZoomDefault;
+}
+
 inline constexpr const char* kBordersKey = "borders";
 inline constexpr const char* kBordersValues[] = {"blur", "black"};
 inline constexpr const char* kBordersDefault = "blur";

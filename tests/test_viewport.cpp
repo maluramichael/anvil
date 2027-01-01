@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "re/scale.h"
 #include "re/test.h"
 #include "re/viewport.h"
 
@@ -44,6 +45,26 @@ RE_TEST(viewport_fit) {
     check(is(r, 240, 0, 1440, 1080), "fit: 1440x1080 with borders left and right (" + str(r) + ")");
     r = re::fit_view(640, 480, 0, 0, true);
     check(is(r, 0, 0, 0, 0), "empty area: empty rectangle");
+}
+
+RE_TEST(viewport_fixed_zoom) {
+    const auto test_zoom = [](int width, int height, int zoom, int x, int y, int w, int h, float factor) {
+        const auto rect = re::fit_view(640, 480, width, height, true, zoom);
+        check(is(rect, x, y, w, h), "fixed viewport: " + str(rect));
+        const auto fit = re::fit_zoom(width, height, 640, 480, true, zoom);
+        check(fit.scale == factor && fit.x == x && fit.y == y, "fixed scale and origin: " + std::to_string(zoom));
+    };
+    test_zoom(1600, 900, 0, 160, -30, 1280, 960, 2);
+    test_zoom(1601, 901, 1, 480, 210, 640, 480, 1);
+    test_zoom(1600, 900, 4, 480, 210, 640, 480, 1);
+    test_zoom(1920, 1080, 3, 320, 60, 1280, 960, 2);
+    test_zoom(2560, 1440, 4, 320, 0, 1920, 1440, 3);
+    test_zoom(3840, 2160, 4, 640, 120, 2560, 1920, 4);
+    test_zoom(320, 240, 1, 0, 0, 320, 240, 0.5f);
+    const auto rect = re::fit_view(640, 480, 1601, 901, false, 1);
+    int sx = 0, sy = 0;
+    re::window_to_image(rect, 640, 480, rect.x + 123, rect.y + 45, sx, sy);
+    check(sx == 123 && sy == 45, "1x maps each physical pixel to exactly one source pixel");
 }
 
 RE_TEST(viewport_window_to_image) {

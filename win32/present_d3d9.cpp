@@ -252,7 +252,7 @@ bool D3d9Presenter::present(const std::uint32_t* argb, int w, int h, const std::
     if (!d.device || !argb || w <= 0 || h <= 0 || !GetClientRect(d.window, &client)) return false;
     if (client.right <= 0 || client.bottom <= 0 || !d.ready(client.right, client.bottom)) return false;
 
-    const ViewRect to = re::fit_view(w, h, client.right, client.bottom, d.options.integer_scale);
+    const ViewRect to = re::fit_view(w, h, client.right, client.bottom, d.options.integer_scale, d.options.zoom);
     const bool covered = to.x <= 0 && to.y <= 0 && to.x + to.w >= client.right && to.y + to.h >= client.bottom;
     const bool with_borders = d.options.blur_borders && !covered;
     const bool with_overlay = overlay && overlay_w > 0 && overlay_h > 0;

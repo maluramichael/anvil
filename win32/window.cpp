@@ -54,9 +54,16 @@ void append_utf8(std::string& out, int code_point) {
 // on Windows XP, which does not scale.
 void enable_dpi_awareness() {
     // Through void*: the compiler warns about a cast between function types.
-    void* const address =
-        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware"));
-    if (address) reinterpret_cast<BOOL(WINAPI*)()>(address)();
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    void* const context = reinterpret_cast<void*>(GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+    if (context) {
+        // Per Monitor v2, also when the window moves to a display with a different scale. Use the handle value so
+        // this still builds with Windows SDKs that predate DPI_AWARENESS_CONTEXT.
+        const auto set_context = reinterpret_cast<BOOL(WINAPI*)(HANDLE)>(context);
+        if (set_context(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)))) return;
+    }
+    void* const system = reinterpret_cast<void*>(GetProcAddress(user32, "SetProcessDPIAware"));
+    if (system) reinterpret_cast<BOOL(WINAPI*)()>(system)();
 }
 
 RECT to_win(const re::Rect& r) {
@@ -779,7 +786,7 @@ void Window::on_button(int vk, bool down, int x, int y) {
 }
 
 void Window::mouse_in(int src_w, int src_h, int& x, int& y) const {
-    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_);
+    const re::ViewRect r = re::fit_view(src_w, src_h, width_, height_, integer_, zoom_);
     re::window_to_image(r, src_w, src_h, mouse_x_, mouse_y_, x, y);
 }
 
@@ -854,7 +861,7 @@ void Window::present(const std::uint32_t* argb_pixels, int w, int h) {
     if (!handle_ || IsIconic(handle_)) return;
     const re::perf::Image* panel = overlay_ ? overlay_->image(width_, height_) : nullptr;
     const HDC dc = GetDC(handle_);
-    draw_picture(dc, {argb_pixels, w, h}, {width_, height_, integer_, blur_}, panel, backdrop_);
+    draw_picture(dc, {argb_pixels, w, h}, {width_, height_, integer_, blur_, zoom_}, panel, backdrop_);
     ReleaseDC(handle_, dc);
 }
 
