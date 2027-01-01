@@ -21,3 +21,7 @@ dfbebc36e7a17a0f9511798c1bd77d96f0e74413), public domain or MIT-0. It contains m
 third_party/dr_libs/LICENSE. Used by anvil::mp3.
 
 SDL2 (zlib license) is used by anvil::sdl when ANVIL_SDL is on. It is not part of this repository.
+
+third_party/pl_mpeg.h is PL_MPEG by Dominic Szablewski (https://github.com/phoboslab/pl_mpeg), MIT.
+Unmodified upstream commit c871f2be022ece7ef4f64230b4fb8e1fb9eb6023. The license text is in the header.
+Used by anvil::mpeg1.

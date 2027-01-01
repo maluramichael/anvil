@@ -65,6 +65,7 @@
 #   anvil::mp3     MP3 decoder and ID3 tags without a codec of the system (re/mp3.h), only built when linked
 #   anvil::vorbis  Ogg Vorbis decoder without a codec of the system, also for the sound of .ogv films, as a stream for the
 #                  mixer and as a whole clip (re/vorbis.h), only built when linked; brings anvil::audio
+#   anvil::mpeg1   MPEG-1 video and MP2 audio (re/mpeg1.h), only built when linked
 #   anvil::video   Smacker films, picture and sound (re/smacker.h), only built when linked
 #   anvil::setup   the installer of a game: files, links, Apps entry, uninstall, its window and command line (re/setup.h,
 #                  docs/setup.md). anvil_add_setup() builds the setup exe. Windows only, except full_path and places_for;
@@ -231,6 +232,13 @@ add_library(anvil::mp3 ALIAS re_mp3)
 target_include_directories(re_mp3 PUBLIC include)
 target_include_directories(re_mp3 SYSTEM PRIVATE third_party/dr_libs)
 anvil_warnings(re_mp3)
+
+# MPEG-1 films (re/mpeg1.h): target_link_libraries(<target> PRIVATE anvil::mpeg1).
+add_library(re_mpeg1 STATIC EXCLUDE_FROM_ALL src/mpeg1.cpp)
+add_library(anvil::mpeg1 ALIAS re_mpeg1)
+target_include_directories(re_mpeg1 PUBLIC include)
+target_include_directories(re_mpeg1 SYSTEM PRIVATE third_party)
+anvil_warnings(re_mpeg1)
 
 # WAV files (re/wave.h), the software mixer (re/mixer.h) and sound from another thread for it (re/pcm_feed.h):
 # target_link_libraries(<target> PRIVATE anvil::audio). No system library.

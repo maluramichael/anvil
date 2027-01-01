@@ -60,6 +60,7 @@ The games that use it, what works in which one and what is planned: [roadmap of 
 |  | `re/pcm_feed.h` (`PcmFeed`: a stream that another thread fills, such as the sound of a film; counts what was played and every gap) |
 | `anvil::text` | `re/system_font.h` (`re::SystemFont`: text in a font of the system, width and coverage pixel by pixel). Windows (GDI), macOS (Core Text) and Linux (fontconfig and FreeType), `-DANVIL_TEXT=ON`. |
 | `anvil::video` | `re/smacker.h` (Smacker films, SMK2 and SMK4: `parse_smacker_header`, `SmackerDecoder` frame by frame with ring frame, 8 bit indices and a palette; sound of up to seven tracks as 16 bit PCM, per frame through a callback or a whole track with `decode_audio`; `find_smacker_movies` for several films in one file) |
+| `anvil::mpeg1` | `re/mpeg1.h`: MPEG-1 program streams, RGBA pictures and 16-bit stereo PCM, no system codec |
 | `anvil::launcher` | `re/launcher/*.h`: everything a game launcher does except its look: settings and switches as data, ini files, game folder, start of the game, mods, zip install, languages, test switches. The game hooks in, a view draws it. See [docs/launcher.md](docs/launcher.md). |
 |  | `re/launcher/standard.h`: the standard pages and the shared settings of a launcher (`add_window_mode`, `add_volume`, ...), `standard_problems` and `setting_problems`, the checks for a game's test |
 | `anvil::launcher_ui` | `re/launcher/box_view.h`: the look and the window of the launcher in one design for all games: a title picture on the left, the spine of the case beside the settings. A game gives a theme and hooks. Win32 (XP and up) without SDL, SDL on Linux and macOS. Sample: `samples/launcher`. See [docs/launcher-ui.md](docs/launcher-ui.md). |
@@ -181,3 +182,25 @@ pushed to every remote of the checkout, the games fetch from GitHub.
 Apache-2.0, see `LICENSE` and `NOTICE`. `third_party/lua` is Lua 5.4.9 (MIT), `third_party/archivo` the Archivo fonts
 (SIL Open Font License 1.1), `third_party/stb` stb_truetype (public domain) and stb_vorbis (public domain or MIT),
 `third_party/dr_libs` dr_mp3 (public domain or MIT-0).
+
+
+### MPEG-1 films
+
+Link `anvil::mpeg1` and construct `re::Mpeg1Decoder` from the film bytes. Pull RGBA pictures with
+`next_frame()` and 16-bit stereo PCM with `next_audio()`. Each view has a timestamp on a shared timeline.
+Use `width()`, `height()` and the picture's byte stride to upload the image. Schedule the first audio block
+at its timestamp and consume the later blocks at `sample_rate()`. Video-only files have a sample rate of zero.
+
+The decoder accepts MPEG-1 program streams up to 64 MiB with video stream E0 and optional MPEG-1 Layer II
+audio C0. The video format and MP2 bitrate, channel mode and sample rate stay constant within a film. It uses
+the first available presentation timestamp of each track for their start offset and then advances by decoded
+frame or sample count. Midstream timestamp discontinuities are outside this model. Use trusted film assets:
+the wrapper checks packet sizes and stream headers, and PL_MPEG may silently ignore damaged compressed data.
+
+The fixture `tests/data/mpeg1-test.mpg` is a synthetic test pattern and a 440 Hz test tone. To regenerate it:
+
+```sh
+ffmpeg -f lavfi -i 'testsrc2=size=64x48:rate=25:duration=0.4' \
+  -itsoffset 0.08 -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=0.32' \
+  -map 0:v -map 1:a -c:v mpeg1video -bf 2 -g 12 -c:a mp2 -b:a 64k -f mpeg tests/data/mpeg1-test.mpg
+```

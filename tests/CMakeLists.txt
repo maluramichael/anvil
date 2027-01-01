@@ -29,6 +29,7 @@ add_executable(anvil_test
   test_menu_standard.cpp
   test_mixer.cpp
   test_mp3.cpp
+  test_mpeg1.cpp
   test_perf.cpp
   test_png.cpp
   test_setup.cpp
@@ -53,6 +54,7 @@ target_link_libraries(anvil_test PRIVATE
   re_lobby
   re_lua_host
   re_mp3
+  anvil::mpeg1
   re_setup
   re_video
   re_vorbis)
