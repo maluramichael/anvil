@@ -277,7 +277,8 @@ RE_TEST(menu_key_list_adds_removes_and_stores_text) {
     menu.nav(m::Nav::Activate);
     menu.capture(re::kVkBack);
     menu.save(ini.store());
-    check(menu.keys("jump").empty() && ini.v["keys/jump"].empty() && menu.shown(*menu.rows()[0]) == "-", "none left");
+    check(menu.keys("jump").empty() && ini.v["keys/jump"] == "none" && menu.shown(*menu.rows()[0]) == "none",
+          "none left");
     check(menu.layout(c, m::Menu::style(c, 640, 480)).window.h == closed_height, "height does not jump");
 
     ini.v["keys/jump"] = "K,Space";
@@ -290,6 +291,58 @@ RE_TEST(menu_key_list_adds_removes_and_stores_text) {
     menu.set("jump", 7);
     menu.save(ini.store());
     check(ini.v["keys/jump"] == "A,B" && menu.value("jump") == 0, "set_keys is saved, set leaves a list alone");
+}
+
+RE_TEST(menu_capture_moves_a_key_and_keeps_unbound_actions) {
+    auto entries = list_entries();
+    entries.push_back({"fire", "combat", m::Kind::KeyList, "keys", "fire", 'K'});
+    MemoryIni ini;
+    std::vector<std::string> texts;
+    m::Canvas c = measure();
+    c.fill = [](int, int, int, int, std::uint32_t) {};
+    c.text = [&](int, int, const std::string& t, std::uint32_t) { texts.push_back(t); };
+    std::vector<std::string> changed;
+    auto h = hooks();
+    h.changed = [&](const char* id, int) { changed.emplace_back(id); };
+    m::Menu menu(entries, h);
+    menu.load(ini.store());
+    menu.open();
+    menu.select(1, 0);
+    menu.nav(m::Nav::Activate);
+    check(menu.capture(' ') && menu.keys("jump").empty() && menu.keys("fire") == std::vector<int>{'K', ' '},
+          "the latest capture owns Space across tabs");
+    check(changed == std::vector<std::string>{"jump", "fire"}, "both changed rows notify the game");
+    menu.nav(m::Nav::Activate);
+    check(menu.capture(kF10) && menu.keys("fire") == std::vector<int>{'K', ' '}, "the menu key is reserved");
+    menu.draw(c, 640, 480);
+    check(texts.back() == "Menu key is reserved.", "the rejected capture shows a hint");
+    menu.save(ini.store());
+    check(ini.v["keys/jump"] == "none", "an unbound action has an explicit ini value");
+    m::Menu restarted(entries, hooks());
+    restarted.load(ini.store());
+    restarted.open();
+    check(restarted.keys("jump").empty() && restarted.shown(*restarted.rows()[0]) == "none" &&
+              restarted.keys("fire") == std::vector<int>{'K', ' '},
+          "the empty action and the new owner survive restart");
+
+    ini.v["keys/jump"] = "Space";
+    restarted.load(ini.store());
+    restarted.draw(c, 640, 480);
+    check(texts.back() == "Key also bound to another action.", "old duplicate bindings load and show a warning");
+    restarted.set_exclusive_keys(false);
+    restarted.set_keys("jump", {'J'});
+    restarted.nav(m::Nav::Activate);
+    restarted.capture(' ');
+    check(restarted.keys("jump") == std::vector<int>{'J', ' '} && restarted.keys("fire") == std::vector<int>{'K', ' '},
+          "games can opt out of moving keys");
+    entries.back().key_set = "player 2";
+    m::Menu two_players(entries, h);
+    two_players.open();
+    two_players.select(1, 0);
+    two_players.nav(m::Nav::Activate);
+    two_players.capture(' ');
+    check(two_players.keys("jump") == std::vector<int>{' '} && two_players.keys("fire") == std::vector<int>{'K', ' '},
+          "a different key set keeps the key");
 }
 
 RE_TEST(menu_rect_edges_right_half_and_describe) {

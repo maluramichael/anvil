@@ -54,7 +54,7 @@ Pages hold controls, a control may belong to a named group. Page `""` is the fra
 | `Slider`, `Number` | number | `with_range`, `whole`; comma and point are accepted |
 | `Text` | text | `max_length`, `forbidden` |
 | `Path` | path | folder, file to open or file to save, with a filter |
-| `Keys` | key names | `separator`, `max_keys`, `key_names`, `mouse` (also `MouseLeft`, `MouseRight`, `MouseMiddle`); `key_conflicts()` finds double bindings, only within the same `key_set` (keys of a second player get their own) |
+| `Keys` | key names | `separator`, `max_keys`, `key_names`, `mouse` (also `MouseLeft`, `MouseRight`, `MouseMiddle`); capturing moves a key within its `key_set`, and `key_conflicts()` reports existing duplicates |
 | `List` | selected row | rows are the choices; the control with id `mods` is the mod list |
 | `Button` | none | `pressed()` hook; `long_running` runs on a worker thread with `Progress`; with `url` it opens that web page |
 | `Progress`, `Message` | `0..1`, text | the game writes `Control::value` |
@@ -166,6 +166,14 @@ for the engine and the menu in the game.
 - The last parameter is the default of the game, if it wants another one (the size has two: width and height).
 - Declare the pages first. A launcher with the single page `settings` gets the controls of picture, sound and controls there.
 - Every function returns the `Control&` for what is special in a game: group, start switch, `disabled_when`, more sizes.
+
+Capturing a key in the launcher or in-game menu moves it from its previous action. Each player can have a separate
+`key_set` on their controls and menu entries. Keep the menu shortcut under the standard `menu_key` id so it stays
+reserved. Games that allow several actions on one key can set `Model::exclusive_keys = false` and
+`Menu::set_exclusive_keys(false)` in their respective setup. Existing duplicates load unchanged and show a warning.
+
+An explicitly unbound action is saved as `none`. Use `re::is_no_key` when reading a binding that falls back to defaults
+on invalid input. `re::keys_from_list` reads `none` as an empty list. A missing INI entry still selects the default.
 
 A game that stored the setting under another name adds that name, one example per kind:
 

@@ -8,8 +8,10 @@
 #include <map>
 #include <utility>
 
+#include "re/key_names.h"
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
+#include "re/settings_keys.h"
 
 namespace re::launcher {
 namespace {
@@ -62,12 +64,18 @@ std::vector<std::string> words(const std::string& value) {
     return out;
 }
 
+std::string key_identity(const std::string& name) {
+    const int code = re::key_from_name(name);
+    return code ? std::to_string(code) : lower(name);
+}
+
 // The first of keys that has none of the names, nullptr if all have one.
 const std::string* unknown_key(const std::vector<std::string>& keys, const std::vector<std::string>& names) {
     for (const std::string& key : keys) {
-        bool known = false;
-        for (const std::string& name : names) known = known || iequals(name, key);
-        if (!known) return &key;
+        const std::string identity = key_identity(key);
+        if (std::none_of(names.begin(), names.end(),
+                         [&](const std::string& name) { return key_identity(name) == identity; }))
+            return &key;
     }
     return nullptr;
 }
@@ -110,7 +118,7 @@ std::vector<std::string> key_list(const std::string& value, const std::string& s
         size_t end = blanks ? value.find_first_of(" \t", pos) : value.find(separator, pos);
         if (end == std::string::npos) end = value.size();
         const std::string key = trim(value.substr(pos, end - pos));
-        if (!key.empty() && !iequals(key, "None")) out.push_back(key);
+        if (!key.empty() && !re::is_no_key(key)) out.push_back(key);
         pos = end + (blanks ? 1 : separator.size());
     }
     return out;
@@ -391,11 +399,73 @@ std::vector<KeyConflict> Model::key_conflicts() const {
     for (const Control& c : controls_) {
         if (c.kind != Kind::Keys) continue;
         for (const std::string& key : key_list(c.value, c.separator)) {
-            const auto added = owner.emplace(std::pair(c.key_set, lower(key)), c.id);
+            const auto added = owner.emplace(std::pair(c.key_set, key_identity(key)), c.id);
             if (!added.second && added.first->second != c.id) out.push_back({key, added.first->second, c.id});
         }
     }
     return out;
+}
+
+KeyBinding Model::bind_key(const std::string& id, size_t slot, const std::string& name) {
+    Control* target = find(id);
+    if (!target || target->kind != Kind::Keys || target->read_only || !disabled_reason(*target).empty()) return {};
+    if (re::is_no_key(name)) return {{}, "This key cannot be used."};
+    const bool menu = id == settings::kMenuKeyKey;
+    const std::string identity = key_identity(name);
+    const auto matches = [&](const std::string& key) { return key_identity(key) == identity; };
+    if (menu && name.empty()) return {{}, "Menu key is reserved."};
+    if (!menu && !name.empty()) {
+        const Control* reserved = find(settings::kMenuKeyKey);
+        if (reserved) {
+            const auto keys = key_list(reserved->value, reserved->separator);
+            if (std::any_of(keys.begin(), keys.end(), matches)) return {{}, "Menu key is reserved."};
+        }
+    }
+
+    // Prepare all changes before writing any. A locked owner can veto the whole capture.
+    std::vector<std::pair<Control*, std::string>> changes;
+    const auto update = [&](Control& c, const std::vector<std::string>& keys) {
+        std::string value;
+        for (const std::string& key : keys) value += (value.empty() ? "" : c.separator) + key;
+        if (value.empty()) value = re::kNoKey;
+        if (value != c.value) changes.emplace_back(&c, std::move(value));
+    };
+    if (!name.empty() && (exclusive_keys || menu)) {
+        for (Control& other : controls_) {
+            if (&other == target || other.kind != Kind::Keys || (!menu && other.key_set != target->key_set)) continue;
+            auto keys = key_list(other.value, other.separator);
+            const auto end = std::remove_if(keys.begin(), keys.end(), matches);
+            if (end == keys.end()) continue;
+            if (other.read_only) return {{}, "This key is locked."};
+            keys.erase(end, keys.end());
+            update(other, keys);
+        }
+    }
+
+    auto keys = key_list(target->value, target->separator);
+    if (name.empty()) {
+        if (slot >= keys.size()) return {};
+        keys.erase(keys.begin() + slot);
+    } else {
+        const auto bound = std::find_if(keys.begin(), keys.end(), matches);
+        if (bound == keys.end()) {
+            const std::string stored = name == "," && target->separator == "," ? "Comma" : name;
+            if (slot < keys.size())
+                keys[slot] = stored;
+            else
+                keys.push_back(stored);
+        } else if (changes.empty() && !menu) {
+            keys.erase(std::remove_if(bound, keys.end(), matches), keys.end());
+        }
+    }
+    update(*target, keys);
+
+    KeyBinding result;
+    for (auto& change : changes) {
+        result.changed.push_back(change.first->id);
+        change.first->value = std::move(change.second);
+    }
+    return result;
 }
 
 std::vector<std::string> Model::arguments() const {

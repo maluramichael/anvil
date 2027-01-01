@@ -11,6 +11,9 @@
 
 namespace re {
 
+inline constexpr char kNoKey[] = "none";
+bool is_no_key(std::string_view text);  // the explicit unbound value, ignoring case and whitespace
+
 // "A", "F10", "Space", "Left", "Num5", "Num*", "MouseLeft", "," (OEM keys have the characters of a US keyboard);
 // "" for a code without a name.
 const char* key_name(int vk);
@@ -19,10 +22,10 @@ const char* key_name(int vk);
 // "LeftMouse", "Quote", ...), and a code as "0x41" or as a plain number from 10 on (one digit is the digit key).
 int key_from_name(std::string_view name);
 
-// Several keys for one action: "K,Space". The comma key itself is written "Comma", a code without a name as "0x..".
+// Several keys for one action: "K,Space". The comma key is "Comma", an unnamed code is "0x..", and no keys is "none".
 std::string key_list_text(const std::vector<int>& keys);
 
-// The reverse; unknown parts are left out.
+// The reverse; "none" gives an empty list and unknown parts are left out.
 std::vector<int> keys_from_list(std::string_view text);
 
 }  // namespace re

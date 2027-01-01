@@ -107,6 +107,8 @@ void add_german(Texts& texts) {
         {"Checking %1", "%1 wird geprüft"},
         {"Command line", "Befehlszeile"},
         {"This key cannot be used.", "Diese Taste geht nicht."},
+        {"Menu key is reserved.", "Die Menütaste ist reserviert."},
+        {"This key is locked.", "Diese Taste ist gesperrt."},
         {"Type it like 1600 x 1000.", "So tippen: 1600 x 1000."},
         {"The game ended right after the start.", "Das Spiel hat sich gleich nach dem Start beendet."},
         {"The game ended right after the start. The log says why: %1",
@@ -564,41 +566,26 @@ void BoxView::Impl::bind_key(const KeyInput& k) {
     capture.clear();
     dirty = true;
     if (!c || k.key == Key::Escape || k.pad) return;
-    std::vector<std::string> keys = key_list(c->value, c->separator);
     const std::string name = allowed_key_name(*c, self.key_name(k));
-    if (name.empty()) {
-        say(tr("This key cannot be used."), true);
-        return;
-    }
-    const auto same_key = [&](const std::string& bound) { return iequals(bound, name); };
-    const auto selected = slot < int(keys.size()) ? keys.begin() + slot : keys.end();
-    const auto bound = selected != keys.end() && same_key(*selected)
-                           ? selected
-                           : std::find_if(keys.begin(), keys.end(), same_key);
-    if (bound != keys.end())
-        keys.erase(bound);
-    else if (selected != keys.end())
-        *selected = name;
-    else
-        keys.push_back(name);
-    set_keys(*c, keys);
+    if (name.empty()) return say(tr("This key cannot be used."), true);
+    set_key(id, slot, name);
 }
 
 void BoxView::Impl::clear_key(const std::string& cap) {
     capture.clear();
+    dirty = true;
     int slot = 0;
-    const Control* c = launcher->model.find(control_of(cap, &slot));
-    if (!c) return;
-    std::vector<std::string> keys = key_list(c->value, c->separator);
-    if (slot >= int(keys.size())) return;
-    keys.erase(keys.begin() + slot);
-    set_keys(*c, keys);
+    const std::string id = control_of(cap, &slot);
+    set_key(id, slot, {});
 }
 
-void BoxView::Impl::set_keys(const Control& control, const std::vector<std::string>& keys) {
-    std::string value;
-    for (const std::string& key : keys) value += (value.empty() ? "" : control.separator) + key;
-    set_value(control.id, value);
+void BoxView::Impl::set_key(const std::string& id, size_t slot, const std::string& name) {
+    if (busy()) return say(tr("Wait until this is done."), true);
+    const KeyBinding result = launcher->bind_key(id, slot, name);
+    if (!result.problem.empty())
+        say(tr(result.problem), true);
+    else if (!result.changed.empty())
+        note.clear();
 }
 
 bool BoxView::Impl::edit_key(const KeyInput& k) {

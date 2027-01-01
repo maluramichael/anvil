@@ -156,8 +156,15 @@ struct KeyConflict {
     std::string key, first, second;  // control ids
 };
 
+struct KeyBinding {
+    std::vector<std::string> changed;  // control ids, all values updated before callbacks run
+    std::string problem;               // English message if capture was refused
+};
+
 class Model {
 public:
+    bool exclusive_keys = true;  // applies to captures, leaving existing ini values intact
+
     Page& add_page(const std::string& id, const std::string& title, bool developer = false);
     // Page "" is the frame around the tabs (game folder). Declaration order is the order on screen and on the command
     // line. A second control with the same id replaces the first in place.
@@ -182,6 +189,8 @@ public:
     // Problems of the enabled, visible controls; stored_only leaves out what is never written to a file.
     std::vector<Problem> validate(bool stored_only, const Translate& tr = {}) const;
     std::vector<KeyConflict> key_conflicts() const;
+    // Press a key in a slot. An empty name clears the slot.
+    KeyBinding bind_key(const std::string& id, size_t slot, const std::string& name);
 
     // Arguments of all enabled controls with a switch, in declaration order.
     std::vector<std::string> arguments() const;

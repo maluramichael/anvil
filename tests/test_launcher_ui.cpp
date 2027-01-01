@@ -434,7 +434,7 @@ RE_TEST(launcher_ui_keys) {
     rig.click("clear:c:use#0");
     check(rig.value("use") == "F", "mouse clears the first slot while the second slot is listening");
     rig.click("clear:c:use#0");
-    check(rig.value("use").empty(), "mouse clears the last key");
+    check(rig.value("use") == "none", "mouse clears the last key");
     rig.set("use", "E,F");
     rig.click("clear:c:use#1");
     check(rig.value("use") == "E", "mouse clears the second slot");
@@ -442,6 +442,20 @@ RE_TEST(launcher_ui_keys) {
     check(!rig.game->model.key_conflicts().empty(), "E twice is a conflict");
     s.push_back(around(rig, "c:map#0", 320, 50, 90, 40));  // both rows say so
     expect("keys", stack(s));
+}
+
+RE_TEST(launcher_ui_capture_moves_key_and_refuses_menu_key) {
+    Rig rig;
+    rig.game->model.add("controls", Kind::Keys, "menu_key", "Menu key").with_default("F10").max_keys = 1;
+    rig.open("controls");
+    rig.view.focus("c:map#0");
+    rig.key(Key::Enter);
+    rig.key(Key::Other, false, "e");
+    check(rig.value("use") == "none" && iequals(rig.value("map"), "E"),
+          "the latest capture owns E and the previous action is unbound");
+    rig.key(Key::Enter);
+    rig.key(Key::Other, false, "F10");
+    check(iequals(rig.value("map"), "E") && rig.value("menu_key") == "F10", "the menu key is reserved");
 }
 
 RE_TEST(launcher_ui_mods) {

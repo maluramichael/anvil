@@ -134,6 +134,8 @@ public:
 
     // ---- events of the view ----
     bool set(const std::string& id, const std::string& value);  // the user changed a control
+    // Captures a key for the view and notifies the game about every control that changed.
+    KeyBinding bind_key(const std::string& id, size_t slot, const std::string& name);
     // A button. With long_running the view calls this on its own thread: the hook reads what it needs and reports
     // through progress, it changes the model in finished() only.
     void press(const std::string& id, Progress& progress);

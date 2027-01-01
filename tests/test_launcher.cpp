@@ -375,6 +375,38 @@ RE_TEST(launcher_model) {
     check(!other.find("renderer"), "remove drops a control");
 }
 
+RE_TEST(launcher_captured_keys_survive_save_and_restart) {
+    const Setup s;
+    write(s.ini, "[keys]\njump=Space\nfire=Space\n");
+    FakeView view;
+    TestGame game(test_info(), view);
+    const Strings args{"-background", "-ini", s.ini, "-data", s.game};
+    game.start(s.dir, args);
+    check(game.model.key_conflicts().size() == 1, "old duplicate bindings still load and warn");
+
+    game.model.find("jump")->key_set = "player 2";
+    game.set("fire", "Ctrl");
+    game.bind_key("fire", 0, "Space");
+    same(game.model.value("jump"), "Space", "a different key set keeps its key");
+    game.model.find("jump")->key_set.clear();
+    game.model.exclusive_keys = false;
+    game.set("fire", "Ctrl");
+    game.bind_key("fire", 0, "Space");
+    same(game.model.value("jump"), "Space", "games can opt out of moving keys");
+    game.model.exclusive_keys = true;
+    const auto result = game.bind_key("fire", 0, "Space");
+    same(result.changed, {"jump"}, "only the displaced action changed");
+    check(game.save(), "save the new binding");
+    IniFile stored;
+    check(stored.load(s.ini) && stored.get("keys", "jump") == "none", "save explicitly unbound");
+
+    TestGame restarted(test_info(), view);
+    restarted.start(s.dir, args);
+    same(restarted.model.value("jump"), "none", "an unbound action survives a new launcher");
+    same(restarted.model.value("fire"), "Space", "the new owner survives a new launcher");
+    check(restarted.model.key_conflicts().empty(), "the old conflict was resolved");
+}
+
 RE_TEST(launcher_folders) {
     const std::string dir = fresh("folders");
     write(join_path(dir, "DATA/Sub/File.BIN"), "1");

@@ -520,6 +520,13 @@ bool Launcher::set(const std::string& id, const std::string& value) {
     return true;
 }
 
+KeyBinding Launcher::bind_key(const std::string& id, size_t slot, const std::string& name) {
+    const KeyBinding result = model.bind_key(id, slot, name);
+    for (const std::string& key : result.changed) changed(key);
+    if (!result.changed.empty()) view_.refresh();
+    return result;
+}
+
 void Launcher::press(const std::string& id, Progress& progress) {
     const Control* c = model.find(id);
     if (c && !c->url.empty() && !background()) open_path(c->url);

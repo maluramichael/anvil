@@ -110,6 +110,10 @@ std::string_view trimmed(std::string_view text) {
 
 }  // namespace
 
+bool is_no_key(std::string_view text) {
+    return same_name(trimmed(text), kNoKey);
+}
+
 const char* key_name(int vk) {
     if (vk >= '0' && vk <= '9') return kDigits[vk - '0'];
     if (vk >= 'A' && vk <= 'Z') return kLetters[vk - 'A'];
@@ -144,7 +148,7 @@ std::string key_list_text(const std::vector<int>& keys) {
             text += number;
         }
     }
-    return text;
+    return text.empty() ? kNoKey : text;
 }
 
 std::vector<int> keys_from_list(std::string_view text) {

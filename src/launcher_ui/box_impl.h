@@ -179,7 +179,7 @@ struct BoxView::Impl {
     // keys, in the order BoxView::key hands them on
     void bind_key(const KeyInput& k);
     void clear_key(const std::string& cap);
-    void set_keys(const Control& control, const std::vector<std::string>& keys);
+    void set_key(const std::string& id, size_t slot, const std::string& name);
     bool edit_key(const KeyInput& k);  // true: the key goes on to command_key
     void take_own_value();             // Enter in the own value of an open list
     void command_key(const KeyInput& k);

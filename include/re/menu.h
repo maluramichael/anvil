@@ -9,7 +9,7 @@
 // has it already; meanwhile the hint line says so (label "key_list_hint"). Hooks::changed gets the number of keys. In
 // the ini it is the text of re::key_list_text (re/key_names.h, link anvil::core), not Hooks::key_name and key_code.
 // A missing or unreadable value counts as the one key def (0: none); a game with several default keys returns them from
-// Store::read. An empty text is an empty list.
+// Store::read. "none" and legacy empty values are empty lists.
 // A row with Entry::file goes through Store::read_file and write_file, if the store has them.
 #pragma once
 #include <algorithm>
@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "re/key_names.h"
+#include "re/settings_keys.h"
 #include "re/vk.h"
 
 namespace re::menu {
@@ -42,8 +43,9 @@ struct Entry {
     // Choice: names as in the ini, also the label keys. Toggle: optionally two words of the ini {off, on},
     // "off"/"on" is still what gets displayed.
     const char* const* names = nullptr;
-    bool developer = false;      // only visible when the developer tabs are unlocked (set_developer)
-    const char* file = nullptr;  // name the game gives one of its ini files; nullptr: the usual one
+    bool developer = false;         // only visible when the developer tabs are unlocked (set_developer)
+    const char* file = nullptr;     // name the game gives one of its ini files; nullptr: the usual one
+    std::string_view key_set = {};  // independent bindings, for example those of player two
 };
 
 // Ini of the game. Unknown keys must be kept when writing.
@@ -148,6 +150,9 @@ public:
         reclamp(before);
     }
 
+    // Games that deliberately share keys can allow this for future captures.
+    void set_exclusive_keys(bool on) { exclusive_keys_ = on; }
+
     bool is_open() const { return open_; }
     // first_tab: start on the first tab instead of where the menu was closed.
     void open(bool first_tab = false) {
@@ -157,6 +162,7 @@ public:
     }
     void close() {
         open_ = capturing_ = false;
+        capture_hint_ = nullptr;
         typed_.clear();
     }
     void toggle() { open_ ? close() : open(); }
@@ -204,6 +210,7 @@ public:
         if (new_tab) {
             tab_ = tab, row_ = 0;
             capturing_ = false;
+            capture_hint_ = nullptr;
             typed_.clear();
             skip_disabled();
         }
@@ -212,6 +219,7 @@ public:
         if (row != row_) {
             row_ = row;
             capturing_ = false;
+            capture_hint_ = nullptr;
             typed_.clear();
         }
         return true;
@@ -263,6 +271,7 @@ public:
             if (capturing_ && n == Nav::Back) capturing_ = false;
             return;
         }
+        capture_hint_ = nullptr;
         if (!typed_.empty()) {
             if (n == Nav::Activate) {
                 commit();
@@ -309,12 +318,7 @@ public:
         if (!capturing_) return false;
         capturing_ = false;
         if (vk == re::kVkEscape) return true;
-        if (const Entry* e = current(); e && enabled(*e)) {
-            if (e->kind == Kind::KeyList)
-                toggle_key(*e, vk);
-            else
-                change(*e, vk);
-        }
+        if (const Entry* e = current(); e && enabled(*e) && vk > 0) capture_key(*e, vk);
         return true;
     }
 
@@ -357,7 +361,7 @@ public:
             case Kind::Number:
                 return !typed_.empty() && &e == current() ? typed_ + "_" : std::to_string(v);
             case Kind::Key:
-                return capturing_ && &e == current() ? "..." : key_name(v);
+                return capturing_ && &e == current() ? "..." : v == 0 ? label(kNoKey) : key_name(v);
             case Kind::Action:
                 return {};
             case Kind::KeyList:
@@ -390,10 +394,9 @@ public:
                 most, static_cast<std::size_t>(std::count_if(entries_.begin(), entries_.end(), [&](const Entry& e) {
                     return visible(e) && id == e.tab;
                 })));
-        const bool has_key_list = std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) {
-            return visible(e) && e.kind == Kind::KeyList;
-        });
-        const int hint_lines = has_key_list ? 2 : hooks_.hint ? 1 : 0;
+        int hint_lines = hooks_.hint ? 1 : 0;
+        for (const Entry& e : entries_)
+            if (visible(e) && is_key_entry(e)) hint_lines = std::max(hint_lines, e.kind == Kind::KeyList ? 2 : 1);
         // Tab lines, one blank line, the rows, optionally the hint.
         // ponytail: no scrolling; if the tallest tab does not fit into area, rows stick out.
         const int rows_top = (tab_line + 2) * s.line;
@@ -446,6 +449,8 @@ private:
     std::vector<std::vector<int>> lists_;  // keys of the KeyList rows, per entry like values_
     std::vector<bool> dirty_, enabled_;
     std::string typed_;
+    const char* capture_hint_ = nullptr;
+    bool exclusive_keys_ = true;
     bool allowed_ = true, open_ = false, developer_ = false, capturing_ = false;
     int tab_ = 0, row_ = 0;
 
@@ -460,37 +465,100 @@ private:
         set(e.id, v);
         if (values_[index(e)] != before && hooks_.changed) hooks_.changed(e.id, values_[index(e)]);
     }
-    void toggle_key(const Entry& e, int vk) {
-        if (vk <= 0) return;
-        std::vector<int> list = lists_[index(e)];
-        const auto it = std::find(list.begin(), list.end(), vk);
-        if (it == list.end())
-            list.push_back(vk);
-        else
-            list.erase(it);
-        const int count = static_cast<int>(list.size());
-        set_keys(e.id, std::move(list));
-        if (hooks_.changed) hooks_.changed(e.id, count);
+    static bool is_key_entry(const Entry& e) { return e.kind == Kind::Key || e.kind == Kind::KeyList; }
+    static bool is_menu_key(const Entry& e) { return std::string_view(e.id) == settings::kMenuKeyKey; }
+
+    bool has_key(const Entry& e, int vk) const {
+        if (e.kind == Kind::Key) return values_[index(e)] == vk;
+        const auto& keys = lists_[index(e)];
+        return e.kind == Kind::KeyList && std::find(keys.begin(), keys.end(), vk) != keys.end();
     }
+
+    bool shares_keys(const Entry& e, const Entry& other) const {
+        return &e != &other && (e.key_set == other.key_set || is_menu_key(e) || is_menu_key(other));
+    }
+
+    void capture_key(const Entry& e, int vk) {
+        std::vector<const Entry*> owners;
+        for (const Entry& other : entries_) {
+            if (!shares_keys(e, other) || !has_key(other, vk)) continue;
+            if (is_menu_key(other)) {
+                capture_hint_ = "Menu key is reserved.";
+                return;
+            }
+            if (!exclusive_keys_ && !is_menu_key(e)) continue;
+            if (!enabled(other)) {
+                capture_hint_ = "This key is locked.";
+                return;
+            }
+            owners.push_back(&other);
+        }
+        for (const Entry* other : owners) {
+            if (other->kind == Kind::KeyList) {
+                auto keys = lists_[index(*other)];
+                keys.erase(std::remove(keys.begin(), keys.end(), vk), keys.end());
+                set_keys(other->id, std::move(keys));
+            } else {
+                set(other->id, 0);
+            }
+        }
+        const bool changed = e.kind == Kind::KeyList || !has_key(e, vk);
+        if (e.kind == Kind::KeyList) {
+            auto keys = lists_[index(e)];
+            const auto first = std::find(keys.begin(), keys.end(), vk);
+            if (first == keys.end()) {
+                keys.push_back(vk);
+            } else {
+                const auto keep = owners.empty() ? first : first + 1;
+                keys.erase(std::remove(keep, keys.end(), vk), keys.end());
+            }
+            set_keys(e.id, std::move(keys));
+        } else {
+            set(e.id, vk);
+        }
+        if (hooks_.changed) {
+            for (const Entry* other : owners) notify_key_change(*other);
+            if (changed) notify_key_change(e);
+        }
+    }
+
+    void notify_key_change(const Entry& e) const {
+        hooks_.changed(e.id, e.kind == Kind::KeyList ? static_cast<int>(lists_[index(e)].size()) : value(e.id));
+    }
+
     static std::vector<int> default_keys(const Entry& e) {
         return e.kind == Kind::KeyList && e.def > 0 ? std::vector<int>{e.def} : std::vector<int>{};
     }
     static std::vector<int> parse_keys(const Entry& e, const std::string& s) {
         std::vector<int> keys = re::keys_from_list(s);
-        return keys.empty() && !s.empty() ? default_keys(e) : keys;
+        return keys.empty() && !s.empty() && !re::is_no_key(s) ? default_keys(e) : keys;
     }
     std::string key_names_shown(const std::vector<int>& keys) const {
-        if (keys.empty()) return "-";
+        if (keys.empty()) return label(kNoKey);
         if (!hooks_.key_name) return re::key_list_text(keys);
         std::string out;
         for (const int vk : keys) out += (out.empty() ? "" : ",") + hooks_.key_name(vk);
         return out;
     }
+    bool has_key_conflict(const Entry& e) const {
+        if (!is_key_entry(e)) return false;
+        const auto conflicts = [&](int vk) {
+            return vk > 0 && std::any_of(entries_.begin(), entries_.end(), [&](const Entry& other) {
+                       return shares_keys(e, other) && has_key(other, vk);
+                   });
+        };
+        if (e.kind == Kind::Key) return conflicts(value(e.id));
+        const auto& keys = lists_[index(e)];
+        return std::any_of(keys.begin(), keys.end(), conflicts);
+    }
+
     std::string hint_of(const Entry& e) const {
+        if (capture_hint_) return label(capture_hint_);
         if (capturing_ && e.kind == Kind::KeyList) {
             const std::string h = label("key_list_hint");
             return h == "key_list_hint" ? "Same key removes\nEsc cancels" : h;
         }
+        if (has_key_conflict(e)) return label("Key also bound to another action.");
         return hooks_.hint ? hooks_.hint(e.id) : std::string();
     }
     // Move by rows on (wrapping around), locked ones skipped.
@@ -513,6 +581,7 @@ private:
         clamp();
         if (current() == before) return;
         capturing_ = false;
+        capture_hint_ = nullptr;
         typed_.clear();
     }
     bool visible(const Entry& e) const { return developer_ || !e.developer; }
@@ -563,6 +632,7 @@ private:
             return e.def;
         }
         if (e.kind == Kind::Key) {
+            if (re::is_no_key(s) && !is_menu_key(e)) return 0;
             const int vk = hooks_.key_code ? hooks_.key_code(s) : -1;
             return vk < 0 ? e.def : vk;
         }
@@ -583,7 +653,7 @@ private:
     std::string text(const Entry& e, int v) const {
         if (e.kind == Kind::Choice && e.names) return e.names[std::clamp(v, 0, e.max)];
         if (e.kind == Kind::Toggle && e.names) return e.names[v ? 1 : 0];
-        if (e.kind == Kind::Key) return key_name(v);
+        if (e.kind == Kind::Key) return v == 0 ? kNoKey : key_name(v);
         return std::to_string(v);
     }
 };

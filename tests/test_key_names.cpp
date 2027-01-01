@@ -52,7 +52,9 @@ RE_TEST(key_names_lists) {
     const std::vector<int> two = {'K', re::kVkSpace};
     check(re::key_list_text(two) == "K,Space", "list, is " + re::key_list_text(two));
     check(re::keys_from_list(" K , Space ,Blah,, ") == two, "spaces and an unknown part");
-    check(re::keys_from_list("").empty(), "empty list");
+    check(re::keys_from_list("").empty(), "legacy empty list");
+    check(re::key_list_text({}) == re::kNoKey && re::keys_from_list(re::kNoKey).empty() && re::is_no_key(" None "),
+          "explicitly unbound round trip");
     const std::vector<int> comma = {re::kVkOemComma, 0x07, re::kVkOemPeriod};
     check(re::key_list_text(comma) == "Comma,0x07,.", "comma key in a list, is " + re::key_list_text(comma));
     check(re::keys_from_list(re::key_list_text(comma)) == comma, "the list survives text and back");
