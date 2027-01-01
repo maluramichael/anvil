@@ -161,12 +161,13 @@ for the engine and the menu in the game.
 | skip intro | `add_skip_intro(model, ini, section)` | `skip_intro` | `0`, `1` | `1` | Skip the intro | game |
 | cheats | `add_cheats(model, ini, section)` | `cheats` | `0`, `1` | `0` | Cheats | game |
 | menu key | `add_menu_key(model, ini, section)` | `menu_key` | a name of `re/key_names.h` | `F10` | Menu key | controls |
+| unfocused input | `add_unfocused_input(model, ini, section, supported)` | `unfocused_input` | `0`, `1` | `0` | Play without window focus | controls |
 | close on play | `add_close_on_play(model, ini, section)` | `close_on_play` | `0`, `1` | `1` | Close the launcher when the game starts | game |
 
 - The id of the control is the key, for the size it is `window_size`. The section is the choice of the game.
 - The last parameter is the default of the game, if it wants another one (the size has two: width and height).
 - Declare the pages first. A launcher with the single page `settings` gets the controls of picture, sound and controls there.
-- Every function returns the `Control&` for what is special in a game: group, start switch, `disabled_when`, more sizes.
+- The functions that add controls unconditionally return the `Control&` for what is special in a game: group, start switch, `disabled_when`, more sizes.
 
 Capturing a key in the launcher or in-game menu moves it from its previous action. Each player can have a separate
 `key_set` on their controls and menu entries. Keep the menu shortcut under the standard `menu_key` id so it stays
@@ -215,6 +216,7 @@ The menu in the game (F10, `re/menu.h`) has the same tabs in every game. `re/men
 | `volume_entries(section, {"master", "music", "sfx", "voice"})` | Sound | one per channel, 0 to 100 in steps of 5 |
 | `skip_intro_entry(section)` | Game | `skip_intro` |
 | `menu_key_entry(section)` | Controls | `menu_key`, default F10 |
+| `add_unfocused_input_entry(entries, section, supported)` | Controls | `unfocused_input`, default off |
 
 Add the Zoom control and row when the game reads `zoom`. Label `zoom` as “Zoom” and `auto` as “Automatic” in the
 menu's `Hooks::label`. Read the ini with `re::settings::zoom_factor` and apply the index from `Hooks::changed` right
@@ -236,6 +238,32 @@ re::test::check(re::menu::standard_problems(entries.data(), entries.size()).empt
 A finding is: a tab outside the six, another order, a row whose id or ini key is an old spelling (`kOldKeys`). Developer
 rows are not looked at. A third argument names ids and keys the game keeps on purpose, the settings of the original, the
 same list as for `setting_problems`. The list of rules is final, a later check is a function of its own.
+
+## Playing without window focus
+
+Use the game backend's `Window::supports_unfocused_input()` for both Controls entries. On Win32, load
+`settings::kUnfocusedInputKey` and pass it to `Window::set_unfocused_input` at startup and when the menu changes it.
+Allow the simulation to continue on focus loss when enabled. Query `gameplay_key_down(vk, {menu, quick_save, quick_load})`
+only for current gameplay bindings, passing the actual shortcut key codes. Use `read_gameplay_gamepad` for bound
+gameplay actions. Dispatch shortcuts and menu navigation through the existing window events and the focus-gated
+controller read. Mark test and automation windows with `WindowOptions::visible = false` or the background mode.
+
+Native Windows, including XP, can read the held bit with [GetAsyncKeyState][async-key] for a specified key on the active
+desktop. The normal window message stream is independent of these reads. The existing XInput reader supports XP with
+the XInput 1.3 runtime. Keyboard and pad reads are separate from typed text and input logs.
+
+SDL2's [keyboard state][sdl-keys] comes from its own events. SDL2 can [enable background controller events][sdl-pads],
+but that only covers controllers. macOS restricts global keyboard access through [Input Monitoring][mac-input].
+Wayland sends keyboard input to the [focused surface][wayland-input]. X11 offers [QueryKeymap][x11-input] for the X
+server's full keyboard state, which would require a separate native path. The shared toggle is therefore available on
+native Win32 and hidden on SDL, including on macOS and Linux.
+
+[async-key]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate
+[sdl-keys]: https://wiki.libsdl.org/SDL2/SDL_GetKeyboardState
+[sdl-pads]: https://wiki.libsdl.org/SDL2/SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS
+[mac-input]: https://support.apple.com/guide/mac-help/mchl4cedafb6/mac
+[wayland-input]: https://cgit.freedesktop.org/wayland/wayland/tree/protocol/wayland.xml
+[x11-input]: https://xorg.freedesktop.org/releases/current/doc/xproto/x11protocol.html
 
 ## Behaviour
 

@@ -36,6 +36,7 @@ add_executable(anvil_test
   test_sha256.cpp
   test_sim_math.cpp
   test_smacker.cpp
+  test_unfocused_input.cpp
   test_user_dir.cpp
   test_utf8.cpp
   test_video_recorder.cpp

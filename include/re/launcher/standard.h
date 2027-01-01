@@ -60,6 +60,8 @@ Control& add_cheats(Model& model, const std::string& ini, const std::string& sec
                     bool initial = settings::kCheatsDefault);
 Control& add_menu_key(Model& model, const std::string& ini, const std::string& section,
                       const std::string& initial = settings::kMenuKeyDefault);
+// Only adds a Controls checkbox when the game's window backend supports it.
+void add_unfocused_input(Model& model, const std::string& ini, const std::string& section, bool supported);
 // Launcher::close_after_play reads this control.
 Control& add_close_on_play(Model& model, const std::string& ini, const std::string& section,
                            bool initial = settings::kCloseOnPlayDefault);

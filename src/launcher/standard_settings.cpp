@@ -64,6 +64,7 @@ const Control* standard_control(const Control& c, Model& model) {
     add_skip_intro(model, "", "");
     add_cheats(model, "", "");
     add_menu_key(model, "", "");
+    add_unfocused_input(model, "", "", true);
     add_close_on_play(model, "", "");
     return model.find(c.id);
 }
@@ -202,6 +203,13 @@ Control& add_menu_key(Model& model, const std::string& ini, const std::string& s
                      .stored(ini, section, settings::kMenuKeyKey);
     c.max_keys = 1;
     return c;
+}
+
+void add_unfocused_input(Model& model, const std::string& ini, const std::string& section, bool supported) {
+    if (!supported) return;
+    add_check(model, settings_page(model, "controls"), settings::kUnfocusedInputKey, settings::kUnfocusedInputLabel,
+              ini, section, settings::kUnfocusedInputDefault)
+        .with_help("Keys typed in other apps also control the game.");
 }
 
 Control& add_close_on_play(Model& model, const std::string& ini, const std::string& section, bool initial) {

@@ -77,6 +77,7 @@ public:
 
     // true in background mode: nothing is drawn, nothing is grabbed.
     bool background() const { return background_; }
+    static constexpr bool supports_unfocused_input() { return false; }
 
     // ---- OpenGL (only with GlConfig, otherwise std::logic_error) ----
     // Draw into 0,0,width(),height() (real pixels); take_resized() tells when to set the viewport again.

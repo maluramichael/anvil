@@ -80,6 +80,16 @@ inline Entry menu_key_entry(const char* section) {
             settings::kMenuKeyDefaultCode};
 }
 
+// Only add the Controls row if the game's window backend supports it.
+inline void add_unfocused_input_entry(std::vector<Entry>& entries, const char* section, bool supported) {
+    if (!supported) return;
+    Entry entry{settings::kUnfocusedInputKey,    kTabControls, Kind::Toggle, section, settings::kUnfocusedInputKey,
+                settings::kUnfocusedInputDefault};
+    entry.title = settings::kUnfocusedInputLabel;
+    entry.help = "Keys typed in other apps\nalso control the game.";
+    entries.push_back(entry);
+}
+
 // One English sentence per finding, none if the menu follows the standard: a tab that is not one of the six, tabs that
 // first appear in another order than kStandardTabs, and a row whose id or ini key is an old spelling of a shared
 // setting (settings::standard_name_for). Developer rows are not looked at. own_keys: ids and keys the game keeps on

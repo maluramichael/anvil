@@ -8,10 +8,13 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "re/gamepad.h"
+#include "re/settings_keys.h"
 #include "re/vk.h"
 #include "re/window_placement.h"
 #include "re/window_types.h"
@@ -70,6 +73,7 @@ public:
     HWND__* handle() const { return handle_; }
     void* native_handle() const { return handle_; }
     bool background() const { return background_; }
+    static constexpr bool supports_unfocused_input() { return true; }
 
     // Shows an image of w x h pixels with GDI, format 0xAARRGGBB (alpha is ignored), rows w * 4 bytes apart: centered,
     // the aspect ratio stays. Windows does not keep it: a window that does not call this every frame calls it again
@@ -177,6 +181,12 @@ public:
 
     // ---- Keyboard ----
     bool key_down(int vk) const { return keys_[vk & 0xff]; }
+    void set_unfocused_input(bool enabled) { unfocused_input_ = enabled; }
+    // Call only for a bound gameplay key. Pass the current menu, quick-save and quick-load keys in foreground_only.
+    // The usual key and event APIs still only see window input. Hidden and background windows never poll global keys.
+    bool gameplay_key_down(int vk, std::initializer_list<int> foreground_only) const;
+    // For gameplay. For menus and shortcuts use the focus-gated re::win32::read_gamepad instead.
+    GamepadState read_gameplay_gamepad(int seat) const;
     // Esc closes the window (default). A game menu needs Esc as the "back" key.
     void set_escape_closes(bool on) { escape_closes_ = on; }
     // Typed characters, for name fields and chat: take_text() and the Text events of take_events(). Off by default;
@@ -233,6 +243,7 @@ private:
     std::function<bool()> close_query_;
     std::exception_ptr error_;  // the first one of a callback, until pump_messages()
 
+    bool unfocused_input_ = settings::kUnfocusedInputDefault;
     bool background_ = false;
     bool hidden_ = false;  // background mode or WindowOptions::visible = false
     bool offscreen_ = false;

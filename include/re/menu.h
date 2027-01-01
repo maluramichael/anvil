@@ -46,6 +46,8 @@ struct Entry {
     bool developer = false;         // only visible when the developer tabs are unlocked (set_developer)
     const char* file = nullptr;     // name the game gives one of its ini files; nullptr: the usual one
     std::string_view key_set = {};  // independent bindings, for example those of player two
+    const char* title = nullptr;    // default label for a shared row
+    const char* help = nullptr;     // default hint, up to two lines
 };
 
 // Ini of the game. Unknown keys must be kept when writing.
@@ -395,8 +397,14 @@ public:
                     return visible(e) && id == e.tab;
                 })));
         int hint_lines = hooks_.hint ? 1 : 0;
-        for (const Entry& e : entries_)
-            if (visible(e) && is_key_entry(e)) hint_lines = std::max(hint_lines, e.kind == Kind::KeyList ? 2 : 1);
+        for (const Entry& e : entries_) {
+            if (!visible(e)) continue;
+            if (is_key_entry(e)) hint_lines = std::max(hint_lines, e.kind == Kind::KeyList ? 2 : 1);
+            if (e.help) {
+                const bool multiline = std::string_view(e.help).find('\n') != std::string_view::npos;
+                hint_lines = std::max(hint_lines, multiline ? 2 : 1);
+            }
+        }
         // Tab lines, one blank line, the rows, optionally the hint.
         // ponytail: no scrolling; if the tallest tab does not fit into area, rows stick out.
         const int rows_top = (tab_line + 2) * s.line;
@@ -426,7 +434,9 @@ public:
                                         : static_cast<int>(i) == row_ ? 0xFFFFFF60u
                                                                       : 0xFFC0C0C0u;
             const int y = l.rows[i].y;
-            c.text(l.window.x + s.pad, y, label(r[i]->id), color);
+            const Entry& entry = *r[i];
+            const std::string title = label(entry.id);
+            c.text(l.window.x + s.pad, y, entry.title && title == entry.id ? entry.title : title, color);
             const std::string v = shown(*r[i]);
             const int vx = s.value_x ? s.value_x : l.window.w - s.pad - c.text_width(v);
             c.text(l.window.x + vx, y, v, color);
@@ -559,7 +569,8 @@ private:
             return h == "key_list_hint" ? "Same key removes\nEsc cancels" : h;
         }
         if (has_key_conflict(e)) return label("Key also bound to another action.");
-        return hooks_.hint ? hooks_.hint(e.id) : std::string();
+        const std::string hint = hooks_.hint ? hooks_.hint(e.id) : std::string();
+        return hint.empty() && e.help ? e.help : hint;
     }
     // Move by rows on (wrapping around), locked ones skipped.
     void move(const std::vector<const Entry*>& r, int by) {

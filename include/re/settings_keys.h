@@ -56,6 +56,10 @@ inline constexpr bool kSkipIntroDefault = true;
 inline constexpr const char* kCheatsKey = "cheats";
 inline constexpr bool kCheatsDefault = false;
 
+inline constexpr const char* kUnfocusedInputKey = "unfocused_input";
+inline constexpr bool kUnfocusedInputDefault = false;
+inline constexpr const char* kUnfocusedInputLabel = "Play without window focus";
+
 inline constexpr const char* kMenuKeyKey = "menu_key";  // a name of re/key_names.h
 inline constexpr const char* kMenuKeyDefault = "F10";
 inline constexpr int kMenuKeyDefaultCode = kVkF10;

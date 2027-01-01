@@ -20,6 +20,8 @@
 #include "re/background.h"
 #include "re/perf.h"
 #include "re/viewport.h"
+#include "re/win32/gamepad.h"
+#include "unfocused_input.h"
 
 namespace re::win32 {
 namespace {
@@ -616,6 +618,19 @@ void Window::on_program_active(bool active) {
         restore_display();
         ShowWindow(handle_, SW_MINIMIZE);
     }
+}
+
+bool Window::gameplay_key_down(int vk, std::initializer_list<int> foreground_only) const {
+    if (vk < kVkBack || vk >= 0xff) return false;
+    if (background_ || hidden_ || GetForegroundWindow() == handle_) return key_down(vk);
+    if (!handle_) return false;
+    return detail::unfocused_key_down(unfocused_input_, vk, foreground_only,
+                                      [](int key) { return GetAsyncKeyState(key) < 0; });
+}
+
+GamepadState Window::read_gameplay_gamepad(int seat) const {
+    if (!handle_ || background_ || hidden_) return {};
+    return read_gamepad(seat, unfocused_input_ ? nullptr : handle_);
 }
 
 void Window::release_input() {
