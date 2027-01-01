@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // anvil: shared engine code of the re-* game rebuilds (https://github.com/maluramichael/anvil).
 // Deflate after RFC 1951 (https://www.rfc-editor.org/rfc/rfc1951), the zlib frame after RFC 1950. Canonical Huffman
-// codes are built from the code lengths as in RFC 1951 section 3.2.2. Codes of up to 9 bits are decoded in one step by
-// a lookup table, longer ones bit by bit over the number of codes of each length (bit by bit alone was too slow for
-// hundreds of megabytes of textures). Nothing in here throws while it reads: damage is an error text.
+// codes are built from the code lengths as in RFC 1951 section 3.2.2. Codes of up to 11 bits are decoded in one step
+// by a lookup table, longer ones from one look at 15 bits over the number of codes of each length (bit by bit alone
+// was too slow for hundreds of megabytes of textures). Nothing in here throws while it reads: damage is an error text.
 #include "re/inflate.h"
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -33,10 +34,7 @@ public:
     // A look at the next n bits (at most 16) without using them. Zeros behind the end: a short code at the end of the
     // stream may be looked up in the table, drop checks the real length.
     uint32_t peek(int n) {
-        while (bitcnt_ < n && pos_ < in_.size) {
-            bitbuf_ |= uint32_t(in_.data[pos_++]) << bitcnt_;
-            bitcnt_ += 8;
-        }
+        if (bitcnt_ < n) refill();
         return bitbuf_ & ((1u << n) - 1);
     }
     void drop(int n) {
@@ -63,6 +61,24 @@ public:
         return at;
     }
     size_t pos() const { return pos_; }
+
+    // At least 25 bits, or all that are left. Four bytes in one step where there are four: the bits of the last,
+    // partly taken byte above bitcnt_ are its real bits, the next refill puts the same bits there again.
+    void refill() {
+        if (in_.size - pos_ >= 4) {
+            const uint8_t* p = in_.data + pos_;
+            const uint32_t word = uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+            bitbuf_ |= word << bitcnt_;
+            const int bytes = (31 - bitcnt_) >> 3;
+            pos_ += size_t(bytes);
+            bitcnt_ += bytes * 8;
+            return;
+        }
+        while (bitcnt_ <= 24 && pos_ < in_.size) {
+            bitbuf_ |= uint32_t(in_.data[pos_++]) << bitcnt_;
+            bitcnt_ += 8;
+        }
+    }
     bool overrun() const { return overrun_; }
 
 private:
@@ -74,7 +90,7 @@ private:
 };
 
 // Canonical Huffman code: count[l] = number of codes of length l, symbol = symbols in code order.
-constexpr int kFastBits = 9;
+constexpr int kFastBits = 11;
 
 struct Huffman {
     std::array<uint16_t, kMaxBits + 1> count{};
@@ -125,15 +141,21 @@ struct Huffman {
             br.drop(e & 15);
             return e >> 4;
         }
+        // Longer codes: one look at all bits a code can have, then bit by bit through the code lengths.
+        const uint32_t next = br.peek(kMaxBits);
         int code = 0, first = 0, index = 0;
         for (int len = 1; len <= kMaxBits; ++len) {
-            code |= int(br.bits(1));
+            code |= int((next >> (len - 1)) & 1);
             const int c = count[len];
-            if (code - c < first) return symbol[index + (code - first)];
+            if (code - c < first) {
+                br.drop(len);
+                return symbol[index + (code - first)];
+            }
             index += c;
             first = (first + c) << 1;
             code <<= 1;
         }
+        br.drop(kMaxBits);
         return -1;
     }
 };
@@ -151,16 +173,26 @@ constexpr uint8_t kDistExtra[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5, 
 
 // The functions below return nullptr or what is wrong with the input.
 
-// One compressed block. limit: the most bytes out may hold.
-const char* inflate_codes(BitReader& br, std::vector<uint8_t>& out, const Huffman& lit, const Huffman& dist,
-                          size_t limit) {
+// Makes out at least need bytes long and at most limit (need <= limit). It first takes the capacity reserved for the
+// expected size, then doubles: a size per symbol would cost a check and a push_back for every byte. The small start
+// keeps a short result without a size hint from holding much more memory than it needs.
+void grow(std::vector<uint8_t>& out, size_t need, size_t limit) {
+    constexpr size_t kFirst = 256;
+    const size_t want = std::max({need, out.capacity(), out.size() * 2, kFirst});
+    out.resize(std::min(want, limit));
+}
+
+// The symbols of one compressed block into out[n...]. out may be longer than n, the bytes behind n are not used yet.
+const char* decode_block(BitReader& br, std::vector<uint8_t>& out, size_t& n, const Huffman& lit, const Huffman& dist,
+                         size_t limit) {
     for (;;) {
         int sym = lit.decode(br);
         if (br.overrun()) return kShort;
         if (sym < 0) return "invalid Huffman code";
         if (sym < 256) {
-            if (out.size() >= limit) return kTooMuch;
-            out.push_back(uint8_t(sym));
+            if (n >= limit) return kTooMuch;
+            if (n == out.size()) grow(out, n + 1, limit);
+            out[n++] = uint8_t(sym);
             continue;
         }
         if (sym == 256) return nullptr;
@@ -171,11 +203,27 @@ const char* inflate_codes(BitReader& br, std::vector<uint8_t>& out, const Huffma
         if (dsym < 0 || dsym >= 30) return "invalid distance symbol";
         const size_t d = kDistBase[dsym] + br.bits(kDistExtra[dsym]);
         if (br.overrun()) return kShort;
-        if (d > out.size()) return "distance before the start";
-        if (len > limit - out.size()) return kTooMuch;
-        const size_t from = out.size() - d;
-        for (size_t i = 0; i < len; ++i) out.push_back(out[from + i]);  // they may overlap
+        if (d > n) return "distance before the start";
+        if (len > limit - n) return kTooMuch;
+        if (len > out.size() - n) grow(out, n + len, limit);
+        uint8_t* to = out.data() + n;
+        const uint8_t* from = to - d;
+        if (d >= len) {
+            std::memcpy(to, from, len);
+        } else {
+            for (size_t i = 0; i < len; ++i) to[i] = from[i];  // they overlap: each byte may be one written just now
+        }
+        n += len;
     }
+}
+
+// One compressed block appended to out. limit: the most bytes out may hold.
+const char* inflate_codes(BitReader& br, std::vector<uint8_t>& out, const Huffman& lit, const Huffman& dist,
+                          size_t limit) {
+    size_t n = out.size();
+    const char* error = decode_block(br, out, n, lit, dist, limit);
+    out.resize(n);
+    return error;
 }
 
 const char* stored_block(BitReader& br, std::vector<uint8_t>& out, size_t limit) {
