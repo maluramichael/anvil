@@ -68,6 +68,28 @@ void enable_dpi_awareness() {
     if (system) reinterpret_cast<BOOL(WINAPI*)()>(system)();
 }
 
+// A game may have already declared system awareness in its manifest. Adopt Per Monitor v2 for this window
+// even in that process, and restore the caller's context after querying or placing a window.
+class WindowDpiScope {
+public:
+    WindowDpiScope() {
+        const auto address =
+            reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext"));
+        set_context_ = reinterpret_cast<SetContext>(address);
+        if (set_context_) previous_ = set_context_(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)));
+    }
+    ~WindowDpiScope() {
+        if (previous_) set_context_(previous_);
+    }
+    WindowDpiScope(const WindowDpiScope&) = delete;
+    WindowDpiScope& operator=(const WindowDpiScope&) = delete;
+
+private:
+    using SetContext = HANDLE(WINAPI*)(HANDLE);
+    SetContext set_context_ = nullptr;
+    HANDLE previous_ = nullptr;
+};
+
 RECT to_win(const re::Rect& r) {
     return {r.left, r.top, r.right, r.bottom};
 }
@@ -185,11 +207,46 @@ DisplayMode desktop_mode(const std::wstring& device) {
     return EnumDisplaySettingsW(device.c_str(), ENUM_REGISTRY_SETTINGS, &mode) ? to_mode(mode) : DisplayMode{};
 }
 
+// Use the target monitor's frame metrics on current Windows and keep the XP fallback.
+RECT client_frame(WindowSize size, int dpi) {
+    RECT frame = {0, 0, size.width, size.height};
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    const auto address = reinterpret_cast<void*>(GetProcAddress(user32, "AdjustWindowRectExForDpi"));
+    using AdjustForDpi = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
+    if (!address || !reinterpret_cast<AdjustForDpi>(address)(&frame, kWindowedStyle, FALSE, 0, UINT(dpi)))
+        AdjustWindowRect(&frame, kWindowedStyle, FALSE);
+    return frame;
+}
+
+std::optional<Rect> fixed_window_bounds(WindowSize size, const RECT& work, const RECT& position, int dpi) {
+    const auto frame = client_frame(size, dpi);
+    const LONG w = frame.right - frame.left, h = frame.bottom - frame.top;
+    if (w > work.right - work.left || h > work.bottom - work.top) return std::nullopt;
+    const LONG x = std::clamp(position.left, work.left, work.right - w);
+    const LONG y = std::clamp(position.top, work.top, work.bottom - h);
+    return from_win({x, y, x + w, y + h});
+}
+
+RECT normal_bounds(HWND window, HMONITOR monitor) {
+    RECT bounds = {};
+    if (!(IsIconic(window) || IsZoomed(window))) {
+        GetWindowRect(window, &bounds);
+        return bounds;
+    }
+    WINDOWPLACEMENT place = {};
+    place.length = sizeof(place);
+    if (!GetWindowPlacement(window, &place)) return bounds;
+    bounds = place.rcNormalPosition;
+    // The placement API uses workspace coordinates for this style.
+    const auto info = monitor_info(monitor);
+    OffsetRect(&bounds, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
+    return bounds;
+}
+
 // Outer rectangle of a window with this client area in the middle of the work area. One that is too large starts in the
 // top left corner, so the title bar stays in reach.
 re::Rect centered(HMONITOR monitor, int client_w, int client_h) {
-    RECT frame = {0, 0, client_w, client_h};
-    AdjustWindowRect(&frame, kWindowedStyle, FALSE);
+    const RECT frame = client_frame({client_w, client_h}, placement_dpi(monitor));
     const RECT work = monitor_info(monitor).rcWork;
     const LONG w = frame.right - frame.left, h = frame.bottom - frame.top;
     const LONG x = std::max(work.left, (work.left + work.right - w) / 2);
@@ -303,13 +360,14 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
       alt_enter_switches_(options.alt_enter_switches),
       events_wanted_(options.events) {
     enable_dpi_awareness();
+    const WindowDpiScope dpi_scope;
     // OpenGL keeps the device context of the window, so that one needs its own (CS_OWNDC).
     const wchar_t* const class_name = gl ? kGlClassName : kClassName;
     WindowProcedure::register_class(class_name, gl ? CS_OWNDC : 0);
     windowed_rect_ = options.tile ? *options.tile : centered(primary_monitor(), client_w, client_h);
     if (const auto saved = placement_.saved()) {
-        const auto restored =
-            restore_window_placement(*saved, placement_screens(), options.explicit_size ? windowed_rect_ : Rect{});
+        const auto restored = restore_window_placement(*saved, placement_screens(),
+                                                       options.explicit_size ? windowed_rect_ : Rect{}, windowed_rect_);
         if (restored.bounds.right > restored.bounds.left) {
             windowed_rect_ = restored.bounds;
             windowed_maximized_ = restored.maximized;
@@ -340,6 +398,11 @@ Window::Window(const std::string& title_utf8, int client_w, int client_h, const 
 }
 
 void Window::show(const WindowOptions& options) {
+    const WindowDpiScope dpi_scope;
+    if (!tiled_ && options.window_size.valid() && !options.window_size.automatic()) {
+        window_size_ = options.window_size;
+        apply_requested_window_size();
+    }
     // Never ShowWindow without activation: Windows replaces the first call of a process by what its parent asked for.
     constexpr UINT kShowInactive = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
     if (options.visible && background_) {
@@ -358,22 +421,11 @@ void Window::show(const WindowOptions& options) {
 
 void Window::remember_placement() {
     if (!placement_.enabled() || !handle_ || mode_ != WindowMode::Windowed) return;
-    WINDOWPLACEMENT place = {};
-    place.length = sizeof(place);
-    if (!GetWindowPlacement(handle_, &place)) return;
+    const WindowDpiScope dpi_scope;
     const HMONITOR monitor = MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST);
-    RECT normal = {};
-    if (IsIconic(handle_) || IsZoomed(handle_)) {
-        // GetWindowPlacement reports workspace coordinates for this style. Use desktop coordinates in the file
-        // so moving the taskbar or restoring with CreateWindowExW does not offset the saved position.
-        normal = place.rcNormalPosition;
-        const auto info = monitor_info(monitor);
-        OffsetRect(&normal, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
-    } else if (!GetWindowRect(handle_, &normal)) {
-        return;
-    }
+    const auto normal = normal_bounds(handle_, monitor);
     const bool maximized = IsIconic(handle_) ? placement_maximized_ : IsZoomed(handle_) != FALSE;
-    placement_.remember({from_win(normal), placement_dpi(monitor), maximized}, mode_);
+    placement_.remember({from_win(normal), placement_dpi(monitor), maximized}, mode_, !window_size_.automatic());
 }
 
 Window::~Window() {
@@ -465,6 +517,36 @@ std::intptr_t Window::process(unsigned msg, std::uintptr_t wparam, std::intptr_t
             if (!oversize_) break;
             reinterpret_cast<MINMAXINFO*>(lparam)->ptMaxTrackSize = {kOversizeLimit, kOversizeLimit};
             return 0;
+        case WM_ENTERSIZEMOVE:
+            dragging_edge_ = false;
+            drag_start_ = {width_, height_};
+            break;
+        case WM_SIZING:
+            dragging_edge_ = true;
+            break;
+        case WM_EXITSIZEMOVE:
+            if (mode_ == WindowMode::Windowed && !window_size_.automatic() && std::exchange(dragging_edge_, false) &&
+                drag_start_ != WindowSize{width_, height_}) {
+                window_size_ = {};
+                automatic_bounds_ = {};
+                window_size_unavailable_ = false;
+                window_size_reset_ = true;
+            }
+            break;
+        case 0x02E0: {  // WM_DPICHANGED, missing from some XP SDKs
+            if (hidden_ || mode_ != WindowMode::Windowed) break;
+            const auto& suggested = *reinterpret_cast<const RECT*>(lparam);
+            const auto work = monitor_info(MonitorFromRect(&suggested, MONITOR_DEFAULTTONEAREST)).rcWork;
+            auto next = from_win(suggested);
+            if (!window_size_.automatic() && !dragging_edge_) {
+                const auto exact = fixed_window_bounds(window_size_, work, suggested, LOWORD(wparam));
+                window_size_unavailable_ = !exact;
+                if (exact) next = *exact;
+            }
+            SetWindowPos(handle_, nullptr, next.left, next.top, next.right - next.left, next.bottom - next.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
         case WM_SIZE:
             if (wparam == SIZE_MINIMIZED)
                 release_input();
@@ -901,9 +983,10 @@ bool Window::minimized() const {
 int Window::fitting_scale(int src_w, int src_h, const char* /*background_env*/) {
     if (src_w <= 0 || src_h <= 0) return 1;
     enable_dpi_awareness();
-    RECT frame = {};
-    AdjustWindowRect(&frame, kWindowedStyle, FALSE);
-    const RECT work = monitor_info(primary_monitor()).rcWork;
+    const WindowDpiScope dpi_scope;
+    const auto monitor = primary_monitor();
+    const RECT frame = client_frame({}, placement_dpi(monitor));
+    const RECT work = monitor_info(monitor).rcWork;
     const LONG across = (work.right - work.left - (frame.right - frame.left)) / src_w;
     const LONG down = (work.bottom - work.top - (frame.bottom - frame.top)) / src_h;
     return int(std::max(1L, std::min(across, down)));
@@ -915,12 +998,69 @@ std::vector<DisplayMode> Window::display_modes(HWND__* window) {
 
 void Window::set_client_size(int w, int h) {
     if (tiled_ || w <= 0 || h <= 0 || mode_ != WindowMode::Windowed) return;
+    const WindowDpiScope dpi_scope;
     if (!hidden_ && (IsIconic(handle_) || IsZoomed(handle_))) ShowWindow(handle_, SW_SHOWNOACTIVATE);  // restores it
     const HMONITOR monitor =
         hidden_ ? monitor_of(windowed_rect_) : MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST);
     const re::Rect r = windowed_rect_ = centered(monitor, w, h);
     SetWindowPos(handle_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  SWP_NOZORDER | SWP_NOACTIVATE | (background_ ? SWP_NOMOVE : 0));
+}
+
+bool Window::set_window_size(WindowSize size) {
+    if (tiled_ || !size.valid()) return false;
+    if (mode_ == WindowMode::Windowed && !apply_window_size(size)) return false;
+    if (size != window_size_) window_size_reset_ = false;
+    window_size_ = size;
+    window_size_unavailable_ = false;
+    return true;
+}
+
+void Window::apply_requested_window_size() {
+    window_size_unavailable_ = !apply_window_size(window_size_);
+}
+
+bool Window::apply_window_size(WindowSize size) {
+    if (size.automatic() && automatic_bounds_.right <= automatic_bounds_.left) return true;
+    const WindowDpiScope dpi_scope;
+    const HMONITOR monitor =
+        hidden_ ? monitor_of(windowed_rect_) : MonitorFromWindow(handle_, MONITOR_DEFAULTTONEAREST);
+    const auto old = normal_bounds(handle_, monitor);
+    const auto work = monitor_info(monitor).rcWork;
+    const int dpi = placement_dpi(monitor);
+    std::optional<Rect> bounds;
+    if (size.automatic()) {
+        const RECT at = hidden_ ? to_win(windowed_rect_) : old;
+        const Rect normal = {at.left, at.top, at.left + automatic_bounds_.right - automatic_bounds_.left,
+                             at.top + automatic_bounds_.bottom - automatic_bounds_.top};
+        bounds = restore_window_placement({normal, dpi, false}, {{from_win(work), dpi}}).bounds;
+    } else {
+        const RECT position = hidden_ ? to_win(windowed_rect_) : old;
+        bounds = fixed_window_bounds(size, work, position, dpi);
+    }
+    if (!bounds) return false;
+    const bool maximized = IsZoomed(handle_) != FALSE, minimized = IsIconic(handle_) != FALSE;
+    if (window_size_.automatic() && !size.automatic()) remember_placement();
+    if (maximized || minimized) ShowWindow(handle_, SW_SHOWNOACTIVATE);
+    constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    const auto& r = *bounds;
+    const bool changed = SetWindowPos(handle_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                                      flags | (background_ ? SWP_NOMOVE : 0)) != FALSE;
+    RECT client = {};
+    GetClientRect(handle_, &client);
+    if (!changed || (!size.automatic() && (client.right != size.width || client.bottom != size.height))) {
+        SetWindowPos(handle_, nullptr, old.left, old.top, old.right - old.left, old.bottom - old.top, flags);
+        if (maximized) ShowWindow(handle_, SW_SHOWMAXIMIZED);
+        if (minimized) ShowWindow(handle_, SW_SHOWMINNOACTIVE);
+        return false;
+    }
+    if (size.automatic())
+        automatic_bounds_ = {};
+    else if (automatic_bounds_.right <= automatic_bounds_.left)
+        automatic_bounds_ = hidden_ ? windowed_rect_ : from_win(old);
+    windowed_rect_ = r;
+    windowed_maximized_ = false;
+    return true;
 }
 
 re::Rect Window::planned_rect() const {
@@ -940,12 +1080,16 @@ bool Window::take_alt_enter() {
 
 void Window::set_mode(WindowMode m) {
     if (m == mode_ || tiled_) return;
+    const WindowDpiScope dpi_scope;
     release_mouse();
     const bool was_windowed = mode_ == WindowMode::Windowed;
     if (was_windowed) remember_placement();
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
-    if (hidden_) return;  // only record it
+    if (hidden_) {
+        if (m == WindowMode::Windowed) apply_requested_window_size();
+        return;
+    }
     restore_display();
     if (IsIconic(handle_)) ShowWindow(handle_, SW_RESTORE);
     WINDOWPLACEMENT place = {};
@@ -959,6 +1103,7 @@ void Window::set_mode(WindowMode m) {
         SetWindowPlacement(handle_, &place);
         // HWND_NOTOPMOST: Direct3D 9 puts its exclusive window above all others and leaves it there.
         SetWindowPos(handle_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+        apply_requested_window_size();
         return;
     }
     if (was_windowed) {

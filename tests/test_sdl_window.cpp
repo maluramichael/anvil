@@ -976,3 +976,42 @@ RE_TEST(sdl_window_overlay) {
     w.present(white.data(), 640, 480);
     check(red_at(4, 4) == 0xFF, "no display, no panel");
 }
+
+RE_TEST(sdl_window_size_choice) {
+    Env env(false);
+    const char* file = "sdl-window-size-choice.ini";
+    re::WindowOptions options;
+    options.placement_file = file;
+    options.window_size = {640, 480};
+    {
+        re::sdl::Window w("anvil size test", 420, 300, options);
+        check(w.width() == 640 && w.height() == 480, "startup applies the explicit client pixel size");
+        w.set_mode(re::WindowMode::Borderless);
+        check(w.set_window_size({720, 480}), "fullscreen accepts a deferred choice");
+        w.set_mode(re::WindowMode::Windowed);
+        w.pump_messages();
+        check(w.width() == 720 && w.height() == 480, "return to windowed applies the new choice");
+        check(!w.set_window_size({16000, 16000}), "reject a size larger than the display");
+        check(w.width() == 720 && w.height() == 480, "keep the previous dimensions after rejection");
+    }
+    options.window_size = {};
+    {
+        re::sdl::Window w("anvil size test", 420, 300, options);
+        check(w.width() == 420 && w.height() == 300, "explicit runs only remember the position");
+        check(w.set_window_size({640, 480}), "apply another explicit size");
+        auto* native = static_cast<SDL_Window*>(w.native_handle());
+        SDL_SetWindowSize(native, 500, 300);
+        SDL_Event sized = {};
+        sized.type = SDL_WINDOWEVENT;
+        sized.window.windowID = SDL_GetWindowID(native);
+        sized.window.event = SDL_WINDOWEVENT_RESIZED;
+        SDL_PushEvent(&sized);
+        w.pump_messages();
+        check(w.take_window_size_reset(), "an external resize resets the fixed choice");
+    }
+    {
+        re::sdl::Window w("anvil size test", 420, 300, options);
+        check(w.width() == 500 && w.height() == 300, "Automatic remembers the manually resized window");
+    }
+    check(re::remove_file(file), "remove the window size fixture");
+}

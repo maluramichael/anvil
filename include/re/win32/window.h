@@ -110,6 +110,12 @@ public:
     void set_icon(const std::uint32_t* argb_pixels, int w, int h);
     // Size of the client area, centered on the screen of the window. No effect in full screen and for a tile.
     void set_client_size(int w, int h);
+
+    // Fixed client pixels in Windowed mode. An unavailable size leaves the window as it was.
+    // In fullscreen remember the choice and apply it on return to Windowed.
+    bool set_window_size(WindowSize size);
+    bool window_size_unavailable() const { return window_size_unavailable_; }
+    bool take_window_size_reset() { return std::exchange(window_size_reset_, false); }
     // Never true in background mode, so a run in the background goes on drawing.
     bool minimized() const;
     int width() const { return width_; }
@@ -233,6 +239,8 @@ private:
     void switch_display();
     void restore_display();
     void remember_placement();
+    bool apply_window_size(WindowSize size);
+    void apply_requested_window_size();
 
     HWND__* handle_ = nullptr;
     void* icon_ = nullptr;   // HICON of set_icon()
@@ -250,6 +258,12 @@ private:
     bool revealed_ = false;  // a background window that was called onto the screen
     bool tiled_ = false;
     WindowPlacementFile placement_;
+    WindowSize window_size_{};
+    bool window_size_unavailable_ = false;
+    bool window_size_reset_ = false;
+    Rect automatic_bounds_{};
+    WindowSize drag_start_{};
+    bool dragging_edge_ = false;
     bool placement_maximized_ = false;  // the last windowed show state before minimization
     bool oversize_ = false;
     bool renderer_exclusive_ = false;

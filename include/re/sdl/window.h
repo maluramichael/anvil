@@ -101,6 +101,12 @@ public:
     // are larger on high-DPI screens: use this for a size stored from width() and height(). No effect in full screen
     // and for a tile.
     void set_client_size(int w, int h);
+
+    // Fixed client pixels in Windowed mode. An unavailable size leaves the window as it was.
+    // In fullscreen remember the choice and apply it on return to Windowed.
+    bool set_window_size(WindowSize size);
+    bool window_size_unavailable() const { return window_size_unavailable_; }
+    bool take_window_size_reset() { return std::exchange(window_size_reset_, false); }
     // Never true in background mode, so a run in the background goes on drawing.
     bool minimized() const;
     // Largest whole factor with which a window for src_w x src_h including its frame fits the usable desktop area
@@ -203,8 +209,10 @@ private:
     void add_event(WindowEvent event, int sdl_modifiers);
     void add_control_code(int virtual_key);  // Text event of Backspace, Tab, Enter, Esc
     void client_pixels(int point_x, int point_y, int& x, int& y) const;
-    void show_with_placement();
+    void show_with_placement(const WindowOptions& options);
     void remember_placement();
+    bool apply_window_size(WindowSize size);
+    void apply_requested_window_size();
     void update_size();  // width_, height_ in real pixels
     void release_mouse();
     void update_clip();
@@ -250,6 +258,11 @@ private:
     bool resized_ = false;
     bool tiled_ = false;
     WindowPlacementFile placement_;
+    WindowSize window_size_{};
+    bool window_size_unavailable_ = false;
+    bool window_size_reset_ = false;
+    Rect automatic_bounds_{};
+    WindowSize fixed_points_{};
     WindowPlacement windowed_placement_ = {};
 
     WindowMode mode_ = WindowMode::Windowed;

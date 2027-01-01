@@ -46,6 +46,14 @@ inline std::vector<Entry> window_entries(const char* section, bool exclusive) {
          index_of(settings::kBordersValues, settings::kBordersDefault), 0, 1, 1, settings::kBordersValues}};
 }
 
+// Tab Picture, for games that bind Hooks::apply_window_size to their window.
+inline Entry window_size_entry(const char* section) {
+    Entry entry{settings::kWindowSizeId, kTabPicture, Kind::WindowSize, section, settings::kWidthKey};
+    entry.title = kWindowSizeLabel;
+    entry.help = "Client pixels.\nWindowed mode only.";
+    return entry;
+}
+
 // Tab Picture. Use Hooks::changed to apply the choice to the next frame and Hooks::label for "zoom" and "auto".
 inline Entry zoom_entry(const char* section) {
     return {settings::kZoomKey,     kTabPicture, Kind::Choice,       section, settings::kZoomKey,

@@ -212,11 +212,30 @@ The menu in the game (F10, `re/menu.h`) has the same tabs in every game. `re/men
 | Function | Tab | Rows |
 |---|---|---|
 | `window_entries(section, exclusive)` | Picture | `window`, `integer_scale`, `borders` |
+| `window_size_entry(section)` | Picture | `window_size`, stored as `width` and `height` |
 | `zoom_entry(section)` | Picture | `zoom` |
 | `volume_entries(section, {"master", "music", "sfx", "voice"})` | Sound | one per channel, 0 to 100 in steps of 5 |
 | `skip_intro_entry(section)` | Game | `skip_intro` |
 | `menu_key_entry(section)` | Controls | `menu_key`, default F10 |
 | `add_unfocused_input_entry(entries, section, supported)` | Controls | `unfocused_input`, default off |
+
+Add the Window size row when the game uses the launcher's `width` and `height`. Pass them in
+`WindowOptions::window_size` at startup and pass the Automatic fallback dimensions to the window constructor.
+Use the same INI section in `add_window_size` and `window_size_entry`. The presets are shared and a custom launcher
+size appears as an extra menu choice.
+
+Bind the two menu hooks to the window:
+
+```cpp
+hooks.apply_window_size = [&](re::WindowSize size) { return window.set_window_size(size); };
+hooks.window_size_unavailable = [&] { return window.window_size_unavailable(); };
+```
+
+After pumping window events, call `menu.set_window_size({})` and save the menu settings if
+`window.take_window_size_reset()` returns true. This records Automatic after dragging the frame.
+The chosen size describes the client in physical pixels. Fullscreen defers the choice until the window returns.
+If a choice cannot fit, the menu shows a message and the window keeps its previous size. Automatic restores
+the remembered dimensions. A fixed-size run remembers only the position.
 
 Add the Zoom control and row when the game reads `zoom`. Label `zoom` as “Zoom” and `auto` as “Automatic” in the
 menu's `Hooks::label`. Read the ini with `re::settings::zoom_factor` and apply the index from `Hooks::changed` right

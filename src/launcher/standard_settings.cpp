@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "re/launcher/standard.h"
+#include "re/window_size.h"
 
 namespace re::launcher {
 namespace {
@@ -125,12 +126,12 @@ Control& add_window_mode(Model& model, const std::string& ini, const std::string
 }
 
 Control& add_window_size(Model& model, const std::string& ini, const std::string& section, int width, int height) {
-    Control& c = model.add(settings_page(model, "picture"), Kind::Choice, kWindowSizeId, "Window size")
-                     .with_choices({{"0x0", "Automatic"},
-                                    {"1280x720", "1280 x 720"},
-                                    {"1920x1080", "1920 x 1080"},
-                                    {"2560x1440", "2560 x 1440"}})
-                     .with_default(std::to_string(width) + "x" + std::to_string(height))
+    std::vector<Choice> choices;
+    for (const WindowSize size : kWindowSizes)
+        choices.push_back({window_size_text(size), size.automatic() ? "Automatic" : window_size_text(size, " x ")});
+    Control& c = model.add(settings_page(model, "picture"), Kind::Choice, kWindowSizeId, kWindowSizeLabel)
+                     .with_choices(std::move(choices))
+                     .with_default(window_size_text({width, height}))
                      .stored_size(ini, section, settings::kWidthKey, settings::kHeightKey);
     c.editable = true;
     return c;

@@ -36,7 +36,7 @@ int fit_axis(int work_start, int work_end, int start, std::int64_t size, bool ce
 }  // namespace
 
 WindowPlacement restore_window_placement(WindowPlacement saved, const std::vector<WindowScreen>& screens,
-                                         Rect explicit_size) {
+                                         Rect explicit_size, Rect fallback_size) {
     const WindowScreen* target = nullptr;
     double best = 0;
     for (const WindowScreen& screen : screens) {
@@ -51,8 +51,9 @@ WindowPlacement restore_window_placement(WindowPlacement saved, const std::vecto
 
     const Rect work = target->work;
     const bool override_size = valid(explicit_size);
-    const Rect bounds = override_size ? explicit_size : saved.bounds;
-    const int from_dpi = override_size ? target->dpi : std::max(1, saved.dpi);
+    Rect bounds = saved.position_only ? fallback_size : saved.bounds;
+    if (override_size) bounds = explicit_size;
+    const int from_dpi = (override_size || saved.position_only) ? target->dpi : std::max(1, saved.dpi);
     const auto fit_size = [&](int start, int end, int work_start, int work_end) {
         if (override_size) return std::min(extent(start, end), extent(work_start, std::numeric_limits<int>::max()));
         const auto scaled = (extent(start, end) * target->dpi + from_dpi / 2) / from_dpi;
@@ -71,16 +72,27 @@ std::optional<WindowPlacement> WindowPlacementFile::saved() const {
     IniFile ini;
     if (!enabled() || !ini.load(path_)) return std::nullopt;
     constexpr int missing = std::numeric_limits<int>::min();
-    const Rect bounds{ini.get_int(kSection, "left", missing), ini.get_int(kSection, "top", missing),
-                      ini.get_int(kSection, "right", missing), ini.get_int(kSection, "bottom", missing)};
+    const int left = ini.get_int(kSection, "left", missing), top = ini.get_int(kSection, "top", missing);
+    const Rect normal{left, top, ini.get_int(kSection, "right", missing), ini.get_int(kSection, "bottom", missing)};
     const int dpi = ini.get_int(kSection, "dpi", 0);
-    if (bounds.left == missing || bounds.top == missing || !valid(bounds) || dpi <= 0) return std::nullopt;
-    return WindowPlacement{bounds, dpi, ini.get_bool(kSection, "maximized", false)};
+    const int x = ini.get_int(kSection, "position_left", left), y = ini.get_int(kSection, "position_top", top);
+    if (x == missing || y == missing) return std::nullopt;
+    const auto at = [](int start, std::int64_t size) {
+        return int(std::min(std::int64_t(std::numeric_limits<int>::max()), start + size));
+    };
+    if (valid(normal) && dpi > 0) {
+        return WindowPlacement{{x, y, at(x, extent(left, normal.right)), at(y, extent(top, normal.bottom))},
+                               dpi,
+                               ini.get_bool(kSection, "maximized", false)};
+    }
+    if (left != missing || top != missing) return std::nullopt;  // malformed legacy geometry
+    return WindowPlacement{{x, y, at(x, 1), at(y, 1)}, 96, false, true};
 }
 
-void WindowPlacementFile::remember(WindowPlacement placement, WindowMode mode) {
-    if (enabled() && mode == WindowMode::Windowed && valid(placement.bounds) && placement.dpi > 0)
-        last_windowed_ = placement;
+void WindowPlacementFile::remember(WindowPlacement placement, WindowMode mode, bool fixed_size) {
+    if (!enabled() || mode != WindowMode::Windowed || !valid(placement.bounds) || placement.dpi <= 0) return;
+    last_windowed_ = placement;
+    if (!fixed_size) last_automatic_ = placement;
 }
 
 bool WindowPlacementFile::save() const noexcept {
@@ -88,13 +100,17 @@ bool WindowPlacementFile::save() const noexcept {
     try {
         IniFile ini;
         ini.load(path_);
-        const auto& placement = *last_windowed_;
-        ini.set_int(kSection, "left", placement.bounds.left);
-        ini.set_int(kSection, "top", placement.bounds.top);
-        ini.set_int(kSection, "right", placement.bounds.right);
-        ini.set_int(kSection, "bottom", placement.bounds.bottom);
-        ini.set_int(kSection, "dpi", placement.dpi);
-        ini.set_bool(kSection, "maximized", placement.maximized);
+        ini.set_int(kSection, "position_left", last_windowed_->bounds.left);
+        ini.set_int(kSection, "position_top", last_windowed_->bounds.top);
+        if (last_automatic_) {
+            const auto& placement = *last_automatic_;
+            ini.set_int(kSection, "left", placement.bounds.left);
+            ini.set_int(kSection, "top", placement.bounds.top);
+            ini.set_int(kSection, "right", placement.bounds.right);
+            ini.set_int(kSection, "bottom", placement.bounds.bottom);
+            ini.set_int(kSection, "dpi", placement.dpi);
+            ini.set_bool(kSection, "maximized", placement.maximized);
+        }
         return ini.save(path_);
     } catch (...) {
         return false;

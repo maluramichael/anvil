@@ -1016,3 +1016,27 @@ RE_TEST(win32_window_gl_refused) {
     check(!message_of<std::logic_error>([&] { plain.make_current(); }).empty(), "make_current() is refused");
     check(!message_of<std::logic_error>([&] { plain.set_vsync(true); }).empty(), "set_vsync() is refused");
 }
+
+RE_TEST(win32_window_size_choice) {
+    auto options = never_shown();
+    options.window_size = {640, 480};
+    Window w("anvil size test", 420, 300, options);
+    check(w.width() == 640 && w.height() == 480, "startup applies the explicit client pixel size");
+    w.set_mode(WindowMode::Borderless);
+    check(w.set_window_size({720, 480}), "fullscreen accepts a deferred choice");
+    check(w.width() == 640 && w.height() == 480, "the choice does not resize a fullscreen window");
+    w.set_mode(WindowMode::Windowed);
+    check(w.width() == 720 && w.height() == 480, "return to windowed applies the new choice");
+    check(!w.set_window_size({16000, 16000}), "reject a size larger than the display");
+    check(w.width() == 720 && w.height() == 480, "keep the previous dimensions after rejection");
+
+    RECT drag = {};
+    GetWindowRect(w.handle(), &drag);
+    SendMessageW(w.handle(), WM_ENTERSIZEMOVE, 0, 0);
+    SendMessageW(w.handle(), WM_SIZING, WMSZ_RIGHT, reinterpret_cast<LPARAM>(&drag));
+    w.set_client_size(500, 300);
+    SendMessageW(w.handle(), WM_EXITSIZEMOVE, 0, 0);
+    check(w.take_window_size_reset(), "dragging the frame returns to Automatic");
+    check(w.set_window_size({}), "sync Automatic from the menu");
+    check(w.width() == 500 && w.height() == 300, "Automatic keeps the freshly dragged size");
+}

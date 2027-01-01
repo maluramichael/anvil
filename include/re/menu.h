@@ -24,10 +24,11 @@
 #include "re/key_names.h"
 #include "re/settings_keys.h"
 #include "re/vk.h"
+#include "re/window_size.h"
 
 namespace re::menu {
 
-enum class Kind { Toggle, Choice, Number, Key, Action, KeyList };
+enum class Kind { Toggle, Choice, Number, Key, Action, KeyList, WindowSize };
 
 // One row. id is also the key for the label (Hooks::label). Without a section nothing is saved.
 struct Entry {
@@ -68,6 +69,9 @@ struct Hooks {
     // The player changed a value (nav, capture, commit), never on set and load.
     std::function<void(const char* id, int value)> changed;
     std::function<std::string(std::string_view id)> hint;  // line below the selected row; empty: none
+    // Return false to keep the previous choice and show why. Fullscreen may defer a change to windowed mode.
+    std::function<bool(re::WindowSize)> apply_window_size = {};
+    std::function<bool()> window_size_unavailable = {};
 };
 
 struct Canvas {
@@ -176,11 +180,32 @@ public:
     }
     void set(const char* id, int v) {
         const int i = find(id);
-        if (i < 0 || entries_[static_cast<std::size_t>(i)].kind == Kind::KeyList) return;
+        if (i < 0) return;
+        const Kind kind = entries_[static_cast<std::size_t>(i)].kind;
+        if (kind == Kind::KeyList || kind == Kind::WindowSize) return;
         const auto n = static_cast<std::size_t>(i);
         const int fitted = fit(entries_[n], v);
         dirty_[n] = dirty_[n] || fitted != values_[n];
         values_[n] = fitted;
+    }
+
+    re::WindowSize window_size() const {
+        const int i = find(settings::kWindowSizeId);
+        if (i < 0 || entries_[static_cast<std::size_t>(i)].kind != Kind::WindowSize) return {};
+        const int choice = values_[static_cast<std::size_t>(i)];
+        return choice == kWindowSizeCount ? custom_window_size_ : kWindowSizes[choice];
+    }
+
+    // Synchronize a change made outside the menu, such as a drag on the native window frame.
+    void set_window_size(re::WindowSize size) {
+        const int i = find(settings::kWindowSizeId);
+        if (i < 0 || entries_[static_cast<std::size_t>(i)].kind != Kind::WindowSize || !size.valid()) return;
+        const auto n = static_cast<std::size_t>(i);
+        const int choice = window_size_index(size);
+        dirty_[n] = dirty_[n] || window_size() != size;
+        if (choice == kWindowSizeCount) custom_window_size_ = size;
+        values_[n] = choice;
+        rejected_size_choice_.reset();
     }
 
     // The keys of a KeyList row; empty for another id.
@@ -329,9 +354,15 @@ public:
         for (std::size_t i = 0; i < entries_.size(); ++i) {
             const Entry& e = entries_[i];
             if (!e.section || !e.key) continue;
-            const std::optional<std::string> v =
-                e.file && s.read_file ? s.read_file(e.file, e.section, e.key) : s.read(e.section, e.key);
-            if (e.kind == Kind::KeyList)
+            const auto read = [&](const char* key) {
+                return e.file && s.read_file ? s.read_file(e.file, e.section, key) : s.read(e.section, key);
+            };
+            const auto v = read(e.key);
+            if (e.kind == Kind::WindowSize) {
+                const re::WindowSize size{size_dimension(v), size_dimension(read(settings::kHeightKey))};
+                custom_window_size_ = {};
+                set_window_size(size.valid() ? size : re::WindowSize{});
+            } else if (e.kind == Kind::KeyList)
                 lists_[i] = v ? parse_keys(e, *v) : default_keys(e);
             else
                 values_[i] = v ? parse(e, *v) : e.def;
@@ -344,11 +375,19 @@ public:
         for (std::size_t i = 0; i < entries_.size(); ++i) {
             const Entry& e = entries_[i];
             if (!dirty_[i] || !e.section || !e.key) continue;
-            const std::string v = e.kind == Kind::KeyList ? re::key_list_text(lists_[i]) : text(e, values_[i]);
-            if (e.file && s.write_file)
-                s.write_file(e.file, e.section, e.key, v);
-            else
-                s.write(e.section, e.key, v);
+            const auto write = [&](const char* key, const std::string& value) {
+                if (e.file && s.write_file)
+                    s.write_file(e.file, e.section, key, value);
+                else
+                    s.write(e.section, key, value);
+            };
+            if (e.kind == Kind::WindowSize) {
+                const auto size = window_size();
+                write(e.key, std::to_string(size.width));
+                write(settings::kHeightKey, std::to_string(size.height));
+            } else {
+                write(e.key, e.kind == Kind::KeyList ? re::key_list_text(lists_[i]) : text(e, values_[i]));
+            }
         }
     }
 
@@ -366,6 +405,10 @@ public:
                 return capturing_ && &e == current() ? "..." : v == 0 ? label(kNoKey) : key_name(v);
             case Kind::Action:
                 return {};
+            case Kind::WindowSize: {
+                const auto size = window_size();
+                return size.automatic() ? label("Automatic") : window_size_text(size, " x ");
+            }
             case Kind::KeyList:
                 return capturing_ && &e == current() ? "..." : key_names_shown(lists_[index(e)]);
         }
@@ -456,6 +499,8 @@ private:
     std::vector<Entry> entries_;
     Hooks hooks_;
     std::vector<int> values_;
+    re::WindowSize custom_window_size_{};
+    std::optional<int> rejected_size_choice_;
     std::vector<std::vector<int>> lists_;  // keys of the KeyList rows, per entry like values_
     std::vector<bool> dirty_, enabled_;
     std::string typed_;
@@ -564,6 +609,9 @@ private:
 
     std::string hint_of(const Entry& e) const {
         if (capture_hint_) return label(capture_hint_);
+        if (e.kind == Kind::WindowSize &&
+            (rejected_size_choice_ || (hooks_.window_size_unavailable && hooks_.window_size_unavailable())))
+            return label(kWindowSizeDoesNotFit);
         if (capturing_ && e.kind == Kind::KeyList) {
             const std::string h = label("key_list_hint");
             return h == "key_list_hint" ? "Same key removes\nEsc cancels" : h;
@@ -608,6 +656,21 @@ private:
         row_ = std::min(row_, std::max(0, static_cast<int>(rows().size()) - 1));
         skip_disabled();
     }
+    static int size_dimension(const std::optional<std::string>& text) {
+        if (!text) return 0;
+        try {
+            std::size_t used = 0;
+            const int dimension = std::stoi(*text, &used);
+            return used == text->size() ? dimension : -1;
+        } catch (...) {
+            return -1;
+        }
+    }
+    static int window_size_index(re::WindowSize size) {
+        for (int i = 0; i < kWindowSizeCount; ++i)
+            if (size == kWindowSizes[i]) return i;
+        return kWindowSizeCount;
+    }
     static int fit(const Entry& e, int v) {
         switch (e.kind) {
             case Kind::Toggle:
@@ -630,6 +693,18 @@ private:
             capturing_ = activate;
         } else if (e.kind == Kind::Toggle) {
             change(e, value(e.id) ? 0 : 1);
+        } else if (e.kind == Kind::WindowSize) {
+            const int count = kWindowSizeCount + !custom_window_size_.automatic();
+            const int from = rejected_size_choice_.value_or(value(e.id));
+            const int next = (from + dir + count) % count;
+            const re::WindowSize size = next == kWindowSizeCount ? custom_window_size_ : kWindowSizes[next];
+            if (hooks_.apply_window_size && !hooks_.apply_window_size(size)) {
+                rejected_size_choice_ = next;
+            } else {
+                const bool changed = size != window_size();
+                set_window_size(size);
+                if (changed && hooks_.changed) hooks_.changed(e.id, next);
+            }
         } else if (e.kind == Kind::Choice) {  // wrap around
             change(e, (value(e.id) + dir + e.max + 1) % (e.max + 1));
         } else {

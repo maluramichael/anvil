@@ -191,3 +191,37 @@ RE_TEST(menu_standard_problems_of_old_spellings) {
     // An own setting of the original keeps its spelling, not its tab.
     one({{"volume_music", "Audio", Kind::Number}}, "Audio", {"volume_music"});
 }
+
+RE_TEST(menu_standard_window_size) {
+    std::map<std::string, std::string> ini{{"width", "1440"}, {"height", "900"}};
+    const Store store{[&](const char*, const char* key) -> std::optional<std::string> {
+                          const auto found = ini.find(key);
+                          return found == ini.end() ? std::nullopt : std::optional<std::string>(found->second);
+                      },
+                      [&](const char*, const char* key, const std::string& value) { ini[key] = value; }};
+    check(window_entries("s", false).size() == 3, "the size row is opt-in");
+    Hooks hooks;
+    re::WindowSize applied{};
+    hooks.apply_window_size = [&](re::WindowSize size) {
+        if (size.width > 1280) return false;
+        applied = size;
+        return true;
+    };
+    Menu menu({window_size_entry("s")}, hooks);
+    menu.load(store);
+    menu.open();
+    check(menu.tabs() == std::vector<std::string>{"Picture"}, "window size is in Picture");
+    check(menu.shown(*menu.rows().front()) == "1440 x 900", "show the launcher's exact custom size");
+    menu.nav(Nav::Right);
+    check(menu.shown(*menu.rows().front()) == "Automatic", "wrap from custom to Automatic");
+    menu.nav(Nav::Right);
+    check(applied.width == 1280 && applied.height == 720, "apply the 720p preset immediately");
+    menu.nav(Nav::Right);
+    menu.save(store);
+    check(ini == std::map<std::string, std::string>{{"width", "1280"}, {"height", "720"}},
+          "a rejected choice keeps the last applied size and the launcher keys");
+    menu.set_window_size({});
+    menu.save(store);
+    check(ini == std::map<std::string, std::string>{{"width", "0"}, {"height", "0"}},
+          "a native resize can persist Automatic without applying another size");
+}

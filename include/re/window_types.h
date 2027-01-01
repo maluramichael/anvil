@@ -4,6 +4,7 @@
 // SDL and no <windows.h>, so game code can use the types without either.
 #pragma once
 #include "re/vk.h"
+#include "re/window_size.h"
 
 namespace re {
 
@@ -61,6 +62,8 @@ struct WindowOptions {
     // True if the constructor size came from the launcher or command line. It takes precedence over the stored
     // size and maximized state. The saved position is still used when possible.
     bool explicit_size = false;
+    // A fixed choice in client pixels. The constructor dimensions are the Automatic fallback.
+    WindowSize window_size = {};
 };
 
 // OpenGL context of a window whose game draws itself.

@@ -63,6 +63,12 @@ RE_TEST(game_window_placement) {
     check(after_disabled && matches(after_disabled->bounds, -1100, 100, -500, 500) && after_disabled->maximized,
           "disabled runs leave the saved window untouched");
 
+    restarted.remember({{100, 120, 1100, 840}, 144, false}, re::WindowMode::Windowed, true);
+    check(restarted.save(), "save a fixed window's new position");
+    const auto fixed = re::WindowPlacementFile(file.c_str(), true).saved();
+    check(fixed && matches(fixed->bounds, 100, 120, 700, 520) && fixed->dpi == 96 && fixed->maximized,
+          "fixed size updates position while keeping the dimensions, DPI and show state from Automatic");
+
     check(re::write_file(file, "[game-window]\nleft=10\ntop=10\nright=5\nbottom=100\ndpi=96\n"), "malformed fixture");
     check(!re::WindowPlacementFile(file.c_str(), true).saved(), "invalid bounds fall back to default startup");
     check(re::remove_file(file), "remove the placement fixture");

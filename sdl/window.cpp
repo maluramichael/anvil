@@ -137,7 +137,7 @@ Window::Window(const std::string& title, int client_w, int client_h, const Windo
     const re::Rect* tile = options.tile;
     tiled_ = tile != nullptr;
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (hidden_ || placement_.enabled()) flags |= SDL_WINDOW_HIDDEN;
+    if (hidden_ || placement_.enabled() || !options.window_size.automatic()) flags |= SDL_WINDOW_HIDDEN;
     if (gl) {
         flags |= SDL_WINDOW_OPENGL;
         request_gl(*gl);  // SDL picks the pixel format with the window, so before it is created
@@ -153,8 +153,9 @@ Window::Window(const std::string& title, int client_w, int client_h, const Windo
     }
     if (const auto saved = placement_.saved()) {
         const auto screens = placement_screens(sdl_window(window_));
+        const Rect fallback{0, 0, w, h};
         const auto restored =
-            restore_window_placement(*saved, screens, options.explicit_size ? Rect{0, 0, w, h} : Rect{});
+            restore_window_placement(*saved, screens, options.explicit_size ? fallback : Rect{}, fallback);
         if (restored.bounds.right > restored.bounds.left) {
             apply_window_bounds(sdl_window(window_), restored.bounds);
             windowed_placement_ = restored;
@@ -184,7 +185,7 @@ Window::Window(const std::string& title, int client_w, int client_h, const Windo
     renderer_ = SDL_CreateRenderer(win, -1, background_ ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
     if (!renderer_) renderer_ = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     if (!renderer_) throw std::runtime_error(std::string("Could not create the renderer: ") + SDL_GetError());
-    show_with_placement();
+    show_with_placement(options);
     update_size();
     resized_ = false;  // the first size is no change
 }
@@ -195,17 +196,23 @@ Window::Window(const std::string& title, int client_w, int client_h, const GlCon
     if (!gl_context_) throw std::runtime_error(std::string("Could not create the OpenGL context: ") + SDL_GetError());
     make_current();
     set_vsync(gl.vsync);
-    show_with_placement();
+    show_with_placement(options);
     update_size();
     resized_ = false;  // the first size is no change
 }
 
-void Window::show_with_placement() {
-    if (!placement_.enabled()) return;
+void Window::show_with_placement(const WindowOptions& options) {
     SDL_Window* win = sdl_window(window_);
-    SDL_ShowWindow(win);
-    windowed_placement_.bounds = window_bounds(win);
-    if (windowed_placement_.maximized) SDL_MaximizeWindow(win);
+    if (!hidden_ && (placement_.enabled() || !options.window_size.automatic())) SDL_ShowWindow(win);
+    if (!tiled_ && options.window_size.valid() && !options.window_size.automatic()) {
+        window_size_ = options.window_size;
+        apply_requested_window_size();
+    }
+    if (placement_.enabled()) {
+        windowed_placement_.bounds = window_bounds(win);
+        if (windowed_placement_.maximized && (window_size_.automatic() || window_size_unavailable_))
+            SDL_MaximizeWindow(win);
+    }
 }
 
 void Window::remember_placement() {
@@ -217,7 +224,7 @@ void Window::remember_placement() {
         windowed_placement_.maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
         if (!windowed_placement_.maximized) windowed_placement_.bounds = window_bounds(win);
     }
-    placement_.remember(windowed_placement_, mode_);
+    placement_.remember(windowed_placement_, mode_, !window_size_.automatic());
 }
 
 Window::~Window() {
@@ -324,9 +331,27 @@ void Window::handle_window_event(int kind) {
         case SDL_WINDOWEVENT_CLOSE:
             close_requested_ = true;
             break;
-        case SDL_WINDOWEVENT_SIZE_CHANGED:
-        case SDL_WINDOWEVENT_RESIZED:
+        case SDL_WINDOWEVENT_RESIZED: {
+            SDL_Window* win = sdl_window(window_);
+            const auto flags = SDL_GetWindowFlags(win);
+            WindowSize points;
+            SDL_GetWindowSize(win, &points.width, &points.height);
+            if (mode_ == WindowMode::Windowed && !window_size_.automatic() && !fixed_points_.automatic() &&
+                !(flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) &&
+                points != fixed_points_) {
+                window_size_ = fixed_points_ = {};
+                automatic_bounds_ = {};
+                window_size_unavailable_ = false;
+                window_size_reset_ = true;
+            }
             update_size();
+            break;
+        }
+        case SDL_WINDOWEVENT_SIZE_CHANGED:
+            update_size();
+            break;
+        case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+            if (mode_ == WindowMode::Windowed) apply_requested_window_size();
             break;
         case SDL_WINDOWEVENT_LEAVE:
             event.type = WindowEvent::Type::MouseLeave;
@@ -576,19 +601,87 @@ void Window::set_client_size(int w, int h) {
     update_size();
 }
 
+bool Window::set_window_size(WindowSize size) {
+    if (tiled_ || !size.valid()) return false;
+    if (mode_ == WindowMode::Windowed && !apply_window_size(size)) return false;
+    if (size != window_size_) window_size_reset_ = false;
+    window_size_ = size;
+    window_size_unavailable_ = false;
+    return true;
+}
+
+void Window::apply_requested_window_size() {
+    window_size_unavailable_ = !apply_window_size(window_size_);
+}
+
+bool Window::apply_window_size(WindowSize size) {
+    SDL_Window* win = sdl_window(window_);
+    const Rect old = window_bounds(win);
+    const int old_w = old.right - old.left, old_h = old.bottom - old.top;
+    if (size.automatic() && automatic_bounds_.right <= automatic_bounds_.left) return true;
+    update_size();
+    if (old_w <= 0 || old_h <= 0 || width_ <= 0 || height_ <= 0) return false;
+    const auto flags = SDL_GetWindowFlags(win);
+    const int display = SDL_GetWindowDisplayIndex(win);
+    SDL_Rect work{};
+    if (SDL_GetDisplayUsableBounds(display, &work) != 0) return false;
+    int top = 0, left = 0, bottom = 0, right = 0;
+    SDL_GetWindowBordersSize(win, &top, &left, &bottom, &right);
+    const Rect area{work.x + left, work.y + top, work.x + work.w - right, work.y + work.h - bottom};
+    const int available_w = area.right - area.left, available_h = area.bottom - area.top;
+    if (available_w <= 0 || available_h <= 0) return false;
+    const int w = size.automatic() ? std::min(available_w, automatic_bounds_.right - automatic_bounds_.left)
+                                   : int(double(size.width) * old_w / width_ + 0.5);
+    const int h = size.automatic() ? std::min(available_h, automatic_bounds_.bottom - automatic_bounds_.top)
+                                   : int(double(size.height) * old_h / height_ + 0.5);
+    if (w <= 0 || h <= 0 || w > available_w || h > available_h) return false;
+    if (flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) SDL_RestoreWindow(win);
+    const int x = std::clamp(old.left, area.left, area.right - w);
+    const int y = std::clamp(old.top, area.top, area.bottom - h);
+    apply_window_bounds(win, {x, y, x + w, y + h});
+    update_size();
+    if (!size.automatic() && (width_ != size.width || height_ != size.height)) {
+        apply_window_bounds(win, old);
+        if (flags & SDL_WINDOW_MAXIMIZED) SDL_MaximizeWindow(win);
+        if (flags & SDL_WINDOW_MINIMIZED) SDL_MinimizeWindow(win);
+        update_size();
+        return false;
+    }
+    if (size.automatic()) {
+        automatic_bounds_ = {};
+        fixed_points_ = {};
+    } else {
+        if (automatic_bounds_.right <= automatic_bounds_.left) {
+            automatic_bounds_ =
+                (flags & SDL_WINDOW_MAXIMIZED) && placement_.enabled() ? windowed_placement_.bounds : old;
+            // Keep the last actual Automatic dimensions when a player resizes through the menu.
+            if (window_size_.automatic()) {
+                windowed_placement_.bounds = automatic_bounds_;
+                windowed_placement_.maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+                placement_.remember(windowed_placement_, mode_);
+            }
+        }
+        fixed_points_ = {w, h};
+    }
+    return true;
+}
+
 bool Window::minimized() const {
     return !hidden_ && (SDL_GetWindowFlags(sdl_window(window_)) & SDL_WINDOW_MINIMIZED) != 0;
 }
 
 void Window::set_mode(WindowMode m) {
-    if (m == mode_) return;
+    if (m == mode_ || tiled_) return;
     release_mouse();
     const bool was_windowed = mode_ == WindowMode::Windowed;
     if (was_windowed) remember_placement();
     mode_ = m;
     armed_ = m != WindowMode::Windowed;
     exclusive_w_ = exclusive_h_ = 0;  // no display mode switch: "exclusive" is borderless at desktop size
-    if (hidden_) return;              // only record it
+    if (hidden_) {
+        if (m == WindowMode::Windowed) apply_requested_window_size();
+        return;
+    }
     SDL_Window* win = sdl_window(window_);
     if (was_windowed) {
         SDL_GetWindowPosition(win, &windowed_x_, &windowed_y_);
@@ -611,6 +704,7 @@ void Window::set_mode(WindowMode m) {
         }
     }
     update_size();
+    if (m == WindowMode::Windowed) apply_requested_window_size();
 }
 
 void Window::update_size() {

@@ -34,7 +34,7 @@ std::vector<std::string> standard_problems(const Model& model, const std::vector
 // label are the same in every game (re/settings_keys.h). ini and section say where the game stores it, the last
 // parameter is the default of the game. Declare the page first: a launcher with the single page "settings" gets the
 // controls of "picture", "sound" and "controls" there. A name the game used before is added with Control::formerly.
-inline constexpr const char* kWindowSizeId = "window_size";
+using settings::kWindowSizeId;
 
 // exclusive: the game also has a full screen that switches the mode of the screen.
 Control& add_window_mode(Model& model, const std::string& ini, const std::string& section, bool exclusive,

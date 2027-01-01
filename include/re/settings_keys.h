@@ -16,6 +16,7 @@ inline constexpr const char* kWindowKey = "window";
 inline constexpr const char* kWindowValues[] = {"windowed", "borderless", "fullscreen"};
 inline constexpr const char* kWindowDefault = "borderless";
 
+inline constexpr const char* kWindowSizeId = "window_size";
 inline constexpr const char* kWidthKey = "width";  // 0 and 0: automatic
 inline constexpr const char* kHeightKey = "height";
 inline constexpr int kWidthDefault = 0;

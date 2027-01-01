@@ -12,6 +12,7 @@
 #include "re/launcher/command.h"
 #include "re/launcher/system.h"
 #include "re/settings_keys.h"
+#include "re/window_size.h"
 
 namespace re::launcher {
 namespace {
@@ -104,9 +105,11 @@ bool parse_size(const std::string& text, int* width, int* height) {
     if (next == std::string::npos || !parse_number(trim(text.substr(0, at)), &w, true) ||
         !parse_number(trim(text.substr(next)), &h, true))
         return false;
-    if (w > 16384 || h > 16384 || ((w != 0 || h != 0) && (w < 320 || h < 200))) return false;
-    *width = static_cast<int>(w);
-    *height = static_cast<int>(h);
+    if (w < 0 || h < 0 || w > 16384 || h > 16384) return false;
+    const WindowSize size{static_cast<int>(w), static_cast<int>(h)};
+    if (!size.valid()) return false;
+    *width = size.width;
+    *height = size.height;
     return true;
 }
 
