@@ -180,6 +180,31 @@ RE_TEST(mixer_same_samples_as_before) {
     check(off == 0, "scene: excerpt within 1 per sample (" + std::to_string(off) + " of 200 off)");
 }
 
+RE_TEST(mixer_clip_and_stream_checksum) {
+    Mixer m;
+    SoundParams clip = in(kEffects, true);
+    clip.volume = 0.75f;
+    clip.pan = -0.25f;
+    const SoundHandle effect = m.play(make_clip(16000, 1, {200, -900, 1234, 3210, -1800}), clip);
+    const SoundHandle music =
+        m.play(make_stream(32000, 2, {3000, -700, 20000, 7000, -17000, 400, 900, 1200}), in(kMusic, true));
+    m.play(make_clip(48000, 2, {32767, -32000, 100, -500, 30000, -20000}), in(kSpeech));
+    m.set_gains(music, 0.4f, 0.8f);
+    m.set_category_volume(kEffects, 0.6f);
+    m.set_category_volume(kMusic, 0.7f);
+    m.set_master_volume(1.25f);
+
+    std::vector<int16_t> out = render(m, 71);
+    m.set_volume(effect, 0.3f);
+    m.set_master_volume(0.9f);
+    for (size_t frames : {size_t(9), size_t(257)}) {
+        const auto block = render(m, frames);
+        out.insert(out.end(), block.begin(), block.end());
+    }
+    const uint32_t hash = fnv1a(out);
+    check(hash == 0x6cf6125cu, "mixed clips and stream checksum: " + std::to_string(hash));
+}
+
 RE_TEST(mixer_sum) {
     {
         Mixer m;
