@@ -103,14 +103,24 @@ endif()
 anvil_warnings(anvil_test)
 re_test_main(anvil_test PROBE vorhanden.txt)
 # ctest: one test per case, read from `anvil_test --list` when ctest starts (cmake/test_cases.cmake). `ctest -j 8` runs
-# them side by side, `-R inflate_` runs some. The whole program in one process stays `anvil_test` without arguments.
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe_$<CONFIG>.cmake"
-  CONTENT "set(ANVIL_TEST_EXE \"$<TARGET_FILE:anvil_test>\")\n")
+# them side by side, `-R inflate_` runs some. The whole program in one process stays `anvil_test` without arguments
+# (the CI runs it too). A build with one configuration has one program and ignores `ctest -C`, as add_test does.
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(multi_config)
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe_$<CONFIG>.cmake"
+    CONTENT "set(ANVIL_TEST_EXE \"$<TARGET_FILE:anvil_test>\")\n")
+  set(exe_file "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe_\${config}.cmake")
+  set(config_code "set(config \"\${CTEST_CONFIGURATION_TYPE}\")\n")
+else()
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe.cmake"
+    CONTENT "set(ANVIL_TEST_EXE \"$<TARGET_FILE:anvil_test>\")\n")
+  set(exe_file "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe.cmake")
+  set(config_code "set(config \"${CMAKE_BUILD_TYPE}\")\n")
+endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_cases.cmake"
-  "set(config \"\${CTEST_CONFIGURATION_TYPE}\")\n"
-  "if(NOT config)\n  set(config \"${CMAKE_BUILD_TYPE}\")\nendif()\n"
+  "${config_code}"
   "set(ANVIL_TEST_EXE \"\")\n"
-  "include(\"${CMAKE_CURRENT_BINARY_DIR}/anvil_test_exe_\${config}.cmake\" OPTIONAL)\n"
+  "include(\"${exe_file}\" OPTIONAL)\n"
   "set(ANVIL_TEST_DIR \"${CMAKE_CURRENT_BINARY_DIR}\")\n"
   "include(\"${PROJECT_SOURCE_DIR}/cmake/test_cases.cmake\")\n")
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_BINARY_DIR}/anvil_test_cases.cmake")
