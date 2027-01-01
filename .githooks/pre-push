@@ -5,8 +5,8 @@
 # check.py or sauber.py, and no re-history.
 # Switch it on once per clone, with the absolute path of the main work tree, so that work trees have it too:
 #   git config core.hooksPath "<main work tree>/.githooks"
-# That local path hides the global one of the user (git lfs, commit-msg): this hook passes the push on to the global
-# pre-push, the other global hooks no longer run in this clone. Off again: git config --unset core.hooksPath
+# That local path hides the global one of the user (git lfs, commit-msg): this hook and the others beside it pass on to
+# the global hook of the same name. Off again: git config --unset core.hooksPath
 # RE_CHECK_SKIP=1 git push skips the tests, only when the machine must not build right now.
 refs=$(cat)
 pass_on() {  # to the global hook of the user (git lfs), which this one hides

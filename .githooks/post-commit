@@ -1,0 +1,5 @@
+#!/bin/sh
+# The local core.hooksPath (see pre-push) hides the global one of the user: only passes on to its post-commit.
+global=$(git config --global --path core.hooksPath)
+if [ -n "$global" ] && [ -x "$global/post-commit" ]; then exec "$global/post-commit" "$@"; fi
+exit 0
