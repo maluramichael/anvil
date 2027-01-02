@@ -21,6 +21,7 @@ namespace re::sim_math {
 namespace detail {
 
 constexpr double kHalfPi = 1.57079632679489661923;
+constexpr double kHalfPiRest = 6.123233995736766e-17;
 
 // Taylor series for |x| <= pi/4, error below 1e-16.
 inline double sin_series(double x) {
@@ -38,10 +39,12 @@ inline double cos_series(double x) {
 
 // Sine of x + quarter * pi/2.
 inline double sin_quarters(float x, int quarter) {
-    const double limited = std::fmod(double(x), 4.0 * kHalfPi);  // NaN for infinity
-    if (!(std::fabs(limited) <= 4.0 * kHalfPi)) return std::numeric_limits<double>::quiet_NaN();
+    // Keep the quadrant in range for extreme inputs. Infinity becomes NaN.
+    const double limited = std::fabs(x) < 1e9f ? double(x) : std::fmod(double(x), 4.0 * kHalfPi);
+    if (std::isnan(limited)) return limited;
     const double turns = std::floor(limited / kHalfPi + 0.5);
-    const double rest = limited - turns * kHalfPi;
+    // Near a zero even the low bits of pi/2 affect the rounded float.
+    const double rest = std::fma(-turns, kHalfPi, limited) - turns * kHalfPiRest;
     const int quadrant = (int(turns) + quarter) & 3;
     const double value = (quadrant & 1) ? cos_series(rest) : sin_series(rest);
     return (quadrant & 2) ? -value : value;

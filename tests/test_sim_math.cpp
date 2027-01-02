@@ -86,3 +86,18 @@ RE_TEST(sim_math_runtime_variants) {
     same("pow", hash_of(4.0f, power, count), 0x88f2c25fu);
     check(sim::runtime_hypot(0.0f, 0.0f) == 0.0f && sim::runtime_hypot(3.0f, -4.0f) == 5.0f, "exact lengths");
 }
+
+RE_TEST(sim_math_spinning_angles) {
+    uint32_t hash = 2166136261u;
+    const auto add = [&](float value) { hash = (hash ^ bits(value)) * 16777619u; };
+    for (int tick = 0; tick < 20000; ++tick) {
+        const float a = tick * (2 * 3.14159265f * 64 / 4096);
+        for (const float angle : {a, -a, a * 0.37f}) {
+            add(sim::sin(angle));
+            add(sim::cos(angle));
+        }
+        add(sim::atan2(static_cast<float>(tick % 141 - 70), static_cast<float>(tick % 97) - 48.5f));
+        add(sim::hypot(tick * 0.013f, 100 - tick * 0.029f));
+    }
+    same("spinning angles", hash, 2201504760u);
+}
